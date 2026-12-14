@@ -38,6 +38,7 @@ fi
 # 2. 전체 시험
 if [ "$TESTS" = 1 ]; then
   python3 tests/check_public.py
+  python3 tests/check_docs.py
   python3 tests/run_golden.py
   python3 tests/e2e_install.py
   python3 tests/release_test.py
