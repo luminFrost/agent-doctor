@@ -174,7 +174,8 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   // 앱 창은 앱 화면만 보인다: 링크를 눌러도 창이 바깥 사이트로 넘어가지 않고, 주소는 기본 브라우저로 연다(바깥 페이지가 앱 기능을 부를 수 없게)
-  win.webContents.on('will-navigate', (e, url) => { e.preventDefault(); openExternal(url); });
+  const home = require('url').pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
+  win.webContents.on('will-navigate', (e, url) => { if (url.split('#')[0] === home) return; e.preventDefault(); openExternal(url); });  // 앱 자기 화면(다시 읽기)만 허용
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   const st = process.argv.find((a) => a.startsWith('--selftest='));
@@ -295,6 +296,19 @@ async function selftest(outFile) {
     const emsg = await js('document.querySelector("#scan").innerText');
     ok('A19', '검사 실패 → 화면에 원인 문장(설정 파일이 올바른 JSON이 아님)과 오류 기록 위치, 앱에서 못 쓰는 "--debug" 안내는 없음', emsg.includes('올바른 JSON') && emsg.includes('last-error.txt') && !emsg.includes('--debug'), emsg.slice(0, 160));
     ok('A20', '오류 기록 파일(last-error.txt)에 엔진이 낸 오류 전문이 남음', fs.existsSync(ERR) && fs.readFileSync(ERR, 'utf8').includes('올바른 JSON'), fs.existsSync(ERR) ? fs.readFileSync(ERR, 'utf8').slice(0, 120) : '파일 없음');
+    // 예전 판 결과: 가장 최근 결과가 형식 번호 없는 옛 결과여도 앱이 깨지지 않고 다시 검사하라고 알림, 기록 화면도 정상
+    const oldDir = path.join(REPORTS, '9999-old-format');
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(oldDir, 'plan.json'), JSON.stringify({ now: '2026-01-01T00:00', ntr: 1, rows: [{ id: 'aaaaaaaaaaaa', g: 0, k: '~/x', name: 'x', todo: '옛 판' }] }));
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on") && document.querySelector("#h-title").textContent.length > 0', 10000);  // 다시 읽은 뒤의 화면을 본다
+    await new Promise((r) => setTimeout(r, 500));
+    const oldHome = await js('document.querySelector("#home").innerText');
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    const oldRows = await js('document.querySelector("#rows").innerText');
+    await js('document.querySelector(".side a[data-s=history]").click()');
+    const histN = await js('document.querySelectorAll("#hist tr.h").length');
+    ok('A23', '가장 최근 결과가 예전 판(형식 번호 없음)이면 홈·결과 화면에 "다시 검사" 안내, 오류·undefined 없음, 기록 화면은 정상', oldHome.includes('다시 검사') && oldRows.includes('다시 검사') && !/undefined/.test(oldHome + oldRows) && histN >= 3, `${oldHome.slice(0, 60)} | ${oldRows.slice(0, 40)} | 기록 ${histN}`);
   } catch (e) {
     ok('A99', '시험 중 오류 없음', false, e && e.stack);
   }

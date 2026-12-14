@@ -80,6 +80,7 @@ GRADE_HELP = {'unused': '기록 밖에서 쓴 것은 몰라 실제는 이보다 
 READ_CMDS = {'cat', 'head', 'tail', 'less', 'more', 'sed', 'grep', 'rg', 'nl', 'bat', 'awk', 'view'}  # 파일 내용을 읽는 셸 명령(git add·wc·ls·mv는 읽기가 아님)
 AUDIT_RE = r'(?:agent_doctor|claude_audit)\.py|/(?:agent-doctor|claude-audit)/(?!tests/_work)'  # 이 점검 도구를 실행하거나 도구 폴더(시험용 가짜 PC 제외)를 다룬 흔적
 PROGRESS = False  # --progress-json: 앱이 읽는 진행 상황(JSON 한 줄씩)
+PLAN_FORMAT = 1  # 결과 파일(plan.json) 형식 번호 — 앱·--ai-report가 읽는 칸을 바꾸면 올린다
 SKIP_KINDS = ('기록 파일', '형식 모를 기록', '기록 줄', '설정 파일', '문서')
 SKIP = Counter()  # 읽지 못하고 건너뛴 것(기록 파일·형식 모를 기록·기록 줄·설정 파일·문서) — 다른 PC의 이상한 파일 하나로 검사 전체가 멈추지 않게
 
@@ -1712,7 +1713,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     write_guides(out, prow)
     keep_k = ('id', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1856,6 +1857,8 @@ def _ai_only(a):
         plan = json.load(open(pj, encoding='utf8'))
     except (ValueError, OSError) as e:
         fail(f'검사 결과 {pj}을(를) 읽지 못했습니다: {e}')
+    if not isinstance(plan, dict) or plan.get('format') != PLAN_FORMAT:
+        fail(f'{a.ai_report}은(는) 다른 판에서 만든 검사 결과라 AI 보고서를 만들 수 없습니다. 다시 검사한 뒤 만드세요.')
     ign = _read_ignore(a.ignore)
     rows = [r for r in plan.get('rows', []) if r.get('id') not in ign]
     dst = a.report_out or os.path.join(a.ai_report, f'ai-report-{a.scope}.md')

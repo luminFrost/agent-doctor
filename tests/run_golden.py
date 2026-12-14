@@ -330,6 +330,14 @@ def main():
     exp_p = os.path.join(HERE, 'expected_ids.txt')
     exp = sorted(l.strip() for l in open(exp_p, encoding='utf8') if l.strip() and not l.startswith('#')) if os.path.exists(exp_p) else []
     results.append(('U60', '번호', 'metric', '가짜 PC의 항목 번호가 정답 목록(tests/expected_ids.txt)과 같음 — 번호 규칙을 바꾸면 사용자의 예외 목록이 깨지므로 일부러 바꿀 때만 목록을 새로 씀', bool(exp) and exp == sorted(r['id'] for r in prow0), f'{len(exp)}개 vs {len(prow0)}개'))
+    # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
+    oldd = os.path.join(WORK, 'out-old-format')
+    os.makedirs(oldd, exist_ok=True)
+    json.dump({'now': '2026-01-01T00:00', 'ntr': 1, 'rows': [{'id': 'aaaaaaaaaaaa', 'g': 0, 'k': '~/x', 'name': 'x', 'todo': '옛 판'}]}, open(os.path.join(oldd, 'plan.json'), 'w'))
+    script0 = os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py'))
+    ro = subprocess.run([sys.executable, script0, '--ai-report', oldd, '--report-out', os.path.join(WORK, 'old.md')], env=dict(os.environ, HOME=H), capture_output=True, text=True)
+    results.append(('U61', '형식', 'metric', '결과 파일(plan.json)에 형식 번호가 있고, 형식 번호가 없는 예전 판 결과로 AI 보고서를 만들면 "다시 검사" 오류 한 줄(코드 2)',
+                    isinstance(plan.get('format'), int) and ro.returncode == 2 and '다시 검사' in ro.stderr and 'Traceback' not in ro.stderr, f"format={plan.get('format')} {ro.returncode} {ro.stderr.strip()[:80]}"))
     # ---- 예상하지 못한 오류: 앱(--progress-json)에서는 오류 전문을 남기고 앱에서 못 쓰는 --debug 안내는 빼고, 명령에서는 한 줄 + --debug 안내
     script_ = os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py'))
     ea = subprocess.run([sys.executable, script_, '--out', os.path.join(WORK, 'out-err'), '--chars-per-token', '0', '--progress-json'], env=dict(os.environ, HOME=H), capture_output=True, text=True)

@@ -2,6 +2,8 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PLAN_FORMAT = 1;  // 엔진의 결과 형식 번호(agent_doctor.py PLAN_FORMAT)와 같아야 화면이 읽는다
+const OLD_MSG = '다른 판에서 만든 검사 결과라 보여 줄 수 없습니다. "지금 검사"로 다시 검사하세요.';
 const SEV = (g) => (g === 0 ? 'red' : g <= 2 ? 'yellow' : 'gray');
 const SEV_TXT = { red: ['r', '조치 필요'], yellow: ['y', '확인 권장'], gray: ['g', '참고'] };
 const fmtTok = (t) => (t >= 1e4 ? `약 ${Math.round(t / 1e4).toLocaleString()}만 토큰` : t ? `약 ${Math.round(t).toLocaleString()} 토큰` : '');
@@ -30,6 +32,7 @@ function toast(msg) {
 
 async function load() {
   S = await window.api.state();
+  if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 판 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   $('#scan-btn').disabled = !S.python;
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
@@ -46,7 +49,8 @@ function renderHome() {
   const p = S.plan;
   const sh = $('#shield');
   if (!p) {
-    $('#h-title').textContent = '아직 검사하지 않았습니다';
+    $('#h-title').textContent = S.oldPlan ? '다시 검사가 필요합니다' : '아직 검사하지 않았습니다';
+    $('#h-sub').textContent = S.oldPlan ? OLD_MSG : $('#h-sub').textContent;
     $('#see-btn').disabled = true;
     return;
   }
@@ -64,7 +68,7 @@ function renderHome() {
 let current = null;  // 오른쪽에 보이는 항목
 function renderRows() {
   const box = $('#rows');
-  if (!S || !S.plan) { box.innerHTML = '<p class="muted" style="padding:16px">아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.</p>'; return; }
+  if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
   $('#r-when').textContent = `${S.plan.now} · ${S.plan.rows.length}건`;
   const ignored = new Set((S.ignore && S.ignore.ids) || []);
   const rows = S.plan.rows.filter((r) => !ignored.has(r.id) && (filter === 'all' || SEV(r.g) === filter));
