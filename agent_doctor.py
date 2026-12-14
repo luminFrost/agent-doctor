@@ -78,7 +78,7 @@ GRADE = {'unused': '어림(기록 안에서만 셈)', 'duplicate': '기준값에
 GRADE_HELP = {'unused': '기록 밖에서 쓴 것은 몰라 실제는 이보다 적을 수 있음', 'duplicate': '기준값(같은 글자 묶음 60%)을 바꾸면 건수가 달라짐',
               'inaccurate': '파일·명령이 실제로 있는지 확인한 결과(지시로 읽히는 줄과 기록 속 언급을 나눔)', 'vague': '낱말로 찾음 — 그 줄을 직접 보고 정함', 'unneeded': '패턴으로 찾음 — 실제는 이보다 많을 수 있음'}
 READ_CMDS = {'cat', 'head', 'tail', 'less', 'more', 'sed', 'grep', 'rg', 'nl', 'bat', 'awk', 'view'}  # 파일 내용을 읽는 셸 명령(git add·wc·ls·mv는 읽기가 아님)
-AUDIT_RE = r'(?:agent_doctor|claude_audit)\.py|/(?:agent-doctor|claude-audit)/(?!tests/_work)'  # 이 점검 도구를 실행하거나 도구 폴더(시험용 가짜 PC 제외)를 다룬 흔적
+AUDIT_RE = r'(?:agent_doctor|claude_audit)\.py|/(?:agent-doctor|claude-audit)-reports?/'  # 이 점검 도구를 실행했거나 그 결과를 다룬 흔적(폴더 이름만으로 보면 저장소가 …/agent-doctor/agent-doctor/에 있을 때·같은 이름의 프로젝트에서 읽힘이 모두 빠졌다)
 PROGRESS = False  # --progress-json: 앱이 읽는 진행 상황(JSON 한 줄씩)
 PLAN_FORMAT = 1  # 결과 파일(plan.json) 형식 번호 — 앱·--ai-report가 읽는 칸을 바꾸면 올린다
 SKIP_KINDS = ('기록 파일', '형식 모를 기록', '기록 줄', '설정 파일', '문서')
