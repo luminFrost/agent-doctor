@@ -81,6 +81,41 @@ ipcMain.handle('check-update', async () => {
     return { state: 'error', cur, error: String((e && e.message) || e), page: RELEASES };
   }
 });
+// 문제 알리기: 진단 정보를 채운 의견 폼(구글 폼, 계정 없이 응답)을 브라우저로 연다. 진단 정보에는 경로·사용자 이름·규칙 내용을 넣지 않는다
+const FEEDBACK = require('./package.json').feedback || {};
+function scrub(t) {
+  let s = String(t || '');
+  for (const h of [process.env.CA_ENGINE_HOME, app.getPath('home')].filter(Boolean)) s = s.split(h).join('~');
+  s = s.replace(/\/(Users|home)\/[^/\s]+/g, '/$1/…');
+  const u = require('os').userInfo().username;
+  return u ? s.split(u).join('…') : s;
+}
+function diagText(extra) {
+  const st = state();
+  const p = st.plan || {};
+  const g = [0, 0, 0];
+  (p.rows || []).forEach((r) => { g[r.g === 0 ? 0 : r.g <= 2 ? 1 : 2] += 1; });
+  let err = '';
+  try { const t = fs.readFileSync(ERR_FILE, 'utf8').split('\n'); err = (t.find((l) => l.startsWith('오류:')) || t[1] || '').slice(0, 300); } catch { /* 오류 기록 없음 */ }
+  return scrub([
+    `판 ${app.getVersion()}`,
+    `macOS ${process.getSystemVersion()} · ${process.arch}`,
+    `python ${st.python ? '있음' : '없음'}`,
+    `마지막 검사 ${p.now || '없음'} · 대화 기록 ${p.ntr == null ? '-' : p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳 · 조치 필요 ${g[0]} · 확인 권장 ${g[1]} · 참고 ${g[2]}`,
+    `읽지 못한 것 ${JSON.stringify(p.skipped || {})}`,
+    `마지막 오류 ${err || '없음'}`,
+    ...(extra || []),
+  ].join('\n'));
+}
+ipcMain.handle('report-problem', (_e, { kind, item } = {}) => {
+  const diag = diagText(item ? [`항목 ${item.id} — ${item.title}`] : []);
+  const u = new URL(FEEDBACK.form);
+  u.searchParams.set('usp', 'pp_url');
+  u.searchParams.set(FEEDBACK.entries.kind, kind || '문제');
+  u.searchParams.set(FEEDBACK.entries.diag, diag);
+  openExternal(u.href);
+  return { diag };
+});
 ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
 ipcMain.handle('scan', () => new Promise((resolve) => {
@@ -320,6 +355,27 @@ async function selftest(outFile) {
     const emsg = await js('document.querySelector("#scan").innerText');
     ok('A19', '검사 실패 → 화면에 원인 문장(설정 파일이 올바른 JSON이 아님)과 오류 기록 위치, 앱에서 못 쓰는 "--debug" 안내는 없음', emsg.includes('올바른 JSON') && emsg.includes('last-error.txt') && !emsg.includes('--debug'), emsg.slice(0, 160));
     ok('A20', '오류 기록 파일(last-error.txt)에 엔진이 낸 오류 전문이 남음', fs.existsSync(ERR) && fs.readFileSync(ERR, 'utf8').includes('올바른 JSON'), fs.existsSync(ERR) ? fs.readFileSync(ERR, 'utf8').slice(0, 120) : '파일 없음');
+    // 문제 알리기: 진단 정보를 채운 의견 폼을 브라우저로. 진단 정보에 경로·사용자 이름은 없어야 한다(마지막 오류 줄에 설정 파일 경로가 있었음 — A19)
+    const FB = require('./package.json').feedback;
+    const params = (u) => { try { return new URL(u).searchParams; } catch { return new URLSearchParams(); } };
+    const leaky = (t) => t.includes(require('os').homedir()) || t.includes(require('os').userInfo().username) || /\/Users\/[^/…\s]/.test(t);
+    lastExternal = '';
+    await js('document.querySelector(".side a[data-s=settings]").click()');
+    await js('(document.querySelector("#report-problem") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const q1 = params(lastExternal);
+    const diag1 = q1.get(FB.entries.diag) || '';
+    ok('A28', '설정의 "문제 알리기" → 진단 정보(판·macOS·칩·마지막 검사 숫자·마지막 오류 줄)를 채운 의견 폼을 브라우저로, 진단 정보에 경로·사용자 이름 없음', lastExternal.startsWith(FB.form) && q1.get(FB.entries.kind) === '문제' && diag1.includes(app.getVersion()) && /macOS/.test(diag1) && diag1.includes('올바른 JSON') && !leaky(diag1), `${diag1.slice(0, 160)}`);
+    lastExternal = '';
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#rows .item").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const firstId = await js('document.querySelector("#rows .item").dataset.id');
+    await js('(document.querySelector("#detail .greport") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const q2 = params(lastExternal);
+    const diag2 = q2.get(FB.entries.diag) || '';
+    ok('A29', '항목의 "이 항목이 틀렸어요" → 종류 "항목이 틀렸어요", 진단 정보에 그 항목 번호·제목(경로 없음)', lastExternal.startsWith(FB.form) && q2.get(FB.entries.kind) === '항목이 틀렸어요' && diag2.includes(firstId) && !leaky(diag2), diag2.slice(0, 160));
     // 업데이트 확인: 가짜 GitHub 서버로 최신·새 판·연결 안 됨 세 경우
     const http = require('http');
     let mode = 'latest';

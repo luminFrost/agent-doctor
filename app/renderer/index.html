@@ -43,7 +43,7 @@
     <section class="scr" id="scan">
       <h2>검사</h2>
       <div class="muted" id="s-msg">아직 검사를 시작하지 않았습니다.</div>
-      <div class="muted small" id="s-err" hidden>자세한 오류 기록: <code id="s-err-path"></code> <button class="btn g" id="s-err-open">Finder에서 보기</button> — 문제를 알릴 때 이 파일을 함께 보내 주세요.</div>
+      <div class="muted small" id="s-err" hidden>자세한 오류 기록: <code id="s-err-path"></code> <button class="btn g" id="s-err-open">Finder에서 보기</button> <button class="btn g" id="s-report">문제 알리기</button></div>
       <div class="prog" id="prog"><div id="prog-bar"></div></div>
       <table><tr><th>단계</th><th>상태</th></tr>
         <tr data-st="targets"><td>점검 대상 찾기</td><td>대기</td></tr>
@@ -86,6 +86,7 @@
         <tr><th>모호한 표현 점검</th><td><label><input type="checkbox" id="set-vague"> 켬</label> <span class="muted">"적절히·필요하면" 같은 말을 찾습니다. 맞는 비율이 40~60%라 기본은 끔.</span></td></tr>
         <tr><th>꼭 넣을 폴더</th><td><textarea id="set-inc" placeholder="한 줄에 하나 (예: ~/work/my-repo)"></textarea></td></tr>
         <tr><th>뺄 폴더</th><td><textarea id="set-exc" placeholder="한 줄에 하나, * 사용 가능 (예: */archive/*)"></textarea></td></tr>
+        <tr><th>문제·의견</th><td><button class="btn g" id="report-problem">문제 알리기</button><div class="muted small">의견 폼(계정 없이 보냄)이 브라우저로 열립니다. 판·macOS·마지막 검사 숫자·마지막 오류 줄이 채워지고, 파일 경로·규칙 내용은 들어가지 않습니다. 보내기 전에 폼에서 확인하세요.</div></td></tr>
         <tr><th>python3</th><td id="set-py" class="muted"></td></tr>
         <tr><th>판</th><td><span id="upd-ver"></span> <button class="btn g" id="upd-btn">업데이트 확인</button> <button class="btn g" id="upd-open" hidden>Release 페이지 열기</button><div class="muted small" id="upd-msg"></div><div class="muted small">누를 때만 GitHub에 최신 판을 묻습니다. 새 판은 Release 페이지에서 받아 응용 프로그램 폴더에 끌어 넣으세요.</div></td></tr>
       </table>

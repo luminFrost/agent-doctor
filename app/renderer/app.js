@@ -88,7 +88,8 @@ function showDetail(id) {
   const r = id && S.plan.rows.find((x) => x.id === id);
   $('#browser-btn').disabled = !r;
   if (!r) { $('#detail').innerHTML = '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>'; return; }
-  $('#detail').innerHTML = r.guide_html;  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail').innerHTML = r.guide_html + '<div class="gbtns"><button class="greport">이 항목이 틀렸어요</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
   $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { await window.api.copy(b.getAttribute('data-copy')); b.textContent = '복사함'; toast('복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.'); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
@@ -166,6 +167,8 @@ $('#upd-btn').onclick = async () => {
   $('#upd-open').hidden = r.state === 'latest';
   $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})` : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — Release 페이지에서 받으세요` : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
 };
+$('#report-problem').onclick = () => window.api.reportProblem('문제');
+$('#s-report').onclick = () => window.api.reportProblem('문제');
 $('#upd-open').onclick = () => window.api.openRelease(releasePage);
 $('#set-save').onclick = async () => {
   const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
