@@ -80,6 +80,12 @@ GRADE_HELP = {'unused': '기록 밖에서 쓴 것은 몰라 실제는 이보다 
 READ_CMDS = {'cat', 'head', 'tail', 'less', 'more', 'sed', 'grep', 'rg', 'nl', 'bat', 'awk', 'view'}  # 파일 내용을 읽는 셸 명령(git add·wc·ls·mv는 읽기가 아님)
 AUDIT_RE = r'(?:agent_doctor|claude_audit)\.py|/(?:agent-doctor|claude-audit)/(?!tests/_work)'  # 이 점검 도구를 실행하거나 도구 폴더(시험용 가짜 PC 제외)를 다룬 흔적
 PROGRESS = False  # --progress-json: 앱이 읽는 진행 상황(JSON 한 줄씩)
+SKIP_KINDS = ('기록 파일', '형식 모를 기록', '기록 줄', '설정 파일', '문서')
+SKIP = Counter()  # 읽지 못하고 건너뛴 것(기록 파일·형식 모를 기록·기록 줄·설정 파일·문서) — 다른 PC의 이상한 파일 하나로 검사 전체가 멈추지 않게
+
+
+def skip_txt():
+    return ' · '.join(f'{k} {SKIP[k]}개' for k in SKIP_KINDS if SKIP.get(k))
 
 
 def emit(stage, **kw):
@@ -213,97 +219,115 @@ def scan_transcripts(pdir, cpt, langs, extra_words=(), until=None, skip_audit=Tr
         cwd_now = None
         inj = prompts = errors = 0
         corr, blocks, loaded_here = [], Counter(), set()
-        audited, any_line = False, False
-        for line in open(f, encoding='utf8', errors='ignore'):
+        audited, any_line, ts_seen = False, False, False
+        try:
+            fh = open(f, encoding='utf8', errors='ignore')
+        except OSError:
+            SKIP['기록 파일'] += 1
+            continue
+        for line in fh:
+            if not line.strip():
+                continue
             try:
                 e = json.loads(line)
             except json.JSONDecodeError:
+                SKIP['기록 줄'] += 1
                 continue
-            ts = e.get('timestamp')
-            if until and ts and ts > until:  # 기준 시각 뒤 기록은 보지 않는다(같은 결과를 다시 내려고)
+            if not isinstance(e, dict) or not isinstance(e.get('timestamp') or '', str) or not isinstance(e.get('cwd') or '', str):
+                SKIP['기록 줄'] += 1
                 continue
-            if ts:
-                any_line = True  # 시각이 있는 줄이 기준 시각 안에 하나라도 있어야 그 대화를 센다
-            if ts:
-                start = start or ts
-                end = ts
-            if e.get('cwd'):
-                cwd_now = e['cwd']
-                if not sub:
-                    G['cwds'].add(cwd_now)
-            if name is None and e.get('cwd'):
-                root = project_root(e['cwd'])
-                name = os.path.basename(root) if root else '(프로젝트 밖)'
-                if root:
-                    G['roots'].add(root)
-                    mytop = work_top(e['cwd'])
-                    G['tops'][mytop] = name
-            t = e.get('type')
-            if t == 'assistant':
-                m = e.get('message') or {}
-                if m.get('id') and m['id'] not in ids:
-                    ids.add(m['id'])
-                    for k, v in (m.get('usage') or {}).items():
-                        if isinstance(v, int):
-                            tok[k] += v
-                for c in m.get('content') or []:
-                    if isinstance(c, dict) and c.get('type') == 'tool_use':
-                        inp = c.get('input') or {}
-                        if c.get('name') == 'Skill' and inp.get('skill'):
-                            G['skill'][inp['skill']] += 1
-                        if c.get('name') in ('Agent', 'Task'):
-                            G['agent'][inp.get('subagent_type') or '(기본)'] += 1
-                        cmd_ = inp.get('command') or ''
-                        if skip_audit and not audited and re.search(AUDIT_RE, cmd_ + ' ' + str(inp.get('file_path', ''))):
-                            audited = True  # 이 점검 도구를 쓰기 시작한 뒤의 읽기는 점검·검증 때문이라 세지 않는다
-                            G['audit_files'] += 1
-                        if c.get('name') == 'Read' and inp.get('file_path') and not audited:
-                            G['read'][os.path.realpath(inp['file_path'])] += 1
-                        if c.get('name') == 'Bash' and not audited:  # 셸 읽기 명령(cat·sed·head·grep…)으로 읽은 md도 읽힘으로 센다
-                            for q in shell_reads(cmd_, cwd_now):
-                                G['read'][q] += 1
-                        if str(c.get('name', '')).startswith('mcp__plugin_'):  # 플러그인이 준 MCP 도구 사용
-                            G['mcp'][c['name'].split('_')[3]] += 1
-            elif t == 'user':
-                content = (e.get('message') or {}).get('content')
-                for m in re.findall(r'<command-name>/?([\w:.-]+)</command-name>', text_of(content)):  # 사람이 친 슬래시 명령
-                    G['skill'][m] += 1
-                if isinstance(content, list) and any(isinstance(c, dict) and c.get('type') == 'tool_result' for c in content):
-                    for c in content:
-                        if isinstance(c, dict) and c.get('type') == 'tool_result' and c.get('is_error'):
-                            errors += 1
-                            m = re.search(r'(\w+(?::\w+)?) hook error:?\s*(\[[^\]]{1,60}\])?', text_of(c.get('content')))
-                            if m:
-                                blocks[f"{m.group(1)} {m.group(2) or ''}".strip()] += 1
-                elif not e.get('isMeta') and not sub and not e.get('isCompactSummary'):
-                    txt = text_of(content).strip()
-                    if txt and not txt.startswith('<') and not txt.startswith(SKIP_PROMPT) and len(txt) < 3000:
-                        prompts += 1
-                        if corr_re.search(txt):
-                            corr.append(re.sub(r'\s+', ' ', txt)[:90])
-            elif t == 'attachment':
-                a = e.get('attachment') or {}
-                at, c = a.get('type'), a.get('content')
-                if at in ('skill_listing', 'hook_additional_context'):
-                    inj += len(c) if isinstance(c, str) else len(json.dumps(c, ensure_ascii=False)) if c else 0
-                elif at == 'instructions':
-                    if not sub and mytop:
-                        G['instr_tops'].add(mytop)
-                    for fi in a.get('files') or []:
-                        inj += len(fi.get('content') or '')
-                        rp = os.path.realpath(fi.get('path', ''))
-                        if not sub and rp not in loaded_here:  # 주 세션만(하위 에이전트 기록은 뺀다)
-                            loaded_here.add(rp)
-                            G['loaded'][rp] += 1
-                elif at == 'hook_success' and a.get('command'):
-                    G['hook_runs'][a['command']] += 1
-                elif at == 'hook_blocking_error':
-                    blocks[f"{a.get('hookName') or a.get('hookEvent')} (답을 다시 쓰게 함)"] += 1
-            elif t == 'system' and e.get('subtype') == 'stop_hook_summary':
-                for hi in e.get('hookInfos') or []:
-                    if hi.get('command'):
-                        G['hook_runs'][hi['command']] += 1
+            try:
+                ts = e.get('timestamp')
+                ts_seen = ts_seen or bool(ts)
+                if until and ts and ts > until:  # 기준 시각 뒤 기록은 보지 않는다(같은 결과를 다시 내려고)
+                    continue
+                if ts:
+                    any_line = True  # 시각이 있는 줄이 기준 시각 안에 하나라도 있어야 그 대화를 센다
+                if ts:
+                    start = start or ts
+                    end = ts
+                if e.get('cwd'):
+                    cwd_now = e['cwd']
+                    if not sub:
+                        G['cwds'].add(cwd_now)
+                if name is None and e.get('cwd'):
+                    root = project_root(e['cwd'])
+                    name = os.path.basename(root) if root else '(프로젝트 밖)'
+                    if root:
+                        G['roots'].add(root)
+                        mytop = work_top(e['cwd'])
+                        G['tops'][mytop] = name
+                t = e.get('type')
+                if t == 'assistant':
+                    m = e.get('message') or {}
+                    if m.get('id') and m['id'] not in ids:
+                        ids.add(m['id'])
+                        for k, v in (m.get('usage') or {}).items():
+                            if isinstance(v, int):
+                                tok[k] += v
+                    for c in m.get('content') or []:
+                        if isinstance(c, dict) and c.get('type') == 'tool_use':
+                            inp = c.get('input') or {}
+                            if c.get('name') == 'Skill' and inp.get('skill'):
+                                G['skill'][inp['skill']] += 1
+                            if c.get('name') in ('Agent', 'Task'):
+                                G['agent'][inp.get('subagent_type') or '(기본)'] += 1
+                            cmd_ = inp.get('command') or ''
+                            if skip_audit and not audited and re.search(AUDIT_RE, cmd_ + ' ' + str(inp.get('file_path', ''))):
+                                audited = True  # 이 점검 도구를 쓰기 시작한 뒤의 읽기는 점검·검증 때문이라 세지 않는다
+                                G['audit_files'] += 1
+                            if c.get('name') == 'Read' and inp.get('file_path') and not audited:
+                                G['read'][os.path.realpath(inp['file_path'])] += 1
+                            if c.get('name') == 'Bash' and not audited:  # 셸 읽기 명령(cat·sed·head·grep…)으로 읽은 md도 읽힘으로 센다
+                                for q in shell_reads(cmd_, cwd_now):
+                                    G['read'][q] += 1
+                            if str(c.get('name', '')).startswith('mcp__plugin_'):  # 플러그인이 준 MCP 도구 사용
+                                G['mcp'][c['name'].split('_')[3]] += 1
+                elif t == 'user':
+                    content = (e.get('message') or {}).get('content')
+                    for m in re.findall(r'<command-name>/?([\w:.-]+)</command-name>', text_of(content)):  # 사람이 친 슬래시 명령
+                        G['skill'][m] += 1
+                    if isinstance(content, list) and any(isinstance(c, dict) and c.get('type') == 'tool_result' for c in content):
+                        for c in content:
+                            if isinstance(c, dict) and c.get('type') == 'tool_result' and c.get('is_error'):
+                                errors += 1
+                                m = re.search(r'(\w+(?::\w+)?) hook error:?\s*(\[[^\]]{1,60}\])?', text_of(c.get('content')))
+                                if m:
+                                    blocks[f"{m.group(1)} {m.group(2) or ''}".strip()] += 1
+                    elif not e.get('isMeta') and not sub and not e.get('isCompactSummary'):
+                        txt = text_of(content).strip()
+                        if txt and not txt.startswith('<') and not txt.startswith(SKIP_PROMPT) and len(txt) < 3000:
+                            prompts += 1
+                            if corr_re.search(txt):
+                                corr.append(re.sub(r'\s+', ' ', txt)[:90])
+                elif t == 'attachment':
+                    a = e.get('attachment') or {}
+                    at, c = a.get('type'), a.get('content')
+                    if at in ('skill_listing', 'hook_additional_context'):
+                        inj += len(c) if isinstance(c, str) else len(json.dumps(c, ensure_ascii=False)) if c else 0
+                    elif at == 'instructions':
+                        if not sub and mytop:
+                            G['instr_tops'].add(mytop)
+                        for fi in a.get('files') or []:
+                            inj += len(fi.get('content') or '')
+                            rp = os.path.realpath(fi.get('path', ''))
+                            if not sub and rp not in loaded_here:  # 주 세션만(하위 에이전트 기록은 뺀다)
+                                loaded_here.add(rp)
+                                G['loaded'][rp] += 1
+                    elif at == 'hook_success' and a.get('command'):
+                        G['hook_runs'][a['command']] += 1
+                    elif at == 'hook_blocking_error':
+                        blocks[f"{a.get('hookName') or a.get('hookEvent')} (답을 다시 쓰게 함)"] += 1
+                elif t == 'system' and e.get('subtype') == 'stop_hook_summary':
+                    for hi in e.get('hookInfos') or []:
+                        if hi.get('command'):
+                            G['hook_runs'][hi['command']] += 1
+            except (AttributeError, TypeError, ValueError, KeyError):  # 모양이 다른 줄(다른 Claude Code 판 등): 그 줄만 건너뛴다
+                SKIP['기록 줄'] += 1
+        fh.close()
         if not any_line:
+            if not ts_seen:
+                SKIP['형식 모를 기록'] += 1  # 빈 파일이 아닌데 읽을 수 있는 시각이 하나도 없음 — 기록 형식이 바뀌었을 수 있다
             continue  # 기준 시각 뒤에만 기록이 있는 파일은 세지 않는다
         nfiles += 1
         if mytop and end:
@@ -337,19 +361,34 @@ def read(p):
 
 def hooks_in(settings_path, src, scope, base=None):
     out = []
+    if not os.path.isfile(settings_path):
+        return out
     try:
         d = json.load(open(settings_path, encoding='utf8'))
-    except Exception:
+    except (OSError, ValueError):
+        d = None
+    if not isinstance(d, dict) or not isinstance(d.get('hooks') or {}, dict):
+        SKIP['설정 파일'] += 1  # 읽을 수 없거나 모양이 다름 — 이 파일의 hook은 점검하지 못함
         return out
+    bad = False
     for ev, arr in (d.get('hooks') or {}).items():
         if not isinstance(arr, list):
+            bad = True
             continue
         for m in arr:
+            if not isinstance(m, dict) or not isinstance(m.get('hooks') or [], list):
+                bad = True
+                continue
             for h in m.get('hooks') or []:
+                if not isinstance(h, dict) or not isinstance(h.get('command') or '', str):
+                    bad = True
+                    continue
                 cmd = h.get('command') or ''
                 if h.get('args'):
                     cmd = cmd + ' ' + ' '.join(h['args'])
                 out.append(dict(scope=scope, source=src, file=settings_path, event=ev, matcher=m.get('matcher') or '', command=cmd, desc=m.get('description') or h.get('description') or '', base=base))
+    if bad:
+        SKIP['설정 파일'] += 1
     return out
 
 
@@ -467,6 +506,9 @@ def collect(G, cfg):
     def add(path, scope, project, kind, root=None, ws=None, talked=True, has_instr=True, evidence='ok'):
         if any(fnmatch.fnmatch(path, g) for g in cfg['exclude']):
             return False
+        if not os.access(path, os.R_OK):
+            SKIP['문서'] += 1  # 읽을 수 없는 파일은 "빈 파일"로 잘못 지적하지 않고 건너뛴다
+            return None
         rp = os.path.realpath(path)
         body = read(path)
         keys = [os.path.realpath(os.path.join(w, os.path.relpath(path, root))) for w in ws] if root and ws else [rp]  # 같은 저장소의 모든 작업 폴더에서 합친다
@@ -498,7 +540,17 @@ def collect(G, cfg):
         inst = json.load(open(os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))).get('plugins') or {}
     except Exception:
         pass
+    if not isinstance(enabled, dict):
+        SKIP['설정 파일'] += 1  # 계정 설정의 enabledPlugins 모양이 다름
+        enabled = {}
+    if not isinstance(inst, dict):
+        SKIP['설정 파일'] += 1
+        inst = {}
+    bad_inst = False
     for pid, arr in inst.items():
+        if arr and (not isinstance(arr, list) or not isinstance(arr[0], dict)):
+            bad_inst = True  # installed_plugins.json 항목 모양이 다름
+            continue
         if not enabled.get(pid) or not arr:
             continue
         ip = arr[0].get('installPath') or ''
@@ -517,6 +569,8 @@ def collect(G, cfg):
             m1, m2 = re.search(r'^name:\s*(.*)$', head_, re.M), re.search(r'^description:\s*(.*)$', head_, re.M)
             listing += len(m1.group(1) if m1 else '') + len(m2.group(1) if m2 else '')
         plugins.append(dict(name=name, path=ip, skills=len(skills), agents=len(agents), hooks=len(hk), used=used, listing=listing))
+    if bad_inst:
+        SKIP['설정 파일'] += 1
     norm = lambda u: re.sub(r'(\.git)?/*$', '', re.sub(r'^(https?://|ssh://|git@)?(www\.)?(github\.com[/:])?', '', u or '')).lower()
     src_ids = set()
     for pid, on in enabled.items():
@@ -588,16 +642,16 @@ def collect(G, cfg):
                     have.add(rel)
                     extra.append((p, rel, f, w))
         for p, rel, f in items:
-            if add(p, '프로젝트', proj, kind_of(rel, f), root, ws, talked, has_instr, ev):
+            if (ok_ := add(p, '프로젝트', proj, kind_of(rel, f), root, ws, talked, has_instr, ev)):
                 checked += 1
             else:
-                skipped['제외 설정'] += 1
+                skipped['제외 설정' if ok_ is False else '읽지 못함'] += 1
         for p, rel, f, w in extra:
             found += 1
-            if add(p, '프로젝트', proj, kind_of(rel, f), w, ws, talked, has_instr, ev):
+            if (ok_ := add(p, '프로젝트', proj, kind_of(rel, f), w, ws, talked, has_instr, ev)):
                 checked += 1
             else:
-                skipped['제외 설정'] += 1
+                skipped['제외 설정' if ok_ is False else '읽지 못함'] += 1
         G['accounting'].append(dict(target=root, found=found, checked=checked, skipped=sum(skipped.values()), why=dict(skipped),
                                     note=f'다른 작업 폴더에만 있어 함께 점검 {len(extra)}' if extra else ''))
         for sp in ('.claude/settings.json', '.claude/settings.local.json'):
@@ -1639,7 +1693,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     write_guides(out, prow)
     keep_k = ('id', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1705,6 +1759,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             '<p><a class="dl" href="tree.html" style="font-size:14px;padding:6px 14px">구조 보기 — 지금 md가 어디에 어떻게 있나</a></p><p class="sub"><a href="details/files.html">대상 파일 전체 목록</a><a class="dl" href="details/files.csv" download>파일 CSV</a><a class="dl" href="details/hooks.csv" download>hook CSV</a></p>'
             '<h2>점검 결과 <a class="dl" href="details/criteria.html">점검 기준 보기</a></h2><div class="cards">' + cards + '</div>'
             + (f'<p class="cap">지적 0건인 사용자 점검: {E(", ".join(zero_custom))}</p>' if zero_custom else '')
+            + (f'<p class="cap">읽지 못한 것: {E(skip_txt())} — 건너뛰어 점검하지 못했습니다(파일 권한·형식을 확인하세요)</p>' if any(SKIP.values()) else '')
             + (f'<p class="cap">꺼 둔 점검: {E(", ".join(off))} — 설정 checks.&lt;점검&gt;.enabled를 true로 하면 켬(모호함은 정밀도 40~60%라 기본 끔)</p>' if off else '')
             + cmp_html
             + '<h2>지적이 많은 파일 (상위 10, 서로 다른 줄 기준)</h2>' + hbar(top_rows, '줄', w=680, labelw=260, maxlab=34)
@@ -1821,6 +1876,7 @@ def _run(a):
         fail(f'--compare 폴더 {a.compare}에 지난 결과(summary.json)가 없습니다. 이 프로그램이 만든 결과 폴더를 주세요.')
     global PROGRESS
     PROGRESS = a.progress_json
+    SKIP.clear()
     ignore_ids = _read_ignore(a.ignore)
     langs = [l for l in a.lang.split(',') if l in CORRECTION]
     if not PROGRESS:
@@ -1843,6 +1899,8 @@ def _run(a):
     idx = os.path.abspath(os.path.join(out, 'index.html'))
     print('완료:', idx)
     print('  고칠 계획:', os.path.abspath(os.path.join(out, 'fixplan.html')))
+    if any(SKIP.values()):
+        print('  읽지 못한 것(건너뜀):', skip_txt())
     print('  AI에게 맡길 보고서:', os.path.abspath(os.path.join(out, 'ai-report.md')), '(Claude Code·Cursor 등에 "이 파일대로 하나씩 처리해 줘"라고 넘기세요)')
     for k, v, n in tiles:
         print(f'  {k}: {v} ({n})')

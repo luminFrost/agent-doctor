@@ -307,6 +307,54 @@ def main():
     links = re.findall(r'(details/[\w.:-]+\.(?:csv|html))', rep)
     results.append(('U08', '화면', 'metric', 'report.md의 링크가 모두 실제 파일', bool(links) and all(os.path.exists(os.path.join(out1, l)) for l in links), f'{len(links)}개'))
 
+    # ---- 다른 사용자 데이터: 이상한 기록·설정·읽을 수 없는 파일이 있어도 검사는 끝까지, 건너뛴 수를 보인다 (맨 끝: 가짜 PC를 잠시 바꿨다 되돌린다)
+    base_skip = plan.get('skipped') or {}
+    tdirs = sorted(glob.glob(os.path.join(H, '.claude', 'projects', '*', '')))
+    planted = []
+    def put(p, text, mode=None):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, 'w', encoding='utf8').write(text)
+        planted.append(p)
+        if mode is not None:
+            os.chmod(p, mode)
+    bad_lines = ['[1,2]', '123', '"x"', 'null', '{bad json', '{"type":"assistant","message":"str"}',
+                 '{"type":"assistant","message":{"id":"z","content":[{"type":"tool_use","name":"Read","input":"str"}]}}',
+                 '{"type":"user","message":"str"}', '{"type":"attachment","attachment":{"type":"instructions","files":["a"]}}', '{"cwd":5}']
+    put(os.path.join(tdirs[0], 'zz-bad-lines.jsonl'), '\n'.join(bad_lines) + '\n')                          # 깨진 줄 10, 읽을 줄이 없는 파일 1
+    put(os.path.join(tdirs[0], 'zz-no-time.jsonl'), '{"type":"user","message":{"content":"hi"}}\n' * 2)     # 시각 없는 새 형식 파일 1
+    put(os.path.join(tdirs[0], 'zz-locked.jsonl'), '{"type":"user"}\n', 0)                                    # 읽을 수 없는 기록 1
+    put(os.path.join(H, 'project', 'beta', '.claude', 'settings.local.json'), '{"hooks": {"Stop": ["echo hi"]}}')  # 모양이 다른 설정 1
+    put(os.path.join(H, 'project', 'gamma', '.claude', 'settings.local.json'), '[]')                        # 모양이 다른 설정 1
+    put(os.path.join(H, 'project', 'alpha', 'docs', 'zz-locked.md'), '# 잠긴 문서\n내용\n', 0)              # 읽을 수 없는 문서 1
+    outb = os.path.join(WORK, 'out-bad')
+    rb = run(outb, H)
+    plan_b = json.load(open(os.path.join(outb, 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(outb, 'plan.json')) else {}
+    sk = plan_b.get('skipped') or {}
+    want = {'기록 파일': 1, '형식 모를 기록': 2, '기록 줄': 10, '설정 파일': 2, '문서': 1}
+    got = {k: sk.get(k, 0) - base_skip.get(k, 0) for k in want}
+    results.append(('U53', '다른 PC', 'metric', '깨진 기록 줄·형식 모를 기록·읽을 수 없는 기록·모양이 다른 설정·읽을 수 없는 문서를 심어도 검사가 끝나고(종료 0), 건너뛴 수 = 심은 수',
+                    rb.returncode == 0 and got == want, f'{rb.returncode} {got} {rb.stderr.strip()[-120:]}'))
+    results.append(('U54', '다른 PC', 'metric', '심은 것 말고 나머지 결과(고칠 계획 항목)는 심기 전과 같음', bool(prow0) and {r['id'] for r in plan_b.get('rows', [])} == {r['id'] for r in prow0}, f"{len(plan_b.get('rows', []))} vs {len(prow0)}"))
+    results.append(('U55', '다른 PC', 'metric', '읽을 수 없는 문서를 "빈 파일"로 지적하지 않고, 요약 화면에 "읽지 못한" 수를 보임', bool(plan_b) and not any('zz-locked.md' in rd0(q) for q in glob.glob(os.path.join(outb, 'details', '*.csv')) + [os.path.join(outb, 'plan.json')]) and '읽지 못한' in rd0(os.path.join(outb, 'index.html')), ''))
+    for p in planted:  # 가짜 PC 되돌리기
+        os.chmod(p, 0o644)
+        os.remove(p)
+    gs = os.path.join(H, '.claude', 'settings.json')
+    ip_ = os.path.join(H, '.claude', 'plugins', 'installed_plugins.json')
+    keep_gs, keep_ip = rd0(gs), rd0(ip_)
+    try:
+        d_ = json.loads(keep_gs or '{}'); d_['enabledPlugins'] = ['x']
+        open(gs, 'w').write(json.dumps(d_))
+        open(ip_, 'w').write(json.dumps({'plugins': {'x@y': ['str']}}))
+        rp_ = run(os.path.join(WORK, 'out-bad2'), H)
+        sk2 = (json.load(open(os.path.join(WORK, 'out-bad2', 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(WORK, 'out-bad2', 'plan.json')) else {}).get('skipped') or {}
+    finally:
+        open(gs, 'w').write(keep_gs)
+        if keep_ip:
+            open(ip_, 'w').write(keep_ip)
+        else:
+            os.remove(ip_)
+    results.append(('U56', '다른 PC', 'metric', '계정 설정의 플러그인 목록·설치 목록 모양이 달라도 검사가 끝나고 "설정 파일"로 셈', rp_.returncode == 0 and sk2.get('설정 파일', 0) - base_skip.get('설정 파일', 0) >= 2, f'{rp_.returncode} {sk2} {rp_.stderr.strip()[-100:]}'))
     fails = [x for x in results if not x[4]]
     lines = ['# 정답 시험 결과', '', f'통과 {len(results) - len(fails)} / {len(results)}', '', '| # | 점검 | 기대 | 경우 | 결과 | 비고 |', '|---|---|---|---|---|---|']
     lines += [f"| {c} | {cat} | {exp} | {d} | {'통과' if ok else '**실패**'} | {note} |" for c, cat, exp, d, ok, note in results]
