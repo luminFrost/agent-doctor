@@ -109,8 +109,27 @@ ipcMain.handle('ignore', (_e, { id, item, add }) => {
 
 ipcMain.handle('config', (_e, cfg) => { writeJSON(CONFIG, cfg); return cfg; });
 ipcMain.handle('copy', async (_e, text) => { await clipboard.writeText(text); return true; });  // Electron 45: Promise
+const IS_TEST = process.argv.some((a) => a.startsWith('--selftest') || a.startsWith('--shots'));  // 시험 중에는 사람 화면에 다른 창을 띄우지 않는다
+let lastExternal = '';  // 앱 시험에서 바깥 주소를 무엇으로 열려 했는지 확인용
+const savedReports = new Set();  // 사람이 저장한 AI 보고서(다운로드 폴더 등)
+function realOr(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
+// 화면이 열어 달라는 경로는 결과·앱 데이터 폴더, Claude Code 설정 폴더, 점검 대상 폴더, 저장한 보고서 안만 연다
+function allowedPath(p) {
+  const r = realOr(p);
+  const home = process.env.CA_ENGINE_HOME || app.getPath('home');
+  const plan = (state().plan || {});
+  const roots = [DATA, path.join(home, '.claude'), ...((plan.targets || []).filter((t) => t.included).map((t) => t.top))].filter(Boolean).map(realOr);
+  return savedReports.has(r) || roots.some((x) => r === x || r.startsWith(x + path.sep));
+}
+function openExternal(url) {  // 바깥 주소는 https만, 기본 브라우저로
+  if (!/^https:\/\//.test(String(url))) return;
+  lastExternal = url;
+  if (!IS_TEST) shell.openExternal(url);
+}
 ipcMain.handle('open-path', async (_e, p) => {
   if (!p || !fs.existsSync(p)) return { ok: false, error: '파일이 없습니다' };
+  if (!allowedPath(p)) return { ok: false, error: '점검 대상·결과 폴더 밖의 파일은 열 수 없습니다' };
+  if (IS_TEST) return { ok: true, test: true };
   const e = await shell.openPath(p);
   return { ok: !e, error: e };
 });
@@ -121,7 +140,7 @@ ipcMain.handle('open-report', (_e, { dir, page }) => {
   if (process.argv.some((a) => a.startsWith('--selftest'))) return '';  // 시험 중에는 브라우저를 띄우지 않는다
   return shell.openPath(p);
 });
-ipcMain.handle('show-in-folder', (_e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); return true; });
+ipcMain.handle('show-in-folder', (_e, p) => { if (p && fs.existsSync(p) && allowedPath(p)) shell.showItemInFolder(p); return true; });
 
 // AI에게 맡길 보고서: 저장 위치를 묻고, 엔진이 결과 폴더에서 그 묶음만 Markdown으로 쓴다(예외 목록은 뺌)
 const AI_SCOPE = { all: 'act', red: 'red', yellow: 'yellow', gray: 'gray' };
@@ -144,6 +163,7 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
   const r = spawnSync(py, [ENGINE, '--ai-report', dir, '--scope', scope, '--report-out', dst, '--ignore', IGNORE, '--progress-json'], { env, encoding: 'utf8', timeout: 60000 });
   if (r.status !== 0) return { ok: false, error: (r.stderr || '').trim().split('\n').pop() || `엔진 종료 코드 ${r.status}` };
+  savedReports.add(realOr(dst));
   try { return { ok: true, scope, ...JSON.parse(r.stdout.trim().split('\n').pop()) }; } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
 });
 
@@ -153,6 +173,9 @@ function createWindow() {
     show: !process.argv.some((a) => a.startsWith('--selftest')),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  // 앱 창은 앱 화면만 보인다: 링크를 눌러도 창이 바깥 사이트로 넘어가지 않고, 주소는 기본 브라우저로 연다(바깥 페이지가 앱 기능을 부를 수 없게)
+  win.webContents.on('will-navigate', (e, url) => { e.preventDefault(); openExternal(url); });
+  win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   const st = process.argv.find((a) => a.startsWith('--selftest='));
   if (st) win.webContents.once('did-finish-load', () => selftest(st.split('=')[1]));
@@ -225,6 +248,23 @@ async function selftest(outFile) {
     const a2 = await aiRun('all');
     ok('A17', '"전체" 묶음에서 누르면 조치 필요·확인 권장만(참고는 빠짐) 담고 다른 파일 이름', !!a2.text && a2.p !== a1.p && JSON.stringify(ids(a2.text)) === JSON.stringify(want((g) => g <= 2)), `${ids(a2.text).length} vs ${want((g) => g <= 2).length}`);
     await js('document.querySelector(".tabs button[data-f=all]").click()');
+    // 바깥 링크: 앱 창은 그대로, 주소는 기본 브라우저로
+    await js('document.querySelector("#rows .item").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const href = await js('(document.querySelector("#detail a[href^=\\"https\\"]") || {}).href || ""');
+    await js('(document.querySelector("#detail a[href^=\\"https\\"]") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 1000));
+    await js('window.open("https://example.org/popup")');
+    await new Promise((r) => setTimeout(r, 500));
+    const url = win.webContents.getURL();
+    const popupBlocked = BrowserWindow.getAllWindows().length === 1 && lastExternal === 'https://example.org/popup';
+    ok('A21', '안내의 바깥 링크를 눌러도·페이지가 새 창을 열어도 앱 창은 그대로(창 1개), 주소는 기본 브라우저로 열 대상', !!href && url.startsWith('file:') && url.endsWith('index.html') && popupBlocked, `${url.slice(-30)} | ${lastExternal} | 창 ${BrowserWindow.getAllWindows().length}`);
+    // 파일 열기는 점검 대상·결과 폴더 안만
+    const rowPath = (plan.rows.find((r) => r.path) || {}).path || '';
+    const inside = await js(`window.api.openPath(${JSON.stringify(rowPath)})`);
+    const outside = await js('window.api.openPath("/etc/hosts")');
+    const saved = await js(`window.api.openPath(${JSON.stringify(a1.p)})`);
+    ok('A22', '"파일 열기"는 점검 대상·결과 폴더·저장한 보고서만: 대상 파일·저장한 AI 보고서는 열고 /etc/hosts는 거부', !!rowPath && inside.ok && !outside.ok && saved.ok, `${JSON.stringify(inside)} ${JSON.stringify(outside)} 저장한 보고서 ${JSON.stringify(saved)}`);
     await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
     await wait('!!document.querySelector("#scan.on")', 5000);
     const done2 = await wait('!!document.querySelector("#result.on") && document.querySelectorAll("#rows .item").length > 0');
