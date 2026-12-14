@@ -105,6 +105,9 @@ python3 agent_doctor.py --projects-dir /다른/경로 --lang en   # 기록 위�
 2. 요약 맨 위 **고칠 계획**에서 고칠 것에 체크하고, 만들어진 할 일 목록을 복사해 Claude에게 맡깁니다.
 3. 고친 뒤 `agent-doctor --compare <지난 결과 폴더> --open` — 점검별로 얼마나 줄었는지 나옵니다.
 
+## 내보내기 (관리자용)
+`bash tools/release.sh --notes <바뀐 것.md>` — 커밋·버전(엔진·앱·잠금 파일)·태그를 확인하고, 전체 시험 → 설치 파일 → GitHub Release까지 한 번에. 먼저 `--dry-run`으로 확인할 수 있다. main 브랜치에서, GitHub와 같은 상태일 때만 내보낸다.
+
 ## 라이선스
 MIT — [LICENSE](LICENSE)
 
