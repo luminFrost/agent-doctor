@@ -1,6 +1,6 @@
 // AI 설정 진단 앱 — 창, 점검 엔진(파이썬) 실행, 예외 목록·기록·설정 파일을 다룬다.
 // 엔진은 파일을 바꾸지 않는다. 앱도 사용자의 프로젝트 파일은 바꾸지 않는다(열기·복사만).
-const { app, BrowserWindow, ipcMain, shell, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
@@ -12,6 +12,14 @@ const CONFIG = path.join(DATA, 'config.json');
 const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
 let win = null;
 let child = null;
+// 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 판이면 Release 페이지를 브라우저로 연다(앱이 직접 받거나 바꿔 깔지 않는다)
+const REPO = String(require('./package.json').repository || '').replace(/^github:/, '');  // luminFrost/agent-doctor
+const RELEASES = `https://github.com/${REPO}/releases/latest`;
+const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const isReleasePage = (u) => String(u || '').startsWith(`https://github.com/${REPO}/releases/`);
+const newer = (a, b) => { const x = a.split('.').map((n) => parseInt(n, 10) || 0); const y = b.split('.').map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i += 1) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let cancelled = false;  // 사람이 멈춘 검사는 오류가 아니다
+const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(문제 알리기에 씀)
 
 function readJSON(p, dflt) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return dflt; }
@@ -47,6 +55,7 @@ function state() {
   const last = reports.length ? reports[reports.length - 1] : null;
   return {
     python: findPython(),
+    version: app.getVersion(),
     reports,
     plan: last ? readJSON(path.join(REPORTS, last.dir, 'plan.json'), null) : null,
     lastDir: last ? path.join(REPORTS, last.dir) : null,
@@ -56,6 +65,58 @@ function state() {
 }
 
 ipcMain.handle('state', () => state());
+ipcMain.handle('check-update', async () => {
+  const cur = app.getVersion();
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 10000);
+    const r = await net.fetch(process.env.CA_UPDATE_URL || RELEASE_API, { headers: { Accept: 'application/vnd.github+json' }, signal: ctl.signal });  // Chromium 네트워크: 회사 프록시 설정을 따른다
+    clearTimeout(timer);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    const latest = String(j.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+/.test(latest)) throw new Error('판 번호를 읽지 못함');
+    return newer(latest, cur) ? { state: 'new', cur, latest, page: j.html_url } : { state: 'latest', cur, latest, page: RELEASES };  // 페이지 주소는 열 때(open-release) 이 저장소 Release인지 본다
+  } catch (e) {
+    return { state: 'error', cur, error: String((e && e.message) || e), page: RELEASES };
+  }
+});
+// 문제 알리기: 진단 정보를 채운 의견 폼(구글 폼, 계정 없이 응답)을 브라우저로 연다. 진단 정보에는 경로·사용자 이름·규칙 내용을 넣지 않는다
+const FEEDBACK = require('./package.json').feedback || {};
+function scrub(t) {
+  let s = String(t || '');
+  for (const h of [process.env.CA_ENGINE_HOME, app.getPath('home')].filter(Boolean)) s = s.split(h).join('~');
+  s = s.replace(/\/(Users|home)\/[^/\s]+/g, '/$1/…');
+  const u = require('os').userInfo().username;
+  return u ? s.split(u).join('…') : s;
+}
+function diagText(extra) {
+  const st = state();
+  const p = st.plan || {};
+  const g = [0, 0, 0];
+  (p.rows || []).forEach((r) => { g[r.g === 0 ? 0 : r.g <= 2 ? 1 : 2] += 1; });
+  let err = '';
+  try { const t = fs.readFileSync(ERR_FILE, 'utf8').split('\n'); err = (t.find((l) => l.startsWith('오류:')) || t[1] || '').slice(0, 300); } catch { /* 오류 기록 없음 */ }
+  return scrub([
+    `판 ${app.getVersion()}`,
+    `macOS ${process.getSystemVersion()} · ${process.arch}`,
+    `python ${st.python ? '있음' : '없음'}`,
+    `마지막 검사 ${p.now || '없음'} · 대화 기록 ${p.ntr == null ? '-' : p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳 · 조치 필요 ${g[0]} · 확인 권장 ${g[1]} · 참고 ${g[2]}`,
+    `읽지 못한 것 ${JSON.stringify(p.skipped || {})}`,
+    `마지막 오류 ${err || '없음'}`,
+    ...(extra || []),
+  ].join('\n'));
+}
+ipcMain.handle('report-problem', (_e, { kind, item } = {}) => {
+  const diag = diagText(item ? [`항목 ${item.id} — ${item.title}`] : []);
+  const u = new URL(FEEDBACK.form);
+  u.searchParams.set('usp', 'pp_url');
+  u.searchParams.set(FEEDBACK.entries.kind, kind || '문제');
+  u.searchParams.set(FEEDBACK.entries.diag, diag);
+  openExternal(u.href);
+  return { diag };
+});
+ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
 ipcMain.handle('scan', () => new Promise((resolve) => {
   const py = findPython();
@@ -71,7 +132,9 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   const env = { ...process.env };
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
   let err = '';
+  cancelled = false;
   child = spawn(py, args, { env });
+  child.on('error', (e) => { err += String(e); });
   let buf = '';
   child.stdout.on('data', (d) => {
     buf += d.toString();
@@ -84,12 +147,15 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   child.stderr.on('data', (d) => { err += d.toString(); });
   child.on('close', (code) => {
     child = null;
-    if (code === 0) resolve({ ok: true, dir: out });
-    else resolve({ ok: false, error: (err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`) });
+    if (code === 0) return resolve({ ok: true, dir: out });
+    if (cancelled) return resolve({ ok: false, cancelled: true });
+    try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(ERR_FILE, `${new Date().toISOString()} 엔진 종료 코드 ${code}\n${err}`); } catch { /* 기록 못 해도 화면에는 보인다 */ }
+    const line = err.split('\n').find((l) => l.startsWith('오류:')) || err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`;
+    resolve({ ok: false, error: line.replace(/^오류:\s*/, ''), errFile: ERR_FILE });
   });
 }));
 
-ipcMain.handle('cancel', () => { if (child) child.kill(); return true; });
+ipcMain.handle('cancel', () => { if (child) { cancelled = true; child.kill(); } return true; });
 
 ipcMain.handle('ignore', (_e, { id, item, add }) => {
   const ig = readJSON(IGNORE, { ids: [], items: [] });
@@ -102,8 +168,27 @@ ipcMain.handle('ignore', (_e, { id, item, add }) => {
 
 ipcMain.handle('config', (_e, cfg) => { writeJSON(CONFIG, cfg); return cfg; });
 ipcMain.handle('copy', async (_e, text) => { await clipboard.writeText(text); return true; });  // Electron 45: Promise
+const IS_TEST = process.argv.some((a) => a.startsWith('--selftest') || a.startsWith('--shots'));  // 시험 중에는 사람 화면에 다른 창을 띄우지 않는다
+let lastExternal = '';  // 앱 시험에서 바깥 주소를 무엇으로 열려 했는지 확인용
+const savedReports = new Set();  // 사람이 저장한 AI 보고서(다운로드 폴더 등)
+function realOr(p) { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
+// 화면이 열어 달라는 경로는 결과·앱 데이터 폴더, Claude Code 설정 폴더, 점검 대상 폴더, 저장한 보고서 안만 연다
+function allowedPath(p) {
+  const r = realOr(p);
+  const home = process.env.CA_ENGINE_HOME || app.getPath('home');
+  const plan = (state().plan || {});
+  const roots = [DATA, path.join(home, '.claude'), ...((plan.targets || []).filter((t) => t.included).map((t) => t.top))].filter(Boolean).map(realOr);
+  return savedReports.has(r) || roots.some((x) => r === x || r.startsWith(x + path.sep));
+}
+function openExternal(url) {  // 바깥 주소는 https만, 기본 브라우저로
+  if (!/^https:\/\//.test(String(url))) return;
+  lastExternal = url;
+  if (!IS_TEST) shell.openExternal(url);
+}
 ipcMain.handle('open-path', async (_e, p) => {
   if (!p || !fs.existsSync(p)) return { ok: false, error: '파일이 없습니다' };
+  if (!allowedPath(p)) return { ok: false, error: '점검 대상·결과 폴더 밖의 파일은 열 수 없습니다' };
+  if (IS_TEST) return { ok: true, test: true };
   const e = await shell.openPath(p);
   return { ok: !e, error: e };
 });
@@ -114,7 +199,7 @@ ipcMain.handle('open-report', (_e, { dir, page }) => {
   if (process.argv.some((a) => a.startsWith('--selftest'))) return '';  // 시험 중에는 브라우저를 띄우지 않는다
   return shell.openPath(p);
 });
-ipcMain.handle('show-in-folder', (_e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); return true; });
+ipcMain.handle('show-in-folder', (_e, p) => { if (p && fs.existsSync(p) && allowedPath(p)) shell.showItemInFolder(p); return true; });
 
 // AI에게 맡길 보고서: 저장 위치를 묻고, 엔진이 결과 폴더에서 그 묶음만 Markdown으로 쓴다(예외 목록은 뺌)
 const AI_SCOPE = { all: 'act', red: 'red', yellow: 'yellow', gray: 'gray' };
@@ -137,6 +222,7 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
   const r = spawnSync(py, [ENGINE, '--ai-report', dir, '--scope', scope, '--report-out', dst, '--ignore', IGNORE, '--progress-json'], { env, encoding: 'utf8', timeout: 60000 });
   if (r.status !== 0) return { ok: false, error: (r.stderr || '').trim().split('\n').pop() || `엔진 종료 코드 ${r.status}` };
+  savedReports.add(realOr(dst));
   try { return { ok: true, scope, ...JSON.parse(r.stdout.trim().split('\n').pop()) }; } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
 });
 
@@ -146,6 +232,10 @@ function createWindow() {
     show: !process.argv.some((a) => a.startsWith('--selftest')),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
+  // 앱 창은 앱 화면만 보인다: 링크를 눌러도 창이 바깥 사이트로 넘어가지 않고, 주소는 기본 브라우저로 연다(바깥 페이지가 앱 기능을 부를 수 없게)
+  const home = require('url').pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
+  win.webContents.on('will-navigate', (e, url) => { if (url.split('#')[0] === home) return; e.preventDefault(); openExternal(url); });  // 앱 자기 화면(다시 읽기)만 허용
+  win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   const st = process.argv.find((a) => a.startsWith('--selftest='));
   if (st) win.webContents.once('did-finish-load', () => selftest(st.split('=')[1]));
@@ -157,7 +247,7 @@ function createWindow() {
 async function selftest(outFile) {
   const steps = [];
   const js = (code) => win.webContents.executeJavaScript(code);
-  const wait = async (cond, ms = 180000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, 300)); } return false; };
+  const wait = async (cond, ms = 180000, step = 300) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, step)); } return false; };
   const ok = (id, desc, pass, note = '') => steps.push({ id, desc, ok: !!pass, note: String(note).slice(0, 200) });
   try {
     await wait('!!document.querySelector("#home.on")', 10000);
@@ -218,6 +308,23 @@ async function selftest(outFile) {
     const a2 = await aiRun('all');
     ok('A17', '"전체" 묶음에서 누르면 조치 필요·확인 권장만(참고는 빠짐) 담고 다른 파일 이름', !!a2.text && a2.p !== a1.p && JSON.stringify(ids(a2.text)) === JSON.stringify(want((g) => g <= 2)), `${ids(a2.text).length} vs ${want((g) => g <= 2).length}`);
     await js('document.querySelector(".tabs button[data-f=all]").click()');
+    // 바깥 링크: 앱 창은 그대로, 주소는 기본 브라우저로
+    await js('document.querySelector("#rows .item").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const href = await js('(document.querySelector("#detail a[href^=\\"https\\"]") || {}).href || ""');
+    await js('(document.querySelector("#detail a[href^=\\"https\\"]") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 1000));
+    await js('window.open("https://example.org/popup")');
+    await new Promise((r) => setTimeout(r, 500));
+    const url = win.webContents.getURL();
+    const popupBlocked = BrowserWindow.getAllWindows().length === 1 && lastExternal === 'https://example.org/popup';
+    ok('A21', '안내의 바깥 링크를 눌러도·페이지가 새 창을 열어도 앱 창은 그대로(창 1개), 주소는 기본 브라우저로 열 대상', !!href && url.startsWith('file:') && url.endsWith('index.html') && popupBlocked, `${url.slice(-30)} | ${lastExternal} | 창 ${BrowserWindow.getAllWindows().length}`);
+    // 파일 열기는 점검 대상·결과 폴더 안만
+    const rowPath = (plan.rows.find((r) => r.path) || {}).path || '';
+    const inside = await js(`window.api.openPath(${JSON.stringify(rowPath)})`);
+    const outside = await js('window.api.openPath("/etc/hosts")');
+    const saved = await js(`window.api.openPath(${JSON.stringify(a1.p)})`);
+    ok('A22', '"파일 열기"는 점검 대상·결과 폴더·저장한 보고서만: 대상 파일·저장한 AI 보고서는 열고 /etc/hosts는 거부', !!rowPath && inside.ok && !outside.ok && saved.ok, `${JSON.stringify(inside)} ${JSON.stringify(outside)} 저장한 보고서 ${JSON.stringify(saved)}`);
     await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
     await wait('!!document.querySelector("#scan.on")', 5000);
     const done2 = await wait('!!document.querySelector("#result.on") && document.querySelectorAll("#rows .item").length > 0');
@@ -232,6 +339,91 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=settings]").click(); document.querySelector("#set-vague").click(); document.querySelector("#set-save").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '설정에서 "모호한 표현 점검"을 켜고 저장 → 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
+    // 멈추기: "엔진 종료 코드 null" 같은 말이 아니라 "멈췄습니다"
+    await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
+    const running = await wait('/읽는 중|점검하는 중/.test(document.querySelector("#s-msg").textContent)', 10000, 20);  // 엔진이 실제로 도는 중일 때 누른다
+    await js('document.querySelector("#cancel-btn").click()');
+    await wait('/멈췄|하지 못했/.test(document.querySelector("#s-msg").textContent)', 30000);
+    const cmsg = await js('document.querySelector("#s-msg").textContent');
+    ok('A18', '검사 중 "멈추기" → "검사를 멈췄습니다"(오류처럼 보이지 않음)', running && cmsg.includes('멈췄습니다') && !/null|종료 코드/.test(cmsg), `${running ? '' : '엔진이 도는 것을 못 봄 '}${cmsg}`);
+    // 검사 실패: 원인 문장이 화면에, 전문은 오류 기록 파일에
+    const ERR = path.join(DATA, 'last-error.txt');
+    try { fs.rmSync(ERR); } catch { /* 없으면 그만 */ }
+    fs.writeFileSync(CONFIG, '{ 깨진 설정');
+    await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
+    await wait('/하지 못했/.test(document.querySelector("#s-msg").textContent)', 30000);
+    const emsg = await js('document.querySelector("#scan").innerText');
+    ok('A19', '검사 실패 → 화면에 원인 문장(설정 파일이 올바른 JSON이 아님)과 오류 기록 위치, 앱에서 못 쓰는 "--debug" 안내는 없음', emsg.includes('올바른 JSON') && emsg.includes('last-error.txt') && !emsg.includes('--debug'), emsg.slice(0, 160));
+    ok('A20', '오류 기록 파일(last-error.txt)에 엔진이 낸 오류 전문이 남음', fs.existsSync(ERR) && fs.readFileSync(ERR, 'utf8').includes('올바른 JSON'), fs.existsSync(ERR) ? fs.readFileSync(ERR, 'utf8').slice(0, 120) : '파일 없음');
+    // 문제 알리기: 진단 정보를 채운 의견 폼을 브라우저로. 진단 정보에 경로·사용자 이름은 없어야 한다(마지막 오류 줄에 설정 파일 경로가 있었음 — A19)
+    const FB = require('./package.json').feedback;
+    const params = (u) => { try { return new URL(u).searchParams; } catch { return new URLSearchParams(); } };
+    const leaky = (t) => t.includes(require('os').homedir()) || t.includes(require('os').userInfo().username) || /\/Users\/[^/…\s]/.test(t);
+    lastExternal = '';
+    await js('document.querySelector(".side a[data-s=settings]").click()');
+    await js('(document.querySelector("#report-problem") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const q1 = params(lastExternal);
+    const diag1 = q1.get(FB.entries.diag) || '';
+    ok('A28', '설정의 "문제 알리기" → 진단 정보(판·macOS·칩·마지막 검사 숫자·마지막 오류 줄)를 채운 의견 폼을 브라우저로, 진단 정보에 경로·사용자 이름 없음', lastExternal.startsWith(FB.form) && q1.get(FB.entries.kind) === '문제' && diag1.includes(app.getVersion()) && /macOS/.test(diag1) && diag1.includes('올바른 JSON') && !leaky(diag1), `${diag1.slice(0, 160)}`);
+    lastExternal = '';
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#rows .item").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const firstId = await js('document.querySelector("#rows .item").dataset.id');
+    await js('(document.querySelector("#detail .greport") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const q2 = params(lastExternal);
+    const diag2 = q2.get(FB.entries.diag) || '';
+    ok('A29', '항목의 "이 항목이 틀렸어요" → 종류 "항목이 틀렸어요", 진단 정보에 그 항목 번호·제목(경로 없음)', lastExternal.startsWith(FB.form) && q2.get(FB.entries.kind) === '항목이 틀렸어요' && diag2.includes(firstId) && !leaky(diag2), diag2.slice(0, 160));
+    // 업데이트 확인: 가짜 GitHub 서버로 최신·새 판·연결 안 됨 세 경우
+    const http = require('http');
+    let mode = 'latest';
+    const NEW_PAGE = 'https://github.com/luminFrost/agent-doctor/releases/tag/v9.9.9';
+    const srv = http.createServer((q, res) => {
+      if (mode === 'error') { res.writeHead(500); res.end('x'); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tag_name: mode === 'latest' ? `v${app.getVersion()}` : 'v9.9.9', html_url: mode === 'evil' ? 'https://evil.example/x' : NEW_PAGE }));
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    process.env.CA_UPDATE_URL = `http://127.0.0.1:${srv.address().port}/releases/latest`;
+    await js('document.querySelector(".side a[data-s=settings]").click()');
+    const check = async () => { await js('document.querySelector("#upd-msg").textContent = ""; document.querySelector("#upd-btn").click()'); await wait('/최신|새 판|확인하지 못/.test(document.querySelector("#upd-msg").textContent)', 15000); return js('document.querySelector("#upd-msg").textContent'); };
+    const shownVer = await js('(document.querySelector("#upd-ver") || {}).textContent || ""');
+    const m1 = await check();
+    ok('A24', '설정 화면에 지금 판 번호, "업데이트 확인" → 최신이면 "최신입니다"', shownVer.includes(app.getVersion()) && m1.includes('최신'), `${shownVer} | ${m1}`);
+    mode = 'new';
+    const m2 = await check();
+    lastExternal = '';
+    await js('document.querySelector("#upd-open").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A25', '새 판이 있으면 "새 판 9.9.9" 안내, "Release 페이지 열기"는 그 판의 GitHub 페이지를 기본 브라우저로', m2.includes('9.9.9') && lastExternal === NEW_PAGE, `${m2} | ${lastExternal}`);
+    mode = 'evil';
+    await check();
+    lastExternal = '';
+    await js('document.querySelector("#upd-open").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A27', '응답의 페이지 주소가 이 저장소 Release가 아니면 그 주소 대신 Release 목록 페이지를 연다', lastExternal === 'https://github.com/luminFrost/agent-doctor/releases/latest', lastExternal);
+    mode = 'error';
+    const m3 = await check();
+    lastExternal = '';
+    await js('document.querySelector("#upd-open").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A26', '연결이 안 되면(회사망 등) 오류 대신 "확인하지 못했습니다" + Release 목록 페이지를 열 수 있음', m3.includes('확인하지 못했습니다') && lastExternal === 'https://github.com/luminFrost/agent-doctor/releases/latest', `${m3} | ${lastExternal}`);
+    srv.close();
+    // 예전 판 결과: 가장 최근 결과가 형식 번호 없는 옛 결과여도 앱이 깨지지 않고 다시 검사하라고 알림, 기록 화면도 정상
+    const oldDir = path.join(REPORTS, '9999-old-format');
+    fs.mkdirSync(oldDir, { recursive: true });
+    fs.writeFileSync(path.join(oldDir, 'plan.json'), JSON.stringify({ now: '2026-01-01T00:00', ntr: 1, rows: [{ id: 'aaaaaaaaaaaa', g: 0, k: '~/x', name: 'x', todo: '옛 판' }] }));
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on") && document.querySelector("#h-title").textContent.length > 0', 10000);  // 다시 읽은 뒤의 화면을 본다
+    await new Promise((r) => setTimeout(r, 500));
+    const oldHome = await js('document.querySelector("#home").innerText');
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    const oldRows = await js('document.querySelector("#rows").innerText');
+    await js('document.querySelector(".side a[data-s=history]").click()');
+    const histN = await js('document.querySelectorAll("#hist tr.h").length');
+    ok('A23', '가장 최근 결과가 예전 판(형식 번호 없음)이면 홈·결과 화면에 "다시 검사" 안내, 오류·undefined 없음, 기록 화면은 정상', oldHome.includes('다시 검사') && oldRows.includes('다시 검사') && !/undefined/.test(oldHome + oldRows) && histN >= 3, `${oldHome.slice(0, 60)} | ${oldRows.slice(0, 40)} | 기록 ${histN}`);
   } catch (e) {
     ok('A99', '시험 중 오류 없음', false, e && e.stack);
   }

@@ -2,6 +2,8 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PLAN_FORMAT = 1;  // 엔진의 결과 형식 번호(agent_doctor.py PLAN_FORMAT)와 같아야 화면이 읽는다
+const OLD_MSG = '다른 판에서 만든 검사 결과라 보여 줄 수 없습니다. "지금 검사"로 다시 검사하세요.';
 const SEV = (g) => (g === 0 ? 'red' : g <= 2 ? 'yellow' : 'gray');
 const SEV_TXT = { red: ['r', '조치 필요'], yellow: ['y', '확인 권장'], gray: ['g', '참고'] };
 const fmtTok = (t) => (t >= 1e4 ? `약 ${Math.round(t / 1e4).toLocaleString()}만 토큰` : t ? `약 ${Math.round(t).toLocaleString()} 토큰` : '');
@@ -30,6 +32,7 @@ function toast(msg) {
 
 async function load() {
   S = await window.api.state();
+  if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 판 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   $('#scan-btn').disabled = !S.python;
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
@@ -46,7 +49,8 @@ function renderHome() {
   const p = S.plan;
   const sh = $('#shield');
   if (!p) {
-    $('#h-title').textContent = '아직 검사하지 않았습니다';
+    $('#h-title').textContent = S.oldPlan ? '다시 검사가 필요합니다' : '아직 검사하지 않았습니다';
+    $('#h-sub').textContent = S.oldPlan ? OLD_MSG : $('#h-sub').textContent;
     $('#see-btn').disabled = true;
     return;
   }
@@ -64,7 +68,7 @@ function renderHome() {
 let current = null;  // 오른쪽에 보이는 항목
 function renderRows() {
   const box = $('#rows');
-  if (!S || !S.plan) { box.innerHTML = '<p class="muted" style="padding:16px">아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.</p>'; return; }
+  if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
   $('#r-when').textContent = `${S.plan.now} · ${S.plan.rows.length}건`;
   const ignored = new Set((S.ignore && S.ignore.ids) || []);
   const rows = S.plan.rows.filter((r) => !ignored.has(r.id) && (filter === 'all' || SEV(r.g) === filter));
@@ -84,7 +88,8 @@ function showDetail(id) {
   const r = id && S.plan.rows.find((x) => x.id === id);
   $('#browser-btn').disabled = !r;
   if (!r) { $('#detail').innerHTML = '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>'; return; }
-  $('#detail').innerHTML = r.guide_html;  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail').innerHTML = r.guide_html + '<div class="gbtns"><button class="greport">이 항목이 틀렸어요</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
   $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { await window.api.copy(b.getAttribute('data-copy')); b.textContent = '복사함'; toast('복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.'); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
@@ -146,11 +151,25 @@ function renderIgnore() {
 }
 
 function renderSettings() {
+  $('#upd-ver').textContent = S.version || '';
   const c = S.config || {};
   $('#set-vague').checked = !!(c.checks && c.checks.vague && c.checks.vague.enabled);
   $('#set-inc').value = (c.targets_include || []).join('\n');
   $('#set-exc').value = (c.targets_exclude || []).join('\n');
 }
+let releasePage = '';
+$('#upd-btn').onclick = async () => {
+  $('#upd-btn').disabled = true;
+  $('#upd-msg').textContent = '확인하는 중…';
+  const r = await window.api.checkUpdate();
+  $('#upd-btn').disabled = false;
+  releasePage = r.page;
+  $('#upd-open').hidden = r.state === 'latest';
+  $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})` : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — Release 페이지에서 받으세요` : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
+};
+$('#report-problem').onclick = () => window.api.reportProblem('문제');
+$('#s-report').onclick = () => window.api.reportProblem('문제');
+$('#upd-open').onclick = () => window.api.openRelease(releasePage);
 $('#set-save').onclick = async () => {
   const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
   const c = S.config || {};
@@ -179,8 +198,14 @@ async function scan() {
   $('#prog-bar').style.width = '2%';
   $('#s-msg').textContent = '검사를 시작했습니다…';
   $$('#scan tr[data-st]').forEach((tr) => (tr.lastElementChild.textContent = '대기'));
+  $('#s-err').hidden = true;
   const r = await window.api.scan();
-  if (!r.ok) { $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error; return; }
+  if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 홈에서 "지금 검사"를 누르세요.'; return; }
+  if (!r.ok) {
+    $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
+    if (r.errFile) { $('#s-err-path').textContent = r.errFile; $('#s-err').hidden = false; $('#s-err-open').onclick = () => window.api.showInFolder(r.errFile); }
+    return;
+  }
   await load();
   setFilter('all');
   go('result');

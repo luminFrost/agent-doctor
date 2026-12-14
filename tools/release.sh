@@ -1,0 +1,62 @@
+#!/bin/bash
+# 내보내기: 확인 → 전체 시험 → 설치 파일 → GitHub Release. 바깥에 올리는 일이라 사람이 돌린다.
+#   bash tools/release.sh --notes <바뀐 것.md>            실제로 내보낸다(main 브랜치, GitHub와 같은 상태에서)
+#   bash tools/release.sh --notes <파일> --dry-run         Release는 만들지 않고 확인만
+#   --no-tests / --no-build                                (시험용) 전체 시험·설치 파일 만들기를 건너뜀
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fail() { echo "멈춤: $*" >&2; exit 1; }
+DRY=0 TESTS=1 BUILD=1 NOTES=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1 ;;
+    --no-tests) TESTS=0 ;;
+    --no-build) BUILD=0 ;;
+    --notes) NOTES="${2:-}"; shift ;;
+    *) fail "모르는 인자: $1" ;;
+  esac
+  shift
+done
+
+# 1. 확인(아무것도 만들기 전에)
+[ -n "$NOTES" ] && [ -s "$NOTES" ] || fail "바뀐 것 메모가 없다: --notes <파일> (사용자 말로 3줄 안팎)"
+[ -z "$(git status --porcelain)" ] || fail "커밋하지 않은 고침이 있다(git status). 커밋한 뒤 내보낸다"
+EV=$(sed -n "s/^VERSION = '\([^']*\)'.*/\1/p" agent_doctor.py)
+AV=$(python3 -c "import json;print(json.load(open('app/package.json'))['version'])")
+LV=$(python3 -c "import json;d=json.load(open('app/package-lock.json'));print(d['version'], d['packages']['']['version'])")
+[ "$EV" = "$AV" ] && [ "$LV" = "$AV $AV" ] || fail "버전이 어긋난다: 엔진 $EV, 앱 $AV, 잠금 $LV — 세 곳을 같게 한다"
+TAG="v$AV"
+ASSET="agent-doctor-$AV-arm64.dmg"
+git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && fail "태그 ${TAG}가 이미 있다. 같은 판을 두 번 내지 않는다 — 버전을 올린다"
+if [ "$DRY" = 0 ]; then
+  [ "$(git branch --show-current)" = main ] || fail "main 브랜치에서 내보낸다(지금: $(git branch --show-current))"
+  git fetch -q origin main
+  [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "GitHub의 main과 다르다. 올리거나 받은 뒤 내보낸다"
+  gh release view "$TAG" >/dev/null 2>&1 && fail "GitHub에 $TAG Release가 이미 있다"
+fi
+
+# 2. 전체 시험
+if [ "$TESTS" = 1 ]; then
+  python3 tests/check_public.py
+  python3 tests/run_golden.py
+  python3 tests/e2e_install.py
+  python3 tests/release_test.py
+fi
+
+# 3. 설치 파일
+if [ "$BUILD" = 1 ]; then
+  (cd app && npm run dist)
+  [ -f "app/release.noindex/$ASSET" ] || fail "설치 파일이 없다: app/release.noindex/$ASSET"
+  if [ "$TESTS" = 1 ]; then python3 tests/app_e2e.py --packaged; fi
+fi
+
+# 4. GitHub Release (시험판 표시를 하지 않는다 — 하면 앱의 '업데이트 확인'이 찾는 최신 판에서 빠진다)
+echo "만들 Release: $TAG, 자산 $ASSET"
+CMD=(gh release create "$TAG" "app/release.noindex/$ASSET" --title "agent-doctor $AV" --notes-file "$NOTES" --target "$(git rev-parse HEAD)")
+if [ "$DRY" = 1 ]; then
+  echo "(--dry-run) 실행할 명령: ${CMD[*]}"
+  exit 0
+fi
+"${CMD[@]}"
+echo "올림: $TAG"
+echo "잘못 냈으면: gh release delete $TAG --yes --cleanup-tag  (사용자는 그 전 Release를 최신으로 받는다)"

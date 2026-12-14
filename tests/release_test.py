@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""내보내기 스크립트(tools/release.sh) 시험: 저장소를 임시로 복제해 --dry-run으로 돌린다(실제 Release를 만들지 않음).
+  python3 tests/release_test.py   → 하나라도 실패하면 종료 코드 1"""
+import json, os, subprocess, sys, tempfile
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def clone(tmp, name):
+    d = os.path.join(tmp, name)
+    subprocess.run(['git', 'clone', '-q', ROOT, d], check=True)
+    subprocess.run(['git', '-C', d, 'config', 'user.email', 'test@example.com'], check=True)
+    subprocess.run(['git', '-C', d, 'config', 'user.name', 'test'], check=True)
+    return d
+
+
+def rel(d, *args):
+    return subprocess.run(['bash', os.path.join(d, 'tools', 'release.sh'), '--dry-run', '--no-tests', '--no-build', *args], cwd=d, capture_output=True, text=True)
+
+
+def main():
+    res = []
+    ver = json.load(open(os.path.join(ROOT, 'app', 'package.json'), encoding='utf8'))['version']
+    with tempfile.TemporaryDirectory() as tmp:
+        notes = os.path.join(tmp, 'notes.md')
+        open(notes, 'w', encoding='utf8').write('- 바뀐 것 한 줄\n')
+        d = clone(tmp, 'ok')
+        r = rel(d, '--notes', notes)
+        res.append(('R1', '깨끗한 저장소: 통과하고 만들 Release(태그 v버전, 자산 agent-doctor-버전-arm64.dmg)를 보여 줌', r.returncode == 0 and f'v{ver}' in r.stdout and f'agent-doctor-{ver}-arm64.dmg' in r.stdout, (r.stdout + r.stderr).strip()[-160:]))
+        open(os.path.join(d, 'README.md'), 'a', encoding='utf8').write('\n고치다 만 줄\n')
+        r = rel(d, '--notes', notes)
+        res.append(('R2', '커밋하지 않은 고침이 있으면 멈춤', r.returncode != 0 and '커밋' in r.stderr, r.stderr.strip()[-120:]))
+        d = clone(tmp, 'ver')
+        p = os.path.join(d, 'app', 'package.json')
+        txt = open(p, encoding='utf8').read()  # 먼저 읽고 쓴다(쓰기로 열면 비워짐)
+        assert f'"version": "{ver}"' in txt
+        open(p, 'w', encoding='utf8').write(txt.replace(f'"version": "{ver}"', '"version": "9.9.9"'))
+        subprocess.run(['git', '-C', d, 'commit', '-qam', '버전 어긋남'], check=True)
+        r = rel(d, '--notes', notes)
+        res.append(('R3', '엔진·앱·잠금 파일 버전이 어긋나면 멈춤', r.returncode != 0 and '버전' in r.stderr, r.stderr.strip()[-120:]))
+        d = clone(tmp, 'nonotes')
+        r = rel(d)
+        res.append(('R4', '바뀐 것 메모(--notes)가 없으면 멈춤', r.returncode != 0 and '바뀐 것' in r.stderr, r.stderr.strip()[-120:]))
+        d = clone(tmp, 'tag')
+        subprocess.run(['git', '-C', d, 'tag', f'v{ver}'], check=True)
+        r = rel(d, '--notes', notes)
+        res.append(('R5', '같은 판의 태그가 이미 있으면 멈춤(같은 판을 두 번 내지 않음)', r.returncode != 0 and '이미' in r.stderr, r.stderr.strip()[-120:]))
+    for i, d_, ok, note in res:
+        print(f"{'통과' if ok else '실패'}  {i}  {d_}  ({note})")
+    print(f'\n통과 {sum(1 for x in res if x[2])} / {len(res)}')
+    return 0 if all(x[2] for x in res) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

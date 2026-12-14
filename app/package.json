@@ -49,8 +49,18 @@
       "hardenedRuntime": false,
       "extendInfo": {
         "CFBundleDisplayName": "AI 설정 진단"
-      }
+      },
+      "artifactName": "agent-doctor-${version}-${arch}.${ext}"
     }
   },
-  "repository": "github:luminFrost/agent-doctor"
+  "repository": "github:luminFrost/agent-doctor",
+  "feedback": {
+    "form": "https://docs.google.com/forms/d/e/1FAIpQLSd6sJ0pGZoO-JQEeb-eEm5xnLRXMLW9d_XlS3IzfeSB9iQYlQ/viewform",
+    "entries": {
+      "kind": "entry.1869166007",
+      "body": "entry.1661432483",
+      "diag": "entry.1553241966"
+    },
+    "issues": "https://github.com/luminFrost/agent-doctor/issues/new/choose"
+  }
 }
