@@ -1,0 +1,25 @@
+name: 시험
+# 올릴 때마다 깨끗한 Mac에서: 개인정보·문서 → 정답 시험(Mac 기본 파이썬 3.9와 최신 파이썬) → 설치판 → 내보내기 확인.
+# 앱 화면 시험(tests/app_e2e.py)은 화면·클립보드가 필요해 개발 PC에서 돌린다.
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: 공개 전 개인정보·문서
+        run: |
+          python3 tests/check_public.py
+          python3 tests/check_docs.py
+      - name: 정답 시험 (Mac 기본 파이썬 3.9)
+        run: /usr/bin/python3 tests/run_golden.py
+      - name: 정답 시험 (최신 파이썬)
+        run: python3 tests/run_golden.py
+      - name: 설치판 시험
+        run: python3 tests/e2e_install.py
+      - name: 내보내기 확인
+        run: python3 tests/release_test.py

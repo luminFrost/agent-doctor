@@ -22,8 +22,14 @@ if packaged:
     cmd = [exe, f'--selftest={res}']
 else:
     cmd = [os.path.join(ROOT, 'app', 'node_modules', '.bin', 'electron'), os.path.join(ROOT, 'app'), f'--selftest={res}']
+keep_clip = subprocess.run(['pbpaste'], capture_output=True).stdout  # 사람의 클립보드(글자)를 지키고, 시험이 되돌리는지 표시 글자로 본다
+MARK = '앱시험-클립보드-표시'.encode()
+subprocess.run(['pbcopy'], input=MARK)
 r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900)
+after_clip = subprocess.run(['pbpaste'], capture_output=True).stdout
+subprocess.run(['pbcopy'], input=keep_clip)
 steps = json.load(open(res)) if os.path.exists(res) else [{'id': 'A00', 'desc': '앱이 시험 결과를 남김', 'ok': False, 'note': (r.stderr or r.stdout)[-300:]}]
+steps.append({'id': 'A35', 'desc': '앱 시험이 끝나면 클립보드가 시험 전 그대로(사람이 복사해 둔 것을 덮어쓰지 않음)', 'ok': after_clip == MARK, 'note': after_clip.decode('utf8', 'replace')[:60]})
 for s in steps:
     print(f"{'통과' if s['ok'] else '실패'}  {s['id']}  {s['desc']}  {s['note'][:120]}")
 fails = [s for s in steps if not s['ok']]

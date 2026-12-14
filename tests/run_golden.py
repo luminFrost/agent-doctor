@@ -114,8 +114,9 @@ def main():
     loaded = [int(x['자동으로 실린 세션']) for x in claude]
     results.append(('M01', '자동 실림', 'metric', 'alpha CLAUDE.md 자동 실린 세션 = 주 세션 3(하위 에이전트 3개 제외)', loaded == [3], f'{loaded}'))
     results.append(('M02', '대상', 'metric', '같은 저장소 작업 폴더 두 벌 중 한 벌만 대상', len(claude) == 1, f'CLAUDE.md {len(claude)}벌'))
-    results.append(('M03', '대상', 'metric', '묶음 폴더(~/project)는 프로젝트가 아님', not fp(r'^project/notes\.md$'), f'{len(fp(r"^project/notes\.md$"))}건'))
-    results.append(('M04', '대상', 'metric', '대화 기록 없는 프로젝트(gamma)도 대상', bool(fp(r'project/gamma/CLAUDE\.md$')), f'{len(fp(r"project/gamma/CLAUDE\.md$"))}건'))
+    rx_notes, rx_gamma = r'^project/notes\.md$', r'project/gamma/CLAUDE\.md$'  # f-string 안에 역슬래시를 두지 않는다(Mac 기본 파이썬 3.9)
+    results.append(('M03', '대상', 'metric', '묶음 폴더(~/project)는 프로젝트가 아님', not fp(rx_notes), f'{len(fp(rx_notes))}건'))
+    results.append(('M04', '대상', 'metric', '대화 기록 없는 프로젝트(gamma)도 대상', bool(fp(rx_gamma)), f'{len(fp(rx_gamma))}건'))
     br = [int(x['대화에서 읽힌 횟수']) for x in fp(ALPHA + r'docs/bash-read\.md$')]
     results.append(('M05', '읽힘', 'metric', '셸(cat)로 읽은 문서도 읽힘으로 셈', bool(br) and min(br) >= 1, f'{br}'))
     rd = [int(x['대화에서 읽힌 횟수']) for x in fp(ALPHA + r'docs/read\.md$')]
@@ -245,8 +246,11 @@ def main():
     results.append(('U40', '안내', 'metric', '모든 항목에 고객용 제목·문제·위치·확인 명령·고치는 단계·Claude 문장·그대로 둬도 되는 경우·공식 문서·도움말 페이지', bool(prow0) and all(all(r.get(k) is not None for k in need) and r['steps'] and r['title'] and os.path.exists(os.path.join(out1, r['guide_page'])) for r in prow0),
                     str([r.get('name') for r in prow0 if not all(r.get(k) is not None for k in need)][:3])))
     bad_cmd = []
+    HAS_NPM = bool(shutil.which('npm'))  # 깨끗한 PC·자동 시험에는 npm이 없을 수 있다 — 그때는 npm 확인 명령만 건너뜀
     for r in prow0:
         for c in r.get('checks') or []:
+            if not HAS_NPM and 'npm ' in c['cmd']:
+                continue
             cp = subprocess.run(['bash', '-c', c['cmd']], env=dict(os.environ, HOME=H), capture_output=True, text=True, timeout=60)
             if cp.returncode != 0 or not cp.stdout.strip():
                 bad_cmd.append(f"{r['name']}: {c['cmd']} → {cp.returncode} {cp.stderr.strip()[:60]}")
@@ -281,6 +285,8 @@ def main():
     sh_cmds = [l for b in re.findall(r'```sh\n(.*?)\n```', am, re.S) for l in b.split('\n') if l.strip()]
     bad_sh = []
     for c in sh_cmds:
+        if not HAS_NPM and 'npm ' in c:
+            continue
         cp = subprocess.run(['bash', '-c', c], env=dict(os.environ, HOME=H), capture_output=True, text=True, timeout=60)
         if cp.returncode != 0 or not cp.stdout.strip():
             bad_sh.append(f'{c} → {cp.returncode}')

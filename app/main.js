@@ -258,6 +258,7 @@ async function selftest(outFile) {
   const js = (code) => win.webContents.executeJavaScript(code);
   const wait = async (cond, ms = 180000, step = 300) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, step)); } return false; };
   const ok = (id, desc, pass, note = '') => steps.push({ id, desc, ok: !!pass, note: String(note).slice(0, 200) });
+  const keepClip = await clipboard.readText();  // 시험이 클립보드를 쓰므로, 끝나면 사람이 복사해 둔 글자로 되돌린다
   try {
     await wait('!!document.querySelector("#home.on")', 10000);
     ok('A01', '홈: 처음엔 "아직 검사하지 않았습니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("아직 검사하지 않았습니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
@@ -479,6 +480,7 @@ async function selftest(outFile) {
   } catch (e) {
     ok('A99', '시험 중 오류 없음', false, e && e.stack);
   }
+  await clipboard.writeText(keepClip);
   fs.writeFileSync(outFile, JSON.stringify(steps, null, 1));
   app.exit(steps.every((s) => s.ok) ? 0 : 1);
 }

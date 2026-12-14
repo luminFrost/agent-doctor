@@ -42,8 +42,8 @@ def links_ok(out):
 
 
 def ui_click(fixplan):
-    if not os.path.isdir(ELECTRON_DIR):
-        return None, 'Electron 폴더 없음'
+    if not os.path.isdir(os.path.join(ELECTRON_DIR, 'node_modules', 'electron')) or not shutil.which('npx'):
+        return None, 'Electron·npx 없음(깨끗한 PC·자동 시험) — 건너뜀'
     r = subprocess.run(['npx', 'electron', os.path.join(HERE, 'ui_check.cjs'), fixplan], cwd=ELECTRON_DIR, capture_output=True, text=True, timeout=120)
     return r.returncode == 0, (r.stdout.strip().splitlines() or [''])[-1][:120]
 
