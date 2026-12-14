@@ -330,6 +330,14 @@ def main():
     exp_p = os.path.join(HERE, 'expected_ids.txt')
     exp = sorted(l.strip() for l in open(exp_p, encoding='utf8') if l.strip() and not l.startswith('#')) if os.path.exists(exp_p) else []
     results.append(('U60', '번호', 'metric', '가짜 PC의 항목 번호가 정답 목록(tests/expected_ids.txt)과 같음 — 번호 규칙을 바꾸면 사용자의 예외 목록이 깨지므로 일부러 바꿀 때만 목록을 새로 씀', bool(exp) and exp == sorted(r['id'] for r in prow0), f'{len(exp)}개 vs {len(prow0)}개'))
+    # ---- 버전·설치 파일 이름: 엔진·앱·잠금 파일의 버전이 같고, 설치 파일 이름에 공백이 없음(GitHub이 공백을 바꿔 README·업데이트 확인과 이름이 어긋남)
+    pkg = json.load(open(os.path.join(ROOT, 'app', 'package.json'), encoding='utf8'))
+    lock = json.load(open(os.path.join(ROOT, 'app', 'package-lock.json'), encoding='utf8'))
+    ev = (re.search(r"^VERSION = '([^']+)'", rd0(os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py'))), re.M) or [None, ''])[1]
+    art = ((pkg.get('build') or {}).get('mac') or {}).get('artifactName', '')
+    results.append(('U63', '배포', 'metric', '버전이 엔진·앱(package.json)·잠금 파일에서 같고, 설치 파일 이름이 agent-doctor-버전-arm64.dmg(공백 없음)',
+                    bool(ev) and ev == pkg.get('version') == lock.get('version') == (lock.get('packages') or {}).get('', {}).get('version') and art == 'agent-doctor-${version}-${arch}.${ext}',
+                    f"엔진 {ev} 앱 {pkg.get('version')} 잠금 {lock.get('version')} 이름 {art!r}"))
     # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
     oldd = os.path.join(WORK, 'out-old-format')
     os.makedirs(oldd, exist_ok=True)
