@@ -1103,8 +1103,8 @@ def make_guide(r, gx, days, S):
         where = '<div class="cl">' + E(', '.join(gx['names'])) + '</div>'
         checks.append(dict(cmd='ls ~/.claude/skills/synced/*/', desc='내려온 skill 목록을 보여 줍니다'))
         steps = ['claude.ai 웹에서 설정의 skill(기능) 화면을 열어 쓰지 않는 것을 끕니다.',
-                 '또는 Claude Code 설정(~/.claude/settings.json)에 "syncClaudeAiSkills": false 를 넣어 내려받기를 끕니다.']
-        r['prompt'] = '~/.claude/settings.json에 "syncClaudeAiSkills": false 를 넣어 줘. 넣기 전에 지금 설정을 먼저 보여 줘.'
+                 '또는 Claude Code 설정(~/.claude/settings.json)에 "syncClaudeAiSkills": false 를 넣어 내려받기를 끈 뒤, 이미 내려온 ~/.claude/skills/synced 폴더를 휴지통으로 옮깁니다(끄지 않고 지우면 다시 내려옵니다).']
+        r['prompt'] = '~/.claude/settings.json에 "syncClaudeAiSkills": false 를 넣고, 이미 내려온 ~/.claude/skills/synced 폴더를 휴지통으로 옮겨 줘. 하기 전에 지금 설정과 폴더 목록을 먼저 보여 줘.'
         keep = 'claude.ai 웹에서는 쓰는 skill이라면 그대로 두세요.'
         r['doc'] = DOCS['settings']
     elif kind == 'long':
@@ -1161,6 +1161,8 @@ def make_guide(r, gx, days, S):
         r['doc'] = DOCS['memory']
     elif kind == 'vague':
         p, ln = gx['path'], gx['line']
+        line_txt = (read(p).split('\n') + [''] * ln)[ln - 1]
+        gx['words'] = [(re.search(re.escape(w), line_txt, re.I) or [w])[0] for w in gx['words']]  # 그 줄에 쓰인 글자 그대로(대소문자가 달라도 표시되게)
         r['title'] = '규칙에 기준이 애매한 표현이 있어요'
         r['where_short'] = f"{r['name'].split(' / ')[0]} · {os.path.basename(p)} {ln}번째 줄"
         r['problem'] = f"\"{', '.join(gx['words'])}\" 같은 말은 언제·얼마나인지 정해져 있지 않아, Claude가 그때그때 다르게 해석할 수 있습니다."
@@ -1482,7 +1484,9 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         seen_id[base_id] += 1
         r['id'] = hashlib.sha1((base_id + (f'#{n_same}' if n_same else '')).encode()).hexdigest()[:12]
         r['path'] = os.path.expanduser(r['k']) if r['k'].startswith(('~', '/')) else ''
-        make_guide(r, r.pop('gx'), days, S)
+        gx_ = r.pop('gx')
+        r['kind'] = gx_.get('kind', '')  # 항목 종류(앱·시험이 씀)
+        make_guide(r, gx_, days, S)
     return rows, S, GROUPS
 
 
@@ -1711,7 +1715,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
         days = 30
     render_fixplan(out, prow, S, groups, cpt, now, page, days)
     write_guides(out, prow)
-    keep_k = ('id', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
+    keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
     json.dump(dict(format=PLAN_FORMAT, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],

@@ -435,6 +435,52 @@ def main():
         else:
             os.remove(ip_)
     results.append(('U56', '다른 PC', 'metric', '계정 설정의 플러그인 목록·설치 목록 모양이 달라도 검사가 끝나고 "설정 파일"로 셈', rp_.returncode == 0 and sk2.get('설정 파일', 0) - base_skip.get('설정 파일', 0) >= 2, f'{rp_.returncode} {sk2} {rp_.stderr.strip()[-100:]}'))
+    # ---- 안내대로 고치면 다시 검사했을 때 그 항목이 사라짐(종류마다) — 가짜 PC를 실제로 고친다(맨 끝: 되돌리지 않음, 다음 실행 때 새로 만듦)
+    import html as _html
+    marks = lambda r: [_html.unescape(m) for m in re.findall(r'<mark>(.*?)</mark>', r.get('where_html') or '')]
+    fixed = {}
+    for r in prow0:
+        kd, fp_ = r.get('kind'), r.get('path') or ''
+        if kd in ('missing', 'mention') and os.path.isfile(fp_):
+            ms = marks(r)
+            ls = open(fp_, encoding='utf8').read().split('\n')
+            open(fp_, 'w', encoding='utf8').write('\n'.join(l for l in ls if not any(m in l for m in ms)))  # 가리키는 줄을 지운다
+            fixed[r['id']] = kd
+        elif kd == 'vague' and os.path.isfile(fp_):
+            t = open(fp_, encoding='utf8').read()
+            for m in marks(r):
+                t = t.replace(m, '')  # 애매한 말을 뺀다
+            open(fp_, 'w', encoding='utf8').write(t)
+            fixed[r['id']] = kd
+        elif kd == 'long' and os.path.isfile(fp_):
+            ls = open(fp_, encoding='utf8').read().split('\n')
+            open(fp_, 'w', encoding='utf8').write('\n'.join(ls[:150]))  # 200줄 아래로
+            fixed[r['id']] = kd
+        elif kd == 'dup':
+            keep_line = next((_html.unescape(re.sub(r'<[^>]+>', '', x)).split('남김 — ', 1)[1] for x in re.findall(r'<div class="(?:cl|ln)[^"]*">.*?</div>', r.get('show') or '') if '남김 — ' in x), '')
+            for q in glob.glob(os.path.join(H, '**', '*.md'), recursive=True):
+                if os.path.realpath(q) != os.path.realpath(fp_) and keep_line and keep_line[:30] in rd0(q):
+                    ls = rd0(q).split('\n')
+                    open(q, 'w', encoding='utf8').write('\n'.join(l for l in ls if keep_line[:30] not in l))  # 한 곳만 남긴다
+            fixed[r['id']] = kd
+        elif kd == 'folder' and os.path.isdir(os.path.expanduser(r['k'].replace('~', H, 1))):
+            shutil.move(os.path.expanduser(r['k'].replace('~', H, 1)), os.path.join(WORK, 'archived-' + r['id']))  # 보관 폴더로 옮긴다
+            fixed[r['id']] = kd
+        elif kd == 'synced':
+            gs2 = os.path.join(H, '.claude', 'settings.json')
+            d2 = json.loads(rd0(gs2) or '{}'); d2['syncClaudeAiSkills'] = False
+            open(gs2, 'w').write(json.dumps(d2))  # claude.ai skill 내려받기 끄기
+            sy = os.path.join(H, '.claude', 'skills', 'synced')
+            if os.path.isdir(sy):
+                shutil.move(sy, os.path.join(WORK, 'archived-synced'))  # 이미 내려온 폴더는 휴지통으로(안내 2단계)
+            fixed[r['id']] = kd
+    outf = os.path.join(WORK, 'out-fixed')
+    run(outf, H)
+    left = {r['id'] for r in (json.load(open(os.path.join(outf, 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(outf, 'plan.json')) else {}).get('rows', [])}
+    still = sorted({k for i, k in fixed.items() if i in left})
+    kinds_done = sorted(set(fixed.values()))
+    results.append(('U65', '고치기', 'metric', '안내대로 고치면 다시 검사했을 때 그 항목이 사라짐 — 없는 이름·이름만 나옴·애매한 말·너무 긴 규칙·겹친 문장·안 읽힌 폴더·claude.ai skill',
+                    set(kinds_done) >= {'missing', 'mention', 'vague', 'long', 'dup', 'folder', 'synced'} and not still and all(marks(r) for r in prow0 if r.get('kind') == 'vague'), f'고친 종류 {kinds_done} / 안 사라진 종류 {still}'))
     fails = [x for x in results if not x[4]]
     lines = ['# 정답 시험 결과', '', f'통과 {len(results) - len(fails)} / {len(results)}', '', '| # | 점검 | 기대 | 경우 | 결과 | 비고 |', '|---|---|---|---|---|---|']
     lines += [f"| {c} | {cat} | {exp} | {d} | {'통과' if ok else '**실패**'} | {note} |" for c, cat, exp, d, ok, note in results]
