@@ -60,8 +60,10 @@ function renderHome() {
   $('#t-yel-sub').textContent = c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 ${fmtTok(c.save)} 절약(추정)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙';
   if (c.red) { sh.className = 'shield red'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '조치가 필요한 곳이 있습니다'; }
   else if (c.yellow) { sh.className = 'shield yel'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '확인을 권하는 곳이 있습니다'; }
+  else if (!p.ntr) { sh.className = 'shield'; $('#shield-t').textContent = '?'; $('#h-title').textContent = '검사할 기록을 찾지 못했습니다'; }  // "고칠 곳 없음"이 아니다
   else { sh.className = 'shield ok'; $('#shield-t').textContent = '✓'; $('#h-title').textContent = '고칠 곳이 없습니다'; }
   $('#h-sub').textContent = `마지막 검사: ${p.now} · 대화 기록 ${p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳`;
+  if (!p.ntr) $('#h-sub').textContent = `찾아본 곳: ${p.projects_dir || '~/.claude/projects'} — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 검사할 것이 없습니다.`;
   $('#h-ign').textContent = p.ignored ? `계속 무시(예외 목록)로 숨긴 항목 ${p.ignored}개` : '';
 }
 
@@ -193,13 +195,16 @@ window.api.onProgress((p) => {
   $('#prog-bar').style.width = pct + '%';
 });
 
+const SCAN_BTNS = ['#scan-btn', '#rescan', '#scan-start'];
 async function scan() {
+  SCAN_BTNS.forEach((b) => { $(b).disabled = true; });  // 검사는 한 번에 하나
   go('scan');
   $('#prog-bar').style.width = '2%';
   $('#s-msg').textContent = '검사를 시작했습니다…';
   $$('#scan tr[data-st]').forEach((tr) => (tr.lastElementChild.textContent = '대기'));
   $('#s-err').hidden = true;
   const r = await window.api.scan();
+  SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
   if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 홈에서 "지금 검사"를 누르세요.'; return; }
   if (!r.ok) {
     $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
@@ -212,6 +217,7 @@ async function scan() {
 }
 $('#scan-btn').onclick = scan;
 $('#rescan').onclick = scan;
+$('#scan-start').onclick = scan;
 $('#cancel-btn').onclick = () => window.api.cancel();
 
 load();

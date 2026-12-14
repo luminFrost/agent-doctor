@@ -42,8 +42,8 @@ def links_ok(out):
 
 
 def ui_click(fixplan):
-    if not os.path.isdir(ELECTRON_DIR):
-        return None, 'Electron 폴더 없음'
+    if not os.path.isdir(os.path.join(ELECTRON_DIR, 'node_modules', 'electron')) or not shutil.which('npx'):
+        return None, 'Electron·npx 없음(깨끗한 PC·자동 시험) — 건너뜀'
     r = subprocess.run(['npx', 'electron', os.path.join(HERE, 'ui_check.cjs'), fixplan], cwd=ELECTRON_DIR, capture_output=True, text=True, timeout=120)
     return r.returncode == 0, (r.stdout.strip().splitlines() or [''])[-1][:120]
 
@@ -101,7 +101,7 @@ def main():
     os.makedirs(H2)
     r3 = run(['python3', exe], H2)
     o3 = sorted(glob.glob(os.path.join(H2, 'agent-doctor-reports', '*', 'index.html')))
-    step('E13', 'Claude를 처음 설치해 기록이 없는 사람: 오류 없이 끝나고 "대화 기록 0개"', r3.returncode == 0 and o3 and '대화 기록 0개' in open(o3[-1], encoding='utf8').read() and 'Traceback' not in r3.stderr, last(r3))
+    step('E13', 'Claude를 처음 설치해 기록이 없는 사람: 오류 없이 끝나고 "고칠 곳 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"(요약·명령 출력)', r3.returncode == 0 and o3 and '기록을 찾지 못했습니다' in open(o3[-1], encoding='utf8').read() and '찾아본 곳' in open(o3[-1], encoding='utf8').read() and '기록을 찾지 못했습니다' in r3.stdout and 'Traceback' not in r3.stderr, last(r3))
     badc = os.path.join(WORK, 'bad.json')
     open(badc, 'w').write('{ "checks": { 이건 JSON이 아님 ')
     r4 = run(['agent-doctor', '--config', badc, '--out', os.path.join(WORK, 'o4')], H)

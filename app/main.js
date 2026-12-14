@@ -12,6 +12,7 @@ const CONFIG = path.join(DATA, 'config.json');
 const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
 let win = null;
 let child = null;
+let spawnCount = 0;  // 앱 시험: 엔진을 몇 번 띄웠는지
 // 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 판이면 Release 페이지를 브라우저로 연다(앱이 직접 받거나 바꿔 깔지 않는다)
 const REPO = String(require('./package.json').repository || '').replace(/^github:/, '');  // luminFrost/agent-doctor
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
@@ -30,10 +31,16 @@ function writeJSON(p, v) {
 }
 
 // 이 PC의 python3(3.9 이상) 찾기. 없으면 null — 화면이 설치 방법을 안내한다.
+const pyProbes = [];  // 앱 시험: 어느 python을 실제로 실행해 봤는지
 function findPython() {
-  const cands = [process.env.CA_PYTHON, '/usr/bin/python3', '/opt/homebrew/bin/python3', '/usr/local/bin/python3'].filter(Boolean);
+  const cands = process.env.CA_PY_CANDIDATES ? process.env.CA_PY_CANDIDATES.split(':') : [process.env.CA_PYTHON, '/usr/bin/python3', '/opt/homebrew/bin/python3', '/usr/local/bin/python3'].filter(Boolean);
   for (const c of cands) {
     if (!fs.existsSync(c)) continue;
+    if (c === '/usr/bin/python3') {  // 개발자 도구가 없으면 이 껍데기는 실행만 해도 설치 창을 띄운다 → 실행하지 않고 화면에서 안내
+      const x = spawnSync(process.env.CA_XCODE_SELECT || '/usr/bin/xcode-select', ['-p'], { timeout: 5000 });
+      if (x.status !== 0) continue;
+    }
+    pyProbes.push(c);
     const r = spawnSync(c, ['-c', 'import sys;print(sys.version_info>=(3,9))'], { encoding: 'utf8', timeout: 8000 });
     if (r.status === 0 && r.stdout.trim() === 'True') return c;
   }
@@ -119,6 +126,7 @@ ipcMain.handle('report-problem', (_e, { kind, item } = {}) => {
 ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
 ipcMain.handle('scan', () => new Promise((resolve) => {
+  if (child) return resolve({ ok: false, busy: true });  // 검사는 한 번에 하나
   const py = findPython();
   if (!py) return resolve({ ok: false, error: 'python3를 찾지 못했습니다' });
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -134,6 +142,7 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   let err = '';
   cancelled = false;
   child = spawn(py, args, { env });
+  spawnCount += 1;
   child.on('error', (e) => { err += String(e); });
   let buf = '';
   child.stdout.on('data', (d) => {
@@ -249,6 +258,7 @@ async function selftest(outFile) {
   const js = (code) => win.webContents.executeJavaScript(code);
   const wait = async (cond, ms = 180000, step = 300) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, step)); } return false; };
   const ok = (id, desc, pass, note = '') => steps.push({ id, desc, ok: !!pass, note: String(note).slice(0, 200) });
+  const keepClip = await clipboard.readText();  // 시험이 클립보드를 쓰므로, 끝나면 사람이 복사해 둔 글자로 되돌린다
   try {
     await wait('!!document.querySelector("#home.on")', 10000);
     ok('A01', '홈: 처음엔 "아직 검사하지 않았습니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("아직 검사하지 않았습니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
@@ -339,6 +349,23 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=settings]").click(); document.querySelector("#set-vague").click(); document.querySelector("#set-save").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '설정에서 "모호한 표현 점검"을 켜고 저장 → 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
+    // 검사는 한 번에 하나: 도는 중에 또 요청해도 엔진은 하나, 버튼은 잠김
+    const sc0 = spawnCount;
+    await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
+    await wait('/읽는 중|점검하는 중|시작했습니다/.test(document.querySelector("#s-msg").textContent)', 10000, 20);
+    const locked = await js('document.querySelector("#scan-btn").disabled && document.querySelector("#rescan").disabled && (document.querySelector("#scan-start") || {}).disabled === true');
+    const second = await js('window.api.scan()');
+    await wait('!!document.querySelector("#result.on")', 120000);
+    ok('A30', '검사 중에 또 검사를 요청해도 엔진은 하나만 돌고(두 번째는 "이미 검사 중"), 검사 버튼들은 잠김', second && second.busy === true && spawnCount - sc0 === 1 && locked, `${JSON.stringify(second)} 엔진 ${spawnCount - sc0} 잠김 ${locked}`);
+    // 왼쪽 "검사" 메뉴 화면에서도 시작
+    await js('document.querySelector(".side a[data-s=scan]").click()');
+    const sc1 = spawnCount;
+    await js('(document.querySelector("#scan-start") || { click() {} }).click()');
+    await wait('!!document.querySelector("#result.on")', 120000);
+    ok('A31', '왼쪽 "검사" 메뉴 화면의 "지금 검사"로도 검사가 시작되고 끝나면 결과 화면', spawnCount - sc1 === 1, `엔진 ${spawnCount - sc1}`);
+    await js('document.querySelector(".side a[data-s=home]").click()');
+    const homeTxt = await js('document.querySelector("#home").innerText');
+    ok('A32', '첫 화면에 "대화 기록을 읽음 · 밖으로 보내지 않음 · 업데이트 확인·문제 알리기를 누를 때만 인터넷"', /대화 기록을 읽/.test(homeTxt) && /밖으로 보내지 않/.test(homeTxt) && /누를 때만 인터넷/.test(homeTxt), homeTxt.slice(0, 200));
     // 멈추기: "엔진 종료 코드 null" 같은 말이 아니라 "멈췄습니다"
     await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
     const running = await wait('/읽는 중|점검하는 중/.test(document.querySelector("#s-msg").textContent)', 10000, 20);  // 엔진이 실제로 도는 중일 때 누른다
@@ -411,6 +438,32 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 300));
     ok('A26', '연결이 안 되면(회사망 등) 오류 대신 "확인하지 못했습니다" + Release 목록 페이지를 열 수 있음', m3.includes('확인하지 못했습니다') && lastExternal === 'https://github.com/luminFrost/agent-doctor/releases/latest', `${m3} | ${lastExternal}`);
     srv.close();
+    // 개발자 도구 없는 Mac: /usr/bin/python3는 개발자 도구 설치 창을 띄우는 껍데기라, 도구가 없으면 실행하지 않고 안내만
+    process.env.CA_PY_CANDIDATES = '/usr/bin/python3';
+    process.env.CA_XCODE_SELECT = '/usr/bin/false';
+    pyProbes.length = 0;
+    const pyNone = findPython();
+    const probedNone = pyProbes.filter((x) => x === '/usr/bin/python3').length;
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on")', 10000);
+    await new Promise((r) => setTimeout(r, 500));
+    const nopy = await js('!document.querySelector("#nopy").hidden && document.querySelector("#nopy").innerText.includes("xcode-select --install") && document.querySelector("#scan-btn").disabled');
+    process.env.CA_XCODE_SELECT = '/usr/bin/true';
+    pyProbes.length = 0;
+    const pyHave = findPython();
+    delete process.env.CA_PY_CANDIDATES; delete process.env.CA_XCODE_SELECT;
+    ok('A34', '개발자 도구가 없으면 /usr/bin/python3를 한 번도 실행하지 않고 python 설치 안내(검사 버튼 잠김), 있으면 찾음', pyNone === null && probedNone === 0 && nopy && pyHave === '/usr/bin/python3', `없음: ${pyNone} 실행 ${probedNone}회 안내 ${nopy} / 있음: ${pyHave}`);
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on")', 10000);
+    // 기록을 찾지 못한 결과: 홈이 "고칠 곳이 없습니다"가 아니라 "기록을 찾지 못했습니다 — 찾아본 곳"
+    const noDir = path.join(REPORTS, '9998-no-records');
+    fs.mkdirSync(noDir, { recursive: true });
+    fs.writeFileSync(path.join(noDir, 'plan.json'), JSON.stringify({ format: 1, now: '2026-01-01T00:00', ntr: 0, projects_dir: '~/.claude/projects', rows: [], targets: [], skipped: {} }));
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on") && document.querySelector("#h-title").textContent.length > 0', 10000);
+    await new Promise((r) => setTimeout(r, 500));
+    const noHome = await js('document.querySelector("#home").innerText');
+    ok('A33', '대화 기록을 하나도 찾지 못한 결과: 홈에 "기록을 찾지 못했습니다"와 찾아본 곳, "고칠 곳이 없습니다"는 아님', noHome.includes('기록을 찾지 못했습니다') && noHome.includes('~/.claude/projects') && !noHome.includes('고칠 곳이 없습니다'), noHome.slice(0, 160));
     // 예전 판 결과: 가장 최근 결과가 형식 번호 없는 옛 결과여도 앱이 깨지지 않고 다시 검사하라고 알림, 기록 화면도 정상
     const oldDir = path.join(REPORTS, '9999-old-format');
     fs.mkdirSync(oldDir, { recursive: true });
@@ -427,6 +480,7 @@ async function selftest(outFile) {
   } catch (e) {
     ok('A99', '시험 중 오류 없음', false, e && e.stack);
   }
+  await clipboard.writeText(keepClip);
   fs.writeFileSync(outFile, JSON.stringify(steps, null, 1));
   app.exit(steps.every((s) => s.ok) ? 0 : 1);
 }

@@ -78,7 +78,7 @@ GRADE = {'unused': '어림(기록 안에서만 셈)', 'duplicate': '기준값에
 GRADE_HELP = {'unused': '기록 밖에서 쓴 것은 몰라 실제는 이보다 적을 수 있음', 'duplicate': '기준값(같은 글자 묶음 60%)을 바꾸면 건수가 달라짐',
               'inaccurate': '파일·명령이 실제로 있는지 확인한 결과(지시로 읽히는 줄과 기록 속 언급을 나눔)', 'vague': '낱말로 찾음 — 그 줄을 직접 보고 정함', 'unneeded': '패턴으로 찾음 — 실제는 이보다 많을 수 있음'}
 READ_CMDS = {'cat', 'head', 'tail', 'less', 'more', 'sed', 'grep', 'rg', 'nl', 'bat', 'awk', 'view'}  # 파일 내용을 읽는 셸 명령(git add·wc·ls·mv는 읽기가 아님)
-AUDIT_RE = r'(?:agent_doctor|claude_audit)\.py|/(?:agent-doctor|claude-audit)/(?!tests/_work)'  # 이 점검 도구를 실행하거나 도구 폴더(시험용 가짜 PC 제외)를 다룬 흔적
+AUDIT_RE = r'(?:agent_doctor|claude_audit)\.py|/(?:agent-doctor|claude-audit)-reports?/'  # 이 점검 도구를 실행했거나 그 결과를 다룬 흔적(폴더 이름만으로 보면 저장소가 …/agent-doctor/agent-doctor/에 있을 때·같은 이름의 프로젝트에서 읽힘이 모두 빠졌다)
 PROGRESS = False  # --progress-json: 앱이 읽는 진행 상황(JSON 한 줄씩)
 PLAN_FORMAT = 1  # 결과 파일(plan.json) 형식 번호 — 앱·--ai-report가 읽는 칸을 바꾸면 올린다
 SKIP_KINDS = ('기록 파일', '형식 모를 기록', '기록 줄', '설정 파일', '문서')
@@ -1103,8 +1103,8 @@ def make_guide(r, gx, days, S):
         where = '<div class="cl">' + E(', '.join(gx['names'])) + '</div>'
         checks.append(dict(cmd='ls ~/.claude/skills/synced/*/', desc='내려온 skill 목록을 보여 줍니다'))
         steps = ['claude.ai 웹에서 설정의 skill(기능) 화면을 열어 쓰지 않는 것을 끕니다.',
-                 '또는 Claude Code 설정(~/.claude/settings.json)에 "syncClaudeAiSkills": false 를 넣어 내려받기를 끕니다.']
-        r['prompt'] = '~/.claude/settings.json에 "syncClaudeAiSkills": false 를 넣어 줘. 넣기 전에 지금 설정을 먼저 보여 줘.'
+                 '또는 Claude Code 설정(~/.claude/settings.json)에 "syncClaudeAiSkills": false 를 넣어 내려받기를 끈 뒤, 이미 내려온 ~/.claude/skills/synced 폴더를 휴지통으로 옮깁니다(끄지 않고 지우면 다시 내려옵니다).']
+        r['prompt'] = '~/.claude/settings.json에 "syncClaudeAiSkills": false 를 넣고, 이미 내려온 ~/.claude/skills/synced 폴더를 휴지통으로 옮겨 줘. 하기 전에 지금 설정과 폴더 목록을 먼저 보여 줘.'
         keep = 'claude.ai 웹에서는 쓰는 skill이라면 그대로 두세요.'
         r['doc'] = DOCS['settings']
     elif kind == 'long':
@@ -1161,6 +1161,8 @@ def make_guide(r, gx, days, S):
         r['doc'] = DOCS['memory']
     elif kind == 'vague':
         p, ln = gx['path'], gx['line']
+        line_txt = (read(p).split('\n') + [''] * ln)[ln - 1]
+        gx['words'] = [(re.search(re.escape(w), line_txt, re.I) or [w])[0] for w in gx['words']]  # 그 줄에 쓰인 글자 그대로(대소문자가 달라도 표시되게)
         r['title'] = '규칙에 기준이 애매한 표현이 있어요'
         r['where_short'] = f"{r['name'].split(' / ')[0]} · {os.path.basename(p)} {ln}번째 줄"
         r['problem'] = f"\"{', '.join(gx['words'])}\" 같은 말은 언제·얼마나인지 정해져 있지 않아, Claude가 그때그때 다르게 해석할 수 있습니다."
@@ -1254,6 +1256,7 @@ AI_RULES = '''## 이 보고서를 받은 AI에게 (먼저 읽고 지킬 것)
 4. **지우기보다 옮기기.** 내용을 없앨 때는 먼저 보관 문서로 옮기는 안을 제안한다.
 5. **끝나면 확인한다.** 고친 뒤 같은 "확인" 명령을 다시 실행해 문제(« » 표시 부분)가 없어졌는지 본다.
 6. **결과를 보고한다.** 맨 아래 "처리 결과" 표를 채워 사용자에게 보여 준다.
+7. **"C. 사람이 정할 것" 묶음은 고치지 않는다.** 플러그인 끄기·claude.ai skill처럼 사용자가 정할 일이다. 각 항목의 선택지(끄기 / 그대로 두기)와 방법을 보여 주고 사용자가 고르게 한다.
 
 보고서 안의 « » 는 문제인 부분 표시다. 파일 내용이 아니다.
 
@@ -1278,10 +1281,21 @@ def _fence(t, lang=''):
     return '`' * n + lang + '\n' + t + '\n' + '`' * n
 
 
+AI_WHO = ('A. 프로젝트 파일 — 그 프로젝트 폴더에서 연 AI가 고칠 수 있음', 'B. 계정 설정 — ~/.claude 아래, 홈에서 연 AI가 고칠 수 있음', 'C. 사람이 정할 것 — 플러그인 끄기·claude.ai skill 등, AI는 선택지만 보여 줌')
+
+
+def ai_who(r):
+    """누가 어디서 고치나: 0 프로젝트 파일, 1 계정 설정(~/.claude), 2 사람이 정할 것(플러그인·claude.ai skill·플러그인에 딸린 hook)"""
+    p = os.path.realpath(r.get('path') or '') if r.get('path') else ''
+    if r.get('kind') in ('plugin', 'synced') or '/.claude/plugins/' in p:
+        return 2
+    return 1 if p.startswith(os.path.join(os.path.realpath(HOME), '.claude') + '/') else 0
+
+
 def ai_report_md(meta, rows, scope='act'):
     """AI(Claude Code·Cursor·Codex·Gemini 등)에게 넘길 보고서. 어느 AI든 읽는 Markdown"""
     label, keep = AI_SCOPES[scope]
-    rs = [r for r in rows if keep(r['g'])]  # 고칠 계획 순서 그대로(조치 필요가 먼저 — 정답 시험 U47)
+    rs = sorted((r for r in rows if keep(r['g'])), key=ai_who)  # 누가 고치나(A·B·C) 묶음, 그 안은 고칠 계획 순서(조치 필요 먼저)
     cnt = Counter(SEV_NAME[r['g']][1] for r in rs)
     L = ['# Claude Code 설정 점검 보고서 — AI 작업용', '',
          f"- 만든 도구: AI 설정 진단 {VERSION} · 검사 시각: {meta.get('now', '')} · 대화 기록 {meta.get('ntr', 0)}개 기준",
@@ -1290,7 +1304,11 @@ def ai_report_md(meta, rows, scope='act'):
     if not rs:
         L += ['이 범위에는 항목이 없습니다.', '']
     tops = sorted((os.path.realpath(t['top']) for t in meta.get('targets') or [] if t.get('included') and t.get('top')), key=len, reverse=True)
+    cur = None
     for i, r in enumerate(rs, 1):
+        if ai_who(r) != cur:
+            cur = ai_who(r)
+            L += [f'## {AI_WHO[cur]}', '']
         loc = (r.get('path') or r['k']).replace(HOME, '~')
         rp = os.path.realpath(r.get('path') or '') if r.get('path') else ''
         top = next((t for t in tops if rp == t or rp.startswith(t.rstrip('/') + '/')), '')  # 그 파일이 든 점검 대상(프로젝트) 폴더, 없으면 홈
@@ -1482,7 +1500,9 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         seen_id[base_id] += 1
         r['id'] = hashlib.sha1((base_id + (f'#{n_same}' if n_same else '')).encode()).hexdigest()[:12]
         r['path'] = os.path.expanduser(r['k']) if r['k'].startswith(('~', '/')) else ''
-        make_guide(r, r.pop('gx'), days, S)
+        gx_ = r.pop('gx')
+        r['kind'] = gx_.get('kind', '')  # 항목 종류(앱·시험이 씀)
+        make_guide(r, gx_, days, S)
     return rows, S, GROUPS
 
 
@@ -1711,9 +1731,9 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
         days = 30
     render_fixplan(out, prow, S, groups, cpt, now, page, days)
     write_guides(out, prow)
-    keep_k = ('id', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
+    keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1773,6 +1793,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             + limits
             + '<p><a class="dl" href="fixplan.html" style="font-size:15px;padding:8px 16px;font-weight:600">고칠 계획 — 무엇을 얼마나 고치고, 고치면 얼마나 줄어드나</a></p>'
             + (f'<p class="cap">계속 무시(예외 목록)로 숨긴 항목 {n_ign}개</p>' if n_ign else '')
+            + (f'<div class="box" style="border-left:5px solid #c03a3a;padding:10px 14px;background:#fff"><b>검사할 Claude Code 대화 기록을 찾지 못했습니다.</b> 찾아본 곳: <code>{E(G.get("projects_dir", "").replace(HOME, "~"))}</code> — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 결과가 비어 보입니다. "고칠 곳이 없다"는 뜻이 아닙니다.</div>' if not ntr else '')
             + '<h2>먼저 볼 3곳</h2><ol>' + ''.join(first3) + f'</ol><p class="cap">{E(crit3)}</p>'
             + '<div class="tiles">' + ''.join(f'<div class="tile"><div class="k">{E(k)}</div><div class="v">{v:,}</div><div class="n">{E(n)}</div></div>' for k, v, n in tiles) + '</div>'
             f'<p class="sub">점검 대상 {sum(1 for x in G.get("targets", []) if x["included"])}곳 · 제외 {sum(1 for x in G.get("targets", []) if not x["included"])}곳 <a class="dl" href="details/targets.html">대상·회계 보기</a></p>'
@@ -1909,6 +1930,8 @@ def _run(a):
         print(f'점검 중… (대화 기록: {a.projects_dir})', flush=True)
     emit('targets')
     G, P, ntr = scan_transcripts(a.projects_dir, a.chars_per_token, langs, cfg['correction_words_add'], until, cfg.get('exclude_audit_reads', True))
+    G['ntr_'] = ntr
+    G['projects_dir'] = a.projects_dir
     files, hooks, plugins = collect(G, cfg)
     emit('check', files=len(files))
     F = check(files, hooks, plugins, G, langs, cfg)
@@ -1925,6 +1948,8 @@ def _run(a):
     idx = os.path.abspath(os.path.join(out, 'index.html'))
     print('완료:', idx)
     print('  고칠 계획:', os.path.abspath(os.path.join(out, 'fixplan.html')))
+    if not G.get('ntr_', 1):
+        print('  검사할 Claude Code 대화 기록을 찾지 못했습니다 — 찾아본 곳:', a.projects_dir.replace(HOME, '~'), '("고칠 곳 없음"이 아닙니다)')
     if any(SKIP.values()):
         print('  읽지 못한 것(건너뜀):', skip_txt())
     print('  AI에게 맡길 보고서:', os.path.abspath(os.path.join(out, 'ai-report.md')), '(Claude Code·Cursor 등에 "이 파일대로 하나씩 처리해 줘"라고 넘기세요)')

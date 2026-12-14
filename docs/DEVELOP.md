@@ -1,0 +1,83 @@
+# agent-doctor 개발자 문서
+
+사용자 안내는 [README](../README.md)에 있다. 여기는 명령줄 판, 점검 기준, 결과 파일, 시험, 내보내기.
+
+## 구성
+| 부분 | 파일 |
+|---|---|
+| 점검 엔진(파이썬 표준 라이브러리만, 3.9 이상) | `agent_doctor.py`, `structure.py` |
+| Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/renderer/` |
+| 명령줄 판 만들기·설치 | `tools/build.sh`, `install.sh` |
+| 내보내기 | `tools/release.sh` |
+| 시험 | `tests/` |
+
+## 명령줄 판
+사용자에게는 앱만 나눠 준다. 앱 없이 터미널에서 같은 검사를 돌리려면:
+```sh
+python3 agent_doctor.py                          # 결과: ~/agent-doctor-reports/<날짜-시각>/
+python3 agent_doctor.py --out <폴더> --open       # 결과 폴더를 정하고 끝나면 브라우저로
+python3 agent_doctor.py --compare <지난 결과 폴더>  # 점검별 증감
+python3 agent_doctor.py --until 2026-12-14T00:00  # 이 시각 뒤 대화 기록은 보지 않음(같은 결과 다시 내기, 시간대가 없으면 현지 시각)
+python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|act   # AI에게 맡길 보고서만 다시 만들기
+```
+- 파일 하나로 묶기: `bash tools/build.sh` → `dist/agent-doctor`. 설치: `bash install.sh` → `~/.local/bin/agent-doctor`(지우려면 그 파일만).
+- 나머지 옵션은 `python3 agent_doctor.py --help`.
+
+## 점검 기준 바꾸기
+`agent-doctor.example.json`을 `agent-doctor.json`(또는 `~/.agent-doctor.json`)으로 복사해 고치면 기준이 바뀐다(`--config`로 다른 파일). 앱은 앱 데이터 폴더의 `config.json`을 쓴다(설정 화면).
+
+| 점검 | 구분 | 바꿀 수 있는 것 |
+|---|---|---|
+| 쓰지 않음 | **필수**(끌 수 없음) | `min_sessions`·`min_replies`(근거가 이보다 적으면 판정하지 않음) |
+| 중복 | **필수** | `threshold`(같다고 볼 비율, 기본 0.6), `min_chars`(비교할 최소 글자, 기본 25) |
+| 정확하지 않음 | **필수** | — |
+| 모호함 | 선택, 기본 끔(정밀도 40~60%) | 켜기, `words_add`·`words_remove` |
+| 정리 후보 | 선택 | 끄기, `max_rule_lines`(기본 200), `history_pattern` |
+| 사용자 점검 | 추가 | `custom`: id·name·pattern(정규식)·kinds·why·recommend |
+
+그 밖에 `exclude`(빼고 볼 경로 glob), `skip_dirs_add`, `correction_words_add`, `targets_include`·`targets_exclude`. 이번 검사에 쓴 기준 전부는 결과의 `details/criteria.html`.
+
+## 결과 파일
+| 파일 | 내용 |
+|---|---|
+| `index.html` | 요약 한 장(카드·먼저 볼 3곳·읽지 못한 것·꺼 둔 점검) |
+| `fixplan.html` | 고칠 계획(묶음별 할 일·줄어드는 양) |
+| `guides/<번호>.html` | 항목마다 해결 방법(앱의 "브라우저로 크게 보기") |
+| `ai-report.md` | AI에게 맡길 보고서(조치 필요·확인 권장) |
+| `tree.html`, `files/` | 구조 보기, 파일별 페이지 |
+| `details/<점검>.html`·`.csv` | 점검별 전체 목록, `criteria.html`(기준), `usage.html`(프로젝트별 사용량), `targets.html`(점검 대상), `accounting.csv`(파일 회계) |
+| `guide.html` | 권장과 공식 참고 문서 |
+| `plan.json` | 앱이 읽는 결과(형식 번호 `format`, 항목 번호 `id`, 건너뛴 수 `skipped`) |
+| `summary.json`, `report.md` | 비교용 요약, md 요약 |
+
+## 무엇을 재나
+| 항목 | 뜻 | 어디서 |
+|---|---|---|
+| 자동으로 실리는 글 | 세션마다 들어가는 skill 목록·hook 글·규칙 파일의 크기와 응답마다 다시 읽힌 양(글자 ÷ 2.5로 추정) | 기록의 `skill_listing`·`hook_additional_context`·`instructions` |
+| 쓰지 않는 기능 | 플러그인·skill·에이전트별 사용 횟수 | `Skill`·`Agent` 호출, 슬래시 명령 |
+| hook | 실행할 스크립트가 실제로 있나(실행 기록은 출력이 있는 hook만 남아 "안 쓰는 hook"은 판정하지 않음), 차단 횟수 | settings.json·hooks.json, 오류로 끝난 도구 결과 |
+| 겹치는 규칙 | 세션마다 실리는 규칙 파일 사이의 거의 같은 줄 | 규칙 파일 원문 |
+| 없는 것을 가리킴 | 규칙·문서가 가리키는 파일·npm 명령이 실제로 있나 | 파일·package.json |
+| 다시 읽지 않은 문서 | 대화에서 읽힌 적 없는 문서 폴더 | `Read`·셸 읽기 명령 |
+
+한계: 토큰은 추정, 사람이 편집기로 연 문서는 "읽음"으로 세지 못함, 기록 형식은 Claude Code 판마다 바뀔 수 있음(모양이 다른 줄·파일은 건너뛰고 "읽지 못한 것"으로 센다).
+
+## 시험
+| 명령 | 무엇을 |
+|---|---|
+| `python3 tests/run_golden.py` | 정답 시험 — 가짜 PC(`tests/build_fixture.py`)에 문제를 심어 잡는지, 반복 실행이 같은지, 항목 번호(`tests/expected_ids.txt`), AI 보고서, 이상한 입력 |
+| `python3 tests/e2e_install.py` | 명령줄 판: 만들기 → 설치 → 실행 → 고치기 → 다시 검사 → Mac 기본 파이썬 |
+| `python3 tests/app_e2e.py [--packaged]` | 앱을 숨긴 창으로 띄워 사람이 누르는 순서대로(검사·결과·AI 보고서·보안·오류·업데이트 확인·문제 알리기) |
+| `python3 tests/check_public.py` | 공개 전 개인정보(개인 경로·메일·`~/.config/agent-doctor/private-words.txt`의 낱말) |
+| `python3 tests/check_docs.py` | README가 사용자 순서·필요한 사실·옛 문구 없음·링크 |
+| `python3 tests/release_test.py` | 내보내기 스크립트의 확인 단계(저장소 복제본에서) |
+
+바꾼 뒤에는 고친 줄을 일부러 되돌려 시험이 실패하는지 본다.
+
+자동 시험: PR·main에 올릴 때마다 GitHub Actions(`.github/workflows/test.yml`)가 깨끗한 Mac에서 개인정보·문서·정답(파이썬 3.9와 최신)·설치판·내보내기 시험을 돌린다. 앱 화면 시험은 화면·클립보드가 필요해 개발 PC에서 돌린다(시험이 끝나면 클립보드를 되돌린다).
+
+## 내보내기
+`bash tools/release.sh --notes <바뀐 것.md>` — 바뀐 것 메모·커밋 안 한 고침·버전 세 곳(엔진 `VERSION`·`app/package.json`·잠금 파일)·같은 태그를 확인하고, 전체 시험 → 설치 파일(`agent-doctor-버전-arm64.dmg`) → GitHub Release. main 브랜치에서, GitHub와 같은 상태일 때만. 먼저 `--dry-run`. 시험판 표시는 하지 않는다(앱의 업데이트 확인이 최신 판을 못 찾음).
+
+## 문제를 받았을 때
+같은 상황을 가짜 PC 사례로 시험에 먼저 넣어 실패를 보고 → 고치고 → 전체 시험 → 새 판으로 내보내고 → 이슈·폼에 "몇 판에서 고침"을 답한다.

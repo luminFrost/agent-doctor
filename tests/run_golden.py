@@ -114,8 +114,9 @@ def main():
     loaded = [int(x['자동으로 실린 세션']) for x in claude]
     results.append(('M01', '자동 실림', 'metric', 'alpha CLAUDE.md 자동 실린 세션 = 주 세션 3(하위 에이전트 3개 제외)', loaded == [3], f'{loaded}'))
     results.append(('M02', '대상', 'metric', '같은 저장소 작업 폴더 두 벌 중 한 벌만 대상', len(claude) == 1, f'CLAUDE.md {len(claude)}벌'))
-    results.append(('M03', '대상', 'metric', '묶음 폴더(~/project)는 프로젝트가 아님', not fp(r'^project/notes\.md$'), f'{len(fp(r"^project/notes\.md$"))}건'))
-    results.append(('M04', '대상', 'metric', '대화 기록 없는 프로젝트(gamma)도 대상', bool(fp(r'project/gamma/CLAUDE\.md$')), f'{len(fp(r"project/gamma/CLAUDE\.md$"))}건'))
+    rx_notes, rx_gamma = r'^project/notes\.md$', r'project/gamma/CLAUDE\.md$'  # f-string 안에 역슬래시를 두지 않는다(Mac 기본 파이썬 3.9)
+    results.append(('M03', '대상', 'metric', '묶음 폴더(~/project)는 프로젝트가 아님', not fp(rx_notes), f'{len(fp(rx_notes))}건'))
+    results.append(('M04', '대상', 'metric', '대화 기록 없는 프로젝트(gamma)도 대상', bool(fp(rx_gamma)), f'{len(fp(rx_gamma))}건'))
     br = [int(x['대화에서 읽힌 횟수']) for x in fp(ALPHA + r'docs/bash-read\.md$')]
     results.append(('M05', '읽힘', 'metric', '셸(cat)로 읽은 문서도 읽힘으로 셈', bool(br) and min(br) >= 1, f'{br}'))
     rd = [int(x['대화에서 읽힌 횟수']) for x in fp(ALPHA + r'docs/read\.md$')]
@@ -245,8 +246,11 @@ def main():
     results.append(('U40', '안내', 'metric', '모든 항목에 고객용 제목·문제·위치·확인 명령·고치는 단계·Claude 문장·그대로 둬도 되는 경우·공식 문서·도움말 페이지', bool(prow0) and all(all(r.get(k) is not None for k in need) and r['steps'] and r['title'] and os.path.exists(os.path.join(out1, r['guide_page'])) for r in prow0),
                     str([r.get('name') for r in prow0 if not all(r.get(k) is not None for k in need)][:3])))
     bad_cmd = []
+    HAS_NPM = bool(shutil.which('npm'))  # 깨끗한 PC·자동 시험에는 npm이 없을 수 있다 — 그때는 npm 확인 명령만 건너뜀
     for r in prow0:
         for c in r.get('checks') or []:
+            if not HAS_NPM and 'npm ' in c['cmd']:
+                continue
             cp = subprocess.run(['bash', '-c', c['cmd']], env=dict(os.environ, HOME=H), capture_output=True, text=True, timeout=60)
             if cp.returncode != 0 or not cp.stdout.strip():
                 bad_cmd.append(f"{r['name']}: {c['cmd']} → {cp.returncode} {cp.stderr.strip()[:60]}")
@@ -268,12 +272,18 @@ def main():
     results.append(('U45', '안내', 'metric', '브라우저 도움말 페이지: 같은 제목·복사 버튼·공식 문서 링크, 앱 전용 버튼은 숨김', bool(gp) and (npm_row.get('title') or '§') in gp and 'data-copy=' in gp and 'code.claude.com/docs' in gp and '.app-only{display:none!important}' in gp, ''))
     # ---- AI에게 맡길 보고서(ai-report.md)
     am = rd(os.path.join(out1, 'ai-report.md'))
+    HR = os.path.realpath(H)
+    def who(r):  # 누가 어디서 고치나: 0 프로젝트 파일, 1 계정 설정(~/.claude), 2 사람이 정할 것(플러그인·claude.ai skill·플러그인 hook)
+        p_ = os.path.realpath(r.get('path') or '') if r.get('path') else ''
+        if r.get('kind') in ('plugin', 'synced') or '/.claude/plugins/' in p_:
+            return 2
+        return 1 if p_.startswith(os.path.join(HR, '.claude') + '/') else 0
     act = [r for r in prow0 if r['g'] <= 2]
     ref = [r for r in prow0 if r['g'] >= 3]
     tbl = re.findall(r'^\| `([0-9a-f]{12})` \|', am, re.M)
     heads = re.findall(r'^### \d+\. \[[^\]]+\] .*\n- 번호: `([0-9a-f]{12})`', am, re.M)
-    results.append(('U47', 'AI 보고서', 'metric', '검사하면 ai-report.md가 생기고: AI 규칙 절·주의 문구, 조치 필요·확인 권장 항목이 모두(참고는 빠짐, 조치 필요 먼저), 처리 결과 표에 같은 번호',
-                    bool(act) and bool(ref) and '## 이 보고서를 받은 AI에게' in am and '회사 밖 서비스' in am and heads == [r['id'] for r in sorted(act, key=lambda r: r['g'] != 0)] and tbl == heads
+    results.append(('U47', 'AI 보고서', 'metric', '검사하면 ai-report.md가 생기고: AI 규칙 절·주의 문구, 조치 필요·확인 권장 항목이 모두(참고는 빠짐, 누가 고치나 묶음 순서, 그 안은 조치 필요 먼저), 처리 결과 표에 같은 번호',
+                    bool(act) and bool(ref) and '## 이 보고서를 받은 AI에게' in am and '회사 밖 서비스' in am and heads == [r['id'] for r in sorted(act, key=lambda r: who(r))] and tbl == heads
                     and not any(r['id'] in am for r in ref) and f'담긴 항목: {len(act)}개' in am, f'항목 {len(heads)} / 기대 {len(act)}'))
     results.append(('U48', 'AI 보고서', 'metric', 'AI 보고서는 HTML 태그 없이 글로: 문제 부분은 « », 확인 명령은 sh 칸에 그대로',
                     '«nope»' in am and '<mark>' not in am and '<div' not in am and '&lt;' not in am and '&amp;' not in am
@@ -281,6 +291,8 @@ def main():
     sh_cmds = [l for b in re.findall(r'```sh\n(.*?)\n```', am, re.S) for l in b.split('\n') if l.strip()]
     bad_sh = []
     for c in sh_cmds:
+        if not HAS_NPM and 'npm ' in c:
+            continue
         cp = subprocess.run(['bash', '-c', c], env=dict(os.environ, HOME=H), capture_output=True, text=True, timeout=60)
         if cp.returncode != 0 or not cp.stdout.strip():
             bad_sh.append(f'{c} → {cp.returncode}')
@@ -312,6 +324,14 @@ def main():
     links = re.findall(r'(details/[\w.:-]+\.(?:csv|html))', rep)
     results.append(('U08', '화면', 'metric', 'report.md의 링크가 모두 실제 파일', bool(links) and all(os.path.exists(os.path.join(out1, l)) for l in links), f'{len(links)}개'))
 
+    secs = [(m.start(), 'ABC'.index(m.group(1))) for m in re.finditer(r'^## ([ABC])\. (?:프로젝트 파일|계정 설정|사람이 정할 것)', am, re.M)]  # 항목이 있는 묶음만 제목이 있다
+    sec_of = {}
+    for m in re.finditer(r'^- 번호: `([0-9a-f]{12})`', am, re.M):
+        sec_of[m.group(1)] = max(((pos, k) for pos, k in secs if pos < m.start()), default=(0, -1))[1]
+    results.append(('U66', 'AI 보고서', 'metric', 'AI 보고서를 "누가 어디서 고치나"로: A 프로젝트 파일 → B 계정 설정 → C 사람이 정할 것(플러그인 끄기·claude.ai skill — AI는 고치지 않고 선택지만), 규칙에 그 말',
+                    bool(secs) and [k for _, k in secs] == sorted({k for _, k in secs}) and all(sec_of.get(r['id']) == who(r) for r in act) and any(who(r) == 2 for r in act) and any(who(r) == 0 for r in act)
+                    and '사람이 정할 것' in am.split('## 항목')[0] and '선택지' in am.split('## 항목')[0],
+                    str({r['title'][:12]: (sec_of.get(r['id']), who(r)) for r in act if sec_of.get(r['id']) != who(r)})[:160]))
     # ---- 항목 번호: 안내 문구·판정 등급을 바꿔도 같은 번호(사용자의 "보지 않기"가 업데이트 뒤에도 유지)
     wd = os.path.join(WORK, 'wording')
     os.makedirs(wd, exist_ok=True)
@@ -338,6 +358,15 @@ def main():
     results.append(('U63', '배포', 'metric', '버전이 엔진·앱(package.json)·잠금 파일에서 같고, 설치 파일 이름이 agent-doctor-버전-arm64.dmg(공백 없음)',
                     bool(ev) and ev == pkg.get('version') == lock.get('version') == (lock.get('packages') or {}).get('', {}).get('version') and art == 'agent-doctor-${version}-${arch}.${ext}',
                     f"엔진 {ev} 앱 {pkg.get('version')} 잠금 {lock.get('version')} 이름 {art!r}"))
+    # ---- 기록이 없는 PC: "고칠 곳 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"
+    eh = os.path.join(WORK, 'empty-home')
+    os.makedirs(eh, exist_ok=True)
+    re_ = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-empty')], env=dict(os.environ, HOME=eh), capture_output=True, text=True)
+    pe = json.load(open(os.path.join(WORK, 'out-empty', 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(WORK, 'out-empty', 'plan.json')) else {}
+    ie = rd0(os.path.join(WORK, 'out-empty', 'index.html'))
+    results.append(('U64', '기록 없음', 'metric', '기록이 없는 PC: 종료 0, 요약·명령 출력에 "검사할 Claude Code 대화 기록을 찾지 못했습니다"와 찾아본 곳(~/.claude/projects), plan.json에 찾아본 곳',
+                    re_.returncode == 0 and pe.get('ntr') == 0 and pe.get('projects_dir') == '~/.claude/projects' and '기록을 찾지 못했습니다' in ie and '~/.claude/projects' in ie and '기록을 찾지 못했습니다' in re_.stdout,
+                    f"{re_.returncode} ntr={pe.get('ntr')} dir={pe.get('projects_dir')} {re_.stdout.strip()[-80:]}"))
     # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
     oldd = os.path.join(WORK, 'out-old-format')
     os.makedirs(oldd, exist_ok=True)
@@ -420,6 +449,52 @@ def main():
         else:
             os.remove(ip_)
     results.append(('U56', '다른 PC', 'metric', '계정 설정의 플러그인 목록·설치 목록 모양이 달라도 검사가 끝나고 "설정 파일"로 셈', rp_.returncode == 0 and sk2.get('설정 파일', 0) - base_skip.get('설정 파일', 0) >= 2, f'{rp_.returncode} {sk2} {rp_.stderr.strip()[-100:]}'))
+    # ---- 안내대로 고치면 다시 검사했을 때 그 항목이 사라짐(종류마다) — 가짜 PC를 실제로 고친다(맨 끝: 되돌리지 않음, 다음 실행 때 새로 만듦)
+    import html as _html
+    marks = lambda r: [_html.unescape(m) for m in re.findall(r'<mark>(.*?)</mark>', r.get('where_html') or '')]
+    fixed = {}
+    for r in prow0:
+        kd, fp_ = r.get('kind'), r.get('path') or ''
+        if kd in ('missing', 'mention') and os.path.isfile(fp_):
+            ms = marks(r)
+            ls = open(fp_, encoding='utf8').read().split('\n')
+            open(fp_, 'w', encoding='utf8').write('\n'.join(l for l in ls if not any(m in l for m in ms)))  # 가리키는 줄을 지운다
+            fixed[r['id']] = kd
+        elif kd == 'vague' and os.path.isfile(fp_):
+            t = open(fp_, encoding='utf8').read()
+            for m in marks(r):
+                t = t.replace(m, '')  # 애매한 말을 뺀다
+            open(fp_, 'w', encoding='utf8').write(t)
+            fixed[r['id']] = kd
+        elif kd == 'long' and os.path.isfile(fp_):
+            ls = open(fp_, encoding='utf8').read().split('\n')
+            open(fp_, 'w', encoding='utf8').write('\n'.join(ls[:150]))  # 200줄 아래로
+            fixed[r['id']] = kd
+        elif kd == 'dup':
+            keep_line = next((_html.unescape(re.sub(r'<[^>]+>', '', x)).split('남김 — ', 1)[1] for x in re.findall(r'<div class="(?:cl|ln)[^"]*">.*?</div>', r.get('show') or '') if '남김 — ' in x), '')
+            for q in glob.glob(os.path.join(H, '**', '*.md'), recursive=True):
+                if os.path.realpath(q) != os.path.realpath(fp_) and keep_line and keep_line[:30] in rd0(q):
+                    ls = rd0(q).split('\n')
+                    open(q, 'w', encoding='utf8').write('\n'.join(l for l in ls if keep_line[:30] not in l))  # 한 곳만 남긴다
+            fixed[r['id']] = kd
+        elif kd == 'folder' and os.path.isdir(os.path.expanduser(r['k'].replace('~', H, 1))):
+            shutil.move(os.path.expanduser(r['k'].replace('~', H, 1)), os.path.join(WORK, 'archived-' + r['id']))  # 보관 폴더로 옮긴다
+            fixed[r['id']] = kd
+        elif kd == 'synced':
+            gs2 = os.path.join(H, '.claude', 'settings.json')
+            d2 = json.loads(rd0(gs2) or '{}'); d2['syncClaudeAiSkills'] = False
+            open(gs2, 'w').write(json.dumps(d2))  # claude.ai skill 내려받기 끄기
+            sy = os.path.join(H, '.claude', 'skills', 'synced')
+            if os.path.isdir(sy):
+                shutil.move(sy, os.path.join(WORK, 'archived-synced'))  # 이미 내려온 폴더는 휴지통으로(안내 2단계)
+            fixed[r['id']] = kd
+    outf = os.path.join(WORK, 'out-fixed')
+    run(outf, H)
+    left = {r['id'] for r in (json.load(open(os.path.join(outf, 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(outf, 'plan.json')) else {}).get('rows', [])}
+    still = sorted({k for i, k in fixed.items() if i in left})
+    kinds_done = sorted(set(fixed.values()))
+    results.append(('U65', '고치기', 'metric', '안내대로 고치면 다시 검사했을 때 그 항목이 사라짐 — 없는 이름·이름만 나옴·애매한 말·너무 긴 규칙·겹친 문장·안 읽힌 폴더·claude.ai skill',
+                    set(kinds_done) >= {'missing', 'mention', 'vague', 'long', 'dup', 'folder', 'synced'} and not still and all(marks(r) for r in prow0 if r.get('kind') == 'vague'), f'고친 종류 {kinds_done} / 안 사라진 종류 {still}'))
     fails = [x for x in results if not x[4]]
     lines = ['# 정답 시험 결과', '', f'통과 {len(results) - len(fails)} / {len(results)}', '', '| # | 점검 | 기대 | 경우 | 결과 | 비고 |', '|---|---|---|---|---|---|']
     lines += [f"| {c} | {cat} | {exp} | {d} | {'통과' if ok else '**실패**'} | {note} |" for c, cat, exp, d, ok, note in results]

@@ -29,6 +29,7 @@
         <div class="grow">
           <h2 id="h-title">아직 검사하지 않았습니다</h2>
           <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 약 30~60초.</div>
+          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 업데이트 확인·문제 알리기를 누를 때만 인터넷을 씁니다</div>
           <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">결과 보기</button></div>
         </div>
       </div>
@@ -51,7 +52,7 @@
         <tr data-st="check"><td>규칙·문서·skill·hook 점검</td><td>대기</td></tr>
         <tr data-st="render"><td>고칠 계획 만들기</td><td>대기</td></tr>
       </table>
-      <div class="row"><button class="btn g" id="cancel-btn">멈추기</button><span class="muted">파일은 바꾸지 않습니다</span></div>
+      <div class="row"><button class="btn" id="scan-start">지금 검사</button> <button class="btn g" id="cancel-btn">멈추기</button><span class="muted">파일은 바꾸지 않습니다</span></div>
     </section>
 
     <section class="scr" id="result">
