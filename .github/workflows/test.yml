@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
   pull_request:
+concurrency:  # 같은 브랜치에 새로 올리면 앞선 실행은 취소
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     runs-on: macos-latest
