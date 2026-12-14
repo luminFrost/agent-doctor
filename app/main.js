@@ -1,6 +1,6 @@
 // AI 설정 진단 앱 — 창, 점검 엔진(파이썬) 실행, 예외 목록·기록·설정 파일을 다룬다.
 // 엔진은 파일을 바꾸지 않는다. 앱도 사용자의 프로젝트 파일은 바꾸지 않는다(열기·복사만).
-const { app, BrowserWindow, ipcMain, shell, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
@@ -12,6 +12,12 @@ const CONFIG = path.join(DATA, 'config.json');
 const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
 let win = null;
 let child = null;
+// 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 판이면 Release 페이지를 브라우저로 연다(앱이 직접 받거나 바꿔 깔지 않는다)
+const REPO = String(require('./package.json').repository || '').replace(/^github:/, '');  // luminFrost/agent-doctor
+const RELEASES = `https://github.com/${REPO}/releases/latest`;
+const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const isReleasePage = (u) => String(u || '').startsWith(`https://github.com/${REPO}/releases/`);
+const newer = (a, b) => { const x = a.split('.').map((n) => parseInt(n, 10) || 0); const y = b.split('.').map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i += 1) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 let cancelled = false;  // 사람이 멈춘 검사는 오류가 아니다
 const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(문제 알리기에 씀)
 
@@ -49,6 +55,7 @@ function state() {
   const last = reports.length ? reports[reports.length - 1] : null;
   return {
     python: findPython(),
+    version: app.getVersion(),
     reports,
     plan: last ? readJSON(path.join(REPORTS, last.dir, 'plan.json'), null) : null,
     lastDir: last ? path.join(REPORTS, last.dir) : null,
@@ -58,6 +65,23 @@ function state() {
 }
 
 ipcMain.handle('state', () => state());
+ipcMain.handle('check-update', async () => {
+  const cur = app.getVersion();
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 10000);
+    const r = await net.fetch(process.env.CA_UPDATE_URL || RELEASE_API, { headers: { Accept: 'application/vnd.github+json' }, signal: ctl.signal });  // Chromium 네트워크: 회사 프록시 설정을 따른다
+    clearTimeout(timer);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    const latest = String(j.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+/.test(latest)) throw new Error('판 번호를 읽지 못함');
+    return newer(latest, cur) ? { state: 'new', cur, latest, page: j.html_url } : { state: 'latest', cur, latest, page: RELEASES };  // 페이지 주소는 열 때(open-release) 이 저장소 Release인지 본다
+  } catch (e) {
+    return { state: 'error', cur, error: String((e && e.message) || e), page: RELEASES };
+  }
+});
+ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
 ipcMain.handle('scan', () => new Promise((resolve) => {
   const py = findPython();
@@ -296,6 +320,41 @@ async function selftest(outFile) {
     const emsg = await js('document.querySelector("#scan").innerText');
     ok('A19', '검사 실패 → 화면에 원인 문장(설정 파일이 올바른 JSON이 아님)과 오류 기록 위치, 앱에서 못 쓰는 "--debug" 안내는 없음', emsg.includes('올바른 JSON') && emsg.includes('last-error.txt') && !emsg.includes('--debug'), emsg.slice(0, 160));
     ok('A20', '오류 기록 파일(last-error.txt)에 엔진이 낸 오류 전문이 남음', fs.existsSync(ERR) && fs.readFileSync(ERR, 'utf8').includes('올바른 JSON'), fs.existsSync(ERR) ? fs.readFileSync(ERR, 'utf8').slice(0, 120) : '파일 없음');
+    // 업데이트 확인: 가짜 GitHub 서버로 최신·새 판·연결 안 됨 세 경우
+    const http = require('http');
+    let mode = 'latest';
+    const NEW_PAGE = 'https://github.com/luminFrost/agent-doctor/releases/tag/v9.9.9';
+    const srv = http.createServer((q, res) => {
+      if (mode === 'error') { res.writeHead(500); res.end('x'); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ tag_name: mode === 'latest' ? `v${app.getVersion()}` : 'v9.9.9', html_url: mode === 'evil' ? 'https://evil.example/x' : NEW_PAGE }));
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    process.env.CA_UPDATE_URL = `http://127.0.0.1:${srv.address().port}/releases/latest`;
+    await js('document.querySelector(".side a[data-s=settings]").click()');
+    const check = async () => { await js('document.querySelector("#upd-msg").textContent = ""; document.querySelector("#upd-btn").click()'); await wait('/최신|새 판|확인하지 못/.test(document.querySelector("#upd-msg").textContent)', 15000); return js('document.querySelector("#upd-msg").textContent'); };
+    const shownVer = await js('(document.querySelector("#upd-ver") || {}).textContent || ""');
+    const m1 = await check();
+    ok('A24', '설정 화면에 지금 판 번호, "업데이트 확인" → 최신이면 "최신입니다"', shownVer.includes(app.getVersion()) && m1.includes('최신'), `${shownVer} | ${m1}`);
+    mode = 'new';
+    const m2 = await check();
+    lastExternal = '';
+    await js('document.querySelector("#upd-open").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A25', '새 판이 있으면 "새 판 9.9.9" 안내, "Release 페이지 열기"는 그 판의 GitHub 페이지를 기본 브라우저로', m2.includes('9.9.9') && lastExternal === NEW_PAGE, `${m2} | ${lastExternal}`);
+    mode = 'evil';
+    await check();
+    lastExternal = '';
+    await js('document.querySelector("#upd-open").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A27', '응답의 페이지 주소가 이 저장소 Release가 아니면 그 주소 대신 Release 목록 페이지를 연다', lastExternal === 'https://github.com/luminFrost/agent-doctor/releases/latest', lastExternal);
+    mode = 'error';
+    const m3 = await check();
+    lastExternal = '';
+    await js('document.querySelector("#upd-open").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A26', '연결이 안 되면(회사망 등) 오류 대신 "확인하지 못했습니다" + Release 목록 페이지를 열 수 있음', m3.includes('확인하지 못했습니다') && lastExternal === 'https://github.com/luminFrost/agent-doctor/releases/latest', `${m3} | ${lastExternal}`);
+    srv.close();
     // 예전 판 결과: 가장 최근 결과가 형식 번호 없는 옛 결과여도 앱이 깨지지 않고 다시 검사하라고 알림, 기록 화면도 정상
     const oldDir = path.join(REPORTS, '9999-old-format');
     fs.mkdirSync(oldDir, { recursive: true });

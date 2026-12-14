@@ -150,11 +150,23 @@ function renderIgnore() {
 }
 
 function renderSettings() {
+  $('#upd-ver').textContent = S.version || '';
   const c = S.config || {};
   $('#set-vague').checked = !!(c.checks && c.checks.vague && c.checks.vague.enabled);
   $('#set-inc').value = (c.targets_include || []).join('\n');
   $('#set-exc').value = (c.targets_exclude || []).join('\n');
 }
+let releasePage = '';
+$('#upd-btn').onclick = async () => {
+  $('#upd-btn').disabled = true;
+  $('#upd-msg').textContent = '확인하는 중…';
+  const r = await window.api.checkUpdate();
+  $('#upd-btn').disabled = false;
+  releasePage = r.page;
+  $('#upd-open').hidden = r.state === 'latest';
+  $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})` : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — Release 페이지에서 받으세요` : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
+};
+$('#upd-open').onclick = () => window.api.openRelease(releasePage);
 $('#set-save').onclick = async () => {
   const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
   const c = S.config || {};
