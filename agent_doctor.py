@@ -1812,6 +1812,10 @@ def main(argv=None):
     except Exception as e:  # 사람이 읽는 한 줄로
         if a.debug:
             raise
+        if a.progress_json:  # 앱: 오류 전문을 표준 오류에 남겨 앱이 오류 기록 파일에 저장한다(앱에서는 --debug를 쓸 수 없다)
+            import traceback
+            traceback.print_exc()
+            fail(f'점검 중 예상하지 못한 문제가 생겼습니다: {type(e).__name__}: {e}', 1)
         fail(f'점검 중 예상하지 못한 문제가 생겼습니다: {type(e).__name__}: {e}\n  --debug를 붙여 다시 돌리면 자세한 내용이 나옵니다. 알릴 때 그 내용을 함께 보내 주세요.', 1)
 
 

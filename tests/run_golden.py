@@ -307,6 +307,13 @@ def main():
     links = re.findall(r'(details/[\w.:-]+\.(?:csv|html))', rep)
     results.append(('U08', '화면', 'metric', 'report.md의 링크가 모두 실제 파일', bool(links) and all(os.path.exists(os.path.join(out1, l)) for l in links), f'{len(links)}개'))
 
+    # ---- 예상하지 못한 오류: 앱(--progress-json)에서는 오류 전문을 남기고 앱에서 못 쓰는 --debug 안내는 빼고, 명령에서는 한 줄 + --debug 안내
+    script_ = os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py'))
+    ea = subprocess.run([sys.executable, script_, '--out', os.path.join(WORK, 'out-err'), '--chars-per-token', '0', '--progress-json'], env=dict(os.environ, HOME=H), capture_output=True, text=True)
+    ec = subprocess.run([sys.executable, script_, '--out', os.path.join(WORK, 'out-err2'), '--chars-per-token', '0'], env=dict(os.environ, HOME=H), capture_output=True, text=True)
+    results.append(('U57', '오류', 'metric', '예상하지 못한 오류(일부러 0으로 나눔): 앱용 실행은 "오류:" 줄 + 오류 전문(Traceback), --debug 안내 없음 / 명령 실행은 한 줄 + --debug 안내, 전문 없음',
+                    ea.returncode == 1 and '오류: 점검 중 예상하지 못한' in ea.stderr and 'Traceback' in ea.stderr and '--debug' not in ea.stderr
+                    and ec.returncode == 1 and '--debug' in ec.stderr and 'Traceback' not in ec.stderr, ea.stderr.strip()[-100:]))
     # ---- 다른 사용자 데이터: 이상한 기록·설정·읽을 수 없는 파일이 있어도 검사는 끝까지, 건너뛴 수를 보인다 (맨 끝: 가짜 PC를 잠시 바꿨다 되돌린다)
     base_skip = plan.get('skipped') or {}
     tdirs = sorted(glob.glob(os.path.join(H, '.claude', 'projects', '*', '')))

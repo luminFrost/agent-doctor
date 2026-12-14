@@ -12,6 +12,8 @@ const CONFIG = path.join(DATA, 'config.json');
 const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
 let win = null;
 let child = null;
+let cancelled = false;  // 사람이 멈춘 검사는 오류가 아니다
+const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(문제 알리기에 씀)
 
 function readJSON(p, dflt) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return dflt; }
@@ -71,7 +73,9 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   const env = { ...process.env };
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
   let err = '';
+  cancelled = false;
   child = spawn(py, args, { env });
+  child.on('error', (e) => { err += String(e); });
   let buf = '';
   child.stdout.on('data', (d) => {
     buf += d.toString();
@@ -84,12 +88,15 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   child.stderr.on('data', (d) => { err += d.toString(); });
   child.on('close', (code) => {
     child = null;
-    if (code === 0) resolve({ ok: true, dir: out });
-    else resolve({ ok: false, error: (err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`) });
+    if (code === 0) return resolve({ ok: true, dir: out });
+    if (cancelled) return resolve({ ok: false, cancelled: true });
+    try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(ERR_FILE, `${new Date().toISOString()} 엔진 종료 코드 ${code}\n${err}`); } catch { /* 기록 못 해도 화면에는 보인다 */ }
+    const line = err.split('\n').find((l) => l.startsWith('오류:')) || err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`;
+    resolve({ ok: false, error: line.replace(/^오류:\s*/, ''), errFile: ERR_FILE });
   });
 }));
 
-ipcMain.handle('cancel', () => { if (child) child.kill(); return true; });
+ipcMain.handle('cancel', () => { if (child) { cancelled = true; child.kill(); } return true; });
 
 ipcMain.handle('ignore', (_e, { id, item, add }) => {
   const ig = readJSON(IGNORE, { ids: [], items: [] });
@@ -157,7 +164,7 @@ function createWindow() {
 async function selftest(outFile) {
   const steps = [];
   const js = (code) => win.webContents.executeJavaScript(code);
-  const wait = async (cond, ms = 180000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, 300)); } return false; };
+  const wait = async (cond, ms = 180000, step = 300) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, step)); } return false; };
   const ok = (id, desc, pass, note = '') => steps.push({ id, desc, ok: !!pass, note: String(note).slice(0, 200) });
   try {
     await wait('!!document.querySelector("#home.on")', 10000);
@@ -232,6 +239,22 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=settings]").click(); document.querySelector("#set-vague").click(); document.querySelector("#set-save").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '설정에서 "모호한 표현 점검"을 켜고 저장 → 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
+    // 멈추기: "엔진 종료 코드 null" 같은 말이 아니라 "멈췄습니다"
+    await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
+    const running = await wait('/읽는 중|점검하는 중/.test(document.querySelector("#s-msg").textContent)', 10000, 20);  // 엔진이 실제로 도는 중일 때 누른다
+    await js('document.querySelector("#cancel-btn").click()');
+    await wait('/멈췄|하지 못했/.test(document.querySelector("#s-msg").textContent)', 30000);
+    const cmsg = await js('document.querySelector("#s-msg").textContent');
+    ok('A18', '검사 중 "멈추기" → "검사를 멈췄습니다"(오류처럼 보이지 않음)', running && cmsg.includes('멈췄습니다') && !/null|종료 코드/.test(cmsg), `${running ? '' : '엔진이 도는 것을 못 봄 '}${cmsg}`);
+    // 검사 실패: 원인 문장이 화면에, 전문은 오류 기록 파일에
+    const ERR = path.join(DATA, 'last-error.txt');
+    try { fs.rmSync(ERR); } catch { /* 없으면 그만 */ }
+    fs.writeFileSync(CONFIG, '{ 깨진 설정');
+    await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
+    await wait('/하지 못했/.test(document.querySelector("#s-msg").textContent)', 30000);
+    const emsg = await js('document.querySelector("#scan").innerText');
+    ok('A19', '검사 실패 → 화면에 원인 문장(설정 파일이 올바른 JSON이 아님)과 오류 기록 위치, 앱에서 못 쓰는 "--debug" 안내는 없음', emsg.includes('올바른 JSON') && emsg.includes('last-error.txt') && !emsg.includes('--debug'), emsg.slice(0, 160));
+    ok('A20', '오류 기록 파일(last-error.txt)에 엔진이 낸 오류 전문이 남음', fs.existsSync(ERR) && fs.readFileSync(ERR, 'utf8').includes('올바른 JSON'), fs.existsSync(ERR) ? fs.readFileSync(ERR, 'utf8').slice(0, 120) : '파일 없음');
   } catch (e) {
     ok('A99', '시험 중 오류 없음', false, e && e.stack);
   }

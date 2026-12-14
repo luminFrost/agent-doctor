@@ -179,8 +179,14 @@ async function scan() {
   $('#prog-bar').style.width = '2%';
   $('#s-msg').textContent = '검사를 시작했습니다…';
   $$('#scan tr[data-st]').forEach((tr) => (tr.lastElementChild.textContent = '대기'));
+  $('#s-err').hidden = true;
   const r = await window.api.scan();
-  if (!r.ok) { $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error; return; }
+  if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 홈에서 "지금 검사"를 누르세요.'; return; }
+  if (!r.ok) {
+    $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
+    if (r.errFile) { $('#s-err-path').textContent = r.errFile; $('#s-err').hidden = false; $('#s-err-open').onclick = () => window.api.showInFolder(r.errFile); }
+    return;
+  }
   await load();
   setFilter('all');
   go('result');
