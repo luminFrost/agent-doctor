@@ -431,6 +431,15 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 300));
     ok('A26', '연결이 안 되면(회사망 등) 오류 대신 "확인하지 못했습니다" + Release 목록 페이지를 열 수 있음', m3.includes('확인하지 못했습니다') && lastExternal === 'https://github.com/luminFrost/agent-doctor/releases/latest', `${m3} | ${lastExternal}`);
     srv.close();
+    // 기록을 찾지 못한 결과: 홈이 "고칠 곳이 없습니다"가 아니라 "기록을 찾지 못했습니다 — 찾아본 곳"
+    const noDir = path.join(REPORTS, '9998-no-records');
+    fs.mkdirSync(noDir, { recursive: true });
+    fs.writeFileSync(path.join(noDir, 'plan.json'), JSON.stringify({ format: 1, now: '2026-01-01T00:00', ntr: 0, projects_dir: '~/.claude/projects', rows: [], targets: [], skipped: {} }));
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on") && document.querySelector("#h-title").textContent.length > 0', 10000);
+    await new Promise((r) => setTimeout(r, 500));
+    const noHome = await js('document.querySelector("#home").innerText');
+    ok('A33', '대화 기록을 하나도 찾지 못한 결과: 홈에 "기록을 찾지 못했습니다"와 찾아본 곳, "고칠 곳이 없습니다"는 아님', noHome.includes('기록을 찾지 못했습니다') && noHome.includes('~/.claude/projects') && !noHome.includes('고칠 곳이 없습니다'), noHome.slice(0, 160));
     // 예전 판 결과: 가장 최근 결과가 형식 번호 없는 옛 결과여도 앱이 깨지지 않고 다시 검사하라고 알림, 기록 화면도 정상
     const oldDir = path.join(REPORTS, '9999-old-format');
     fs.mkdirSync(oldDir, { recursive: true });

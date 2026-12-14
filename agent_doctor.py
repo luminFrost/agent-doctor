@@ -1713,7 +1713,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     write_guides(out, prow)
     keep_k = ('id', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1773,6 +1773,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             + limits
             + '<p><a class="dl" href="fixplan.html" style="font-size:15px;padding:8px 16px;font-weight:600">고칠 계획 — 무엇을 얼마나 고치고, 고치면 얼마나 줄어드나</a></p>'
             + (f'<p class="cap">계속 무시(예외 목록)로 숨긴 항목 {n_ign}개</p>' if n_ign else '')
+            + (f'<div class="box" style="border-left:5px solid #c03a3a;padding:10px 14px;background:#fff"><b>검사할 Claude Code 대화 기록을 찾지 못했습니다.</b> 찾아본 곳: <code>{E(G.get("projects_dir", "").replace(HOME, "~"))}</code> — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 결과가 비어 보입니다. "고칠 곳이 없다"는 뜻이 아닙니다.</div>' if not ntr else '')
             + '<h2>먼저 볼 3곳</h2><ol>' + ''.join(first3) + f'</ol><p class="cap">{E(crit3)}</p>'
             + '<div class="tiles">' + ''.join(f'<div class="tile"><div class="k">{E(k)}</div><div class="v">{v:,}</div><div class="n">{E(n)}</div></div>' for k, v, n in tiles) + '</div>'
             f'<p class="sub">점검 대상 {sum(1 for x in G.get("targets", []) if x["included"])}곳 · 제외 {sum(1 for x in G.get("targets", []) if not x["included"])}곳 <a class="dl" href="details/targets.html">대상·회계 보기</a></p>'
@@ -1909,6 +1910,8 @@ def _run(a):
         print(f'점검 중… (대화 기록: {a.projects_dir})', flush=True)
     emit('targets')
     G, P, ntr = scan_transcripts(a.projects_dir, a.chars_per_token, langs, cfg['correction_words_add'], until, cfg.get('exclude_audit_reads', True))
+    G['ntr_'] = ntr
+    G['projects_dir'] = a.projects_dir
     files, hooks, plugins = collect(G, cfg)
     emit('check', files=len(files))
     F = check(files, hooks, plugins, G, langs, cfg)
@@ -1925,6 +1928,8 @@ def _run(a):
     idx = os.path.abspath(os.path.join(out, 'index.html'))
     print('완료:', idx)
     print('  고칠 계획:', os.path.abspath(os.path.join(out, 'fixplan.html')))
+    if not G.get('ntr_', 1):
+        print('  검사할 Claude Code 대화 기록을 찾지 못했습니다 — 찾아본 곳:', a.projects_dir.replace(HOME, '~'), '("고칠 곳 없음"이 아닙니다)')
     if any(SKIP.values()):
         print('  읽지 못한 것(건너뜀):', skip_txt())
     print('  AI에게 맡길 보고서:', os.path.abspath(os.path.join(out, 'ai-report.md')), '(Claude Code·Cursor 등에 "이 파일대로 하나씩 처리해 줘"라고 넘기세요)')

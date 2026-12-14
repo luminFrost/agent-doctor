@@ -338,6 +338,15 @@ def main():
     results.append(('U63', '배포', 'metric', '버전이 엔진·앱(package.json)·잠금 파일에서 같고, 설치 파일 이름이 agent-doctor-버전-arm64.dmg(공백 없음)',
                     bool(ev) and ev == pkg.get('version') == lock.get('version') == (lock.get('packages') or {}).get('', {}).get('version') and art == 'agent-doctor-${version}-${arch}.${ext}',
                     f"엔진 {ev} 앱 {pkg.get('version')} 잠금 {lock.get('version')} 이름 {art!r}"))
+    # ---- 기록이 없는 PC: "고칠 곳 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"
+    eh = os.path.join(WORK, 'empty-home')
+    os.makedirs(eh, exist_ok=True)
+    re_ = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-empty')], env=dict(os.environ, HOME=eh), capture_output=True, text=True)
+    pe = json.load(open(os.path.join(WORK, 'out-empty', 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(WORK, 'out-empty', 'plan.json')) else {}
+    ie = rd0(os.path.join(WORK, 'out-empty', 'index.html'))
+    results.append(('U64', '기록 없음', 'metric', '기록이 없는 PC: 종료 0, 요약·명령 출력에 "검사할 Claude Code 대화 기록을 찾지 못했습니다"와 찾아본 곳(~/.claude/projects), plan.json에 찾아본 곳',
+                    re_.returncode == 0 and pe.get('ntr') == 0 and pe.get('projects_dir') == '~/.claude/projects' and '기록을 찾지 못했습니다' in ie and '~/.claude/projects' in ie and '기록을 찾지 못했습니다' in re_.stdout,
+                    f"{re_.returncode} ntr={pe.get('ntr')} dir={pe.get('projects_dir')} {re_.stdout.strip()[-80:]}"))
     # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
     oldd = os.path.join(WORK, 'out-old-format')
     os.makedirs(oldd, exist_ok=True)
