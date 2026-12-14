@@ -377,6 +377,25 @@ def main():
     for p in planted:  # 가짜 PC 되돌리기
         os.chmod(p, 0o644)
         os.remove(p)
+    # ---- 남의 파일 이름·내용이 화면·확인 명령에 들어갈 때: 태그는 글자로, 이상한 파일 이름이 든 명령을 돌려도 심은 명령이 실행되지 않음
+    wf = os.path.join(H, 'project', 'beta', '.claude', 'rules', "we ird '한글' $(touch PWNED).md")
+    put(wf, '# 이상한 규칙\n- 진입점: `src/none-weird.ts` 를 본다 <script>alert(1)</script>\n')
+    outw = os.path.join(WORK, 'out-weird')
+    run(outw, H)
+    plan_w = json.load(open(os.path.join(outw, 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(outw, 'plan.json')) else {}
+    wrow = next((r for r in plan_w.get('rows', []) if 'we ird' in (r.get('path') or '') and r['g'] == 0), None)
+    htmls = glob.glob(os.path.join(outw, '**', '*.html'), recursive=True)
+    raw = [os.path.relpath(q, outw) for q in htmls if '<script>alert' in rd0(q)]
+    escaped = [q for q in htmls if '&lt;script&gt;alert' in rd0(q)]
+    amw = rd0(os.path.join(outw, 'ai-report.md'))
+    md_raw_outside = any('<script>alert' in seg for seg in re.split(r'```[a-z]*\n.*?\n```', amw, flags=re.S))
+    for c in (wrow or {}).get('checks') or []:
+        subprocess.run(['bash', '-c', c['cmd']], env=dict(os.environ, HOME=H), capture_output=True, text=True, cwd=WORK, timeout=60)
+    pwned = [q for q in (os.path.join(WORK, 'PWNED'), os.path.join(H, 'PWNED'), os.path.join(outw, 'PWNED')) if os.path.exists(q)]
+    results.append(('U62', '안전', 'metric', '이상한 이름(공백·따옴표·한글·$(touch …))의 규칙 파일과 <script>가 든 줄: 지적은 되고, 모든 HTML에서 태그는 글자로, AI 보고서에선 코드 칸 안에만, 확인 명령을 돌려도 심은 명령이 실행되지 않음',
+                    bool(wrow) and bool(wrow.get('checks')) and not raw and bool(escaped) and '<script>alert' in amw and not md_raw_outside and not pwned,
+                    f"지적 {bool(wrow)} 날것 {raw[:2]} 글자로 {len(escaped)} 보고서 코드 칸 밖 {md_raw_outside} PWNED {pwned}"))
+    os.chmod(wf, 0o644); os.remove(wf); planted.remove(wf)
     gs = os.path.join(H, '.claude', 'settings.json')
     ip_ = os.path.join(H, '.claude', 'plugins', 'installed_plugins.json')
     keep_gs, keep_ip = rd0(gs), rd0(ip_)
