@@ -9,6 +9,7 @@ Claude Code의 규칙(CLAUDE.md)·문서·skill·hook·플러그인 설정을 �
 
 | 항목 | 필요한 것 |
 |---|---|
+| 대상 | 터미널을 쓰는 Claude Code 사용자(안내에 터미널 명령이 나온다) |
 | PC | **Apple Silicon Mac**(M1 이후). Intel Mac·Windows·Linux는 지원하지 않는다 |
 | macOS | 13(Ventura) 이상 |
 | Python | python3 3.9 이상(Mac 기본 `/usr/bin/python3`). 없으면 터미널에서 `xcode-select --install` |
@@ -92,7 +93,9 @@ python3 agent_doctor.py --projects-dir /다른/경로 --lang en   # 기록 위�
 - 앱에서는 결과 화면의 **AI에게 맡기기** 버튼(지금 보는 묶음, "전체"면 조치 필요·확인 권장).
 - 이 파일에는 PC 경로와 규칙 문장 일부가 들어 있습니다. 회사 밖 서비스에 올리기 전에 확인하세요.
 
-## 설치 (다른 사람에게 줄 때)
+## 명령줄 판 (개발자용)
+사용자에게는 앱만 나눠 준다. 아래는 앱 없이 터미널에서 같은 검사를 돌리려는 개발자용이다.
+
 1. `bash tools/build.sh` → `dist/agent-doctor` 실행 파일 하나가 생깁니다(파이썬 표준 기능만 씀, 라이브러리·네트워크 필요 없음).
 2. 받는 사람은 `dist/agent-doctor`와 `install.sh`를 같은 폴더에 두고 `bash install.sh` → `~/.local/bin/agent-doctor`에 설치됩니다. 지우려면 그 파일 하나만 지우면 됩니다.
 3. Mac 기본 파이썬(3.9)부터 돕니다.
@@ -102,6 +105,10 @@ python3 agent_doctor.py --projects-dir /다른/경로 --lang en   # 기록 위�
 2. 요약 맨 위 **고칠 계획**에서 고칠 것에 체크하고, 만들어진 할 일 목록을 복사해 Claude에게 맡깁니다.
 3. 고친 뒤 `agent-doctor --compare <지난 결과 폴더> --open` — 점검별로 얼마나 줄었는지 나옵니다.
 
+## 라이선스
+MIT — [LICENSE](LICENSE)
+
 ## 시험
 - `python3 tests/run_golden.py` — 정답 시험(가짜 PC에 문제를 심어 잡는지)
+- `python3 tests/check_public.py` — 공개 전 개인정보 시험(올릴 파일에 개인 경로·메일·`~/.config/agent-doctor/private-words.txt`의 낱말이 있으면 실패)
 - `python3 tests/e2e_install.py` — 사용 시험(만들기 → 설치 → 실행 → 결과 열기·체크 → 고치기 → 다시 점검 → 오류 경우 → Mac 기본 파이썬)
