@@ -31,10 +31,16 @@ function writeJSON(p, v) {
 }
 
 // 이 PC의 python3(3.9 이상) 찾기. 없으면 null — 화면이 설치 방법을 안내한다.
+const pyProbes = [];  // 앱 시험: 어느 python을 실제로 실행해 봤는지
 function findPython() {
-  const cands = [process.env.CA_PYTHON, '/usr/bin/python3', '/opt/homebrew/bin/python3', '/usr/local/bin/python3'].filter(Boolean);
+  const cands = process.env.CA_PY_CANDIDATES ? process.env.CA_PY_CANDIDATES.split(':') : [process.env.CA_PYTHON, '/usr/bin/python3', '/opt/homebrew/bin/python3', '/usr/local/bin/python3'].filter(Boolean);
   for (const c of cands) {
     if (!fs.existsSync(c)) continue;
+    if (c === '/usr/bin/python3') {  // 개발자 도구가 없으면 이 껍데기는 실행만 해도 설치 창을 띄운다 → 실행하지 않고 화면에서 안내
+      const x = spawnSync(process.env.CA_XCODE_SELECT || '/usr/bin/xcode-select', ['-p'], { timeout: 5000 });
+      if (x.status !== 0) continue;
+    }
+    pyProbes.push(c);
     const r = spawnSync(c, ['-c', 'import sys;print(sys.version_info>=(3,9))'], { encoding: 'utf8', timeout: 8000 });
     if (r.status === 0 && r.stdout.trim() === 'True') return c;
   }
@@ -431,6 +437,23 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 300));
     ok('A26', '연결이 안 되면(회사망 등) 오류 대신 "확인하지 못했습니다" + Release 목록 페이지를 열 수 있음', m3.includes('확인하지 못했습니다') && lastExternal === 'https://github.com/luminFrost/agent-doctor/releases/latest', `${m3} | ${lastExternal}`);
     srv.close();
+    // 개발자 도구 없는 Mac: /usr/bin/python3는 개발자 도구 설치 창을 띄우는 껍데기라, 도구가 없으면 실행하지 않고 안내만
+    process.env.CA_PY_CANDIDATES = '/usr/bin/python3';
+    process.env.CA_XCODE_SELECT = '/usr/bin/false';
+    pyProbes.length = 0;
+    const pyNone = findPython();
+    const probedNone = pyProbes.filter((x) => x === '/usr/bin/python3').length;
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on")', 10000);
+    await new Promise((r) => setTimeout(r, 500));
+    const nopy = await js('!document.querySelector("#nopy").hidden && document.querySelector("#nopy").innerText.includes("xcode-select --install") && document.querySelector("#scan-btn").disabled');
+    process.env.CA_XCODE_SELECT = '/usr/bin/true';
+    pyProbes.length = 0;
+    const pyHave = findPython();
+    delete process.env.CA_PY_CANDIDATES; delete process.env.CA_XCODE_SELECT;
+    ok('A34', '개발자 도구가 없으면 /usr/bin/python3를 한 번도 실행하지 않고 python 설치 안내(검사 버튼 잠김), 있으면 찾음', pyNone === null && probedNone === 0 && nopy && pyHave === '/usr/bin/python3', `없음: ${pyNone} 실행 ${probedNone}회 안내 ${nopy} / 있음: ${pyHave}`);
+    await js('window.__beforeReload = 1; location.reload()');
+    await wait('!window.__beforeReload && !!document.querySelector("#home.on")', 10000);
     // 기록을 찾지 못한 결과: 홈이 "고칠 곳이 없습니다"가 아니라 "기록을 찾지 못했습니다 — 찾아본 곳"
     const noDir = path.join(REPORTS, '9998-no-records');
     fs.mkdirSync(noDir, { recursive: true });
