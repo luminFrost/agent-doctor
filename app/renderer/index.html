@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>AI 설정 진단</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="body">
+  <nav class="side">
+    <div class="logo">🛡 AI 설정 진단</div>
+    <a data-s="home" class="on">홈</a>
+    <a data-s="scan">검사</a>
+    <a data-s="result">검사 결과</a>
+    <a data-s="history">기록</a>
+    <a data-s="ignore">예외 목록</a>
+    <a data-s="settings">설정</a>
+    <div class="ver">파일은 바꾸지 않습니다</div>
+  </nav>
+  <main class="main">
+    <div id="nopy" class="warn" hidden>
+      <b>python3가 필요합니다.</b> 이 앱은 Mac의 python3(3.9 이상)로 검사합니다. 터미널에서 <code>xcode-select --install</code>을 실행해 설치한 뒤 앱을 다시 여세요.
+    </div>
+
+    <section class="scr on" id="home">
+      <div class="status">
+        <div class="shield" id="shield"><span id="shield-t">?</span></div>
+        <div class="grow">
+          <h2 id="h-title">아직 검사하지 않았습니다</h2>
+          <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 약 30~60초.</div>
+          <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">결과 보기</button></div>
+        </div>
+      </div>
+      <div class="tiles">
+        <div class="tile" data-filter="red"><div class="l red">● 조치 필요</div><div class="n red" id="t-red">–</div><div class="muted">Claude가 따라 하다 실패하는 곳(없는 파일·명령·hook)</div></div>
+        <div class="tile" data-filter="yellow"><div class="l yel">● 확인 권장</div><div class="n yel" id="t-yel">–</div><div class="muted" id="t-yel-sub">안 쓰는데 매번 읽히는 것 · 너무 긴 규칙</div></div>
+        <div class="tile" data-filter="gray"><div class="l gray">● 참고</div><div class="n gray" id="t-gray">–</div><div class="muted">여러 곳에 같은 내용 · 직접 보고 정할 것</div></div>
+      </div>
+      <p class="muted" id="h-ign"></p>
+    </section>
+
+    <section class="scr" id="scan">
+      <h2>검사</h2>
+      <div class="muted" id="s-msg">아직 검사를 시작하지 않았습니다.</div>
+      <div class="prog" id="prog"><div id="prog-bar"></div></div>
+      <table><tr><th>단계</th><th>상태</th></tr>
+        <tr data-st="targets"><td>점검 대상 찾기</td><td>대기</td></tr>
+        <tr data-st="transcripts"><td>대화 기록 읽기</td><td>대기</td></tr>
+        <tr data-st="check"><td>규칙·문서·skill·hook 점검</td><td>대기</td></tr>
+        <tr data-st="render"><td>고칠 계획 만들기</td><td>대기</td></tr>
+      </table>
+      <div class="row"><button class="btn g" id="cancel-btn">멈추기</button><span class="muted">파일은 바꾸지 않습니다</span></div>
+    </section>
+
+    <section class="scr" id="result">
+      <div class="split">
+        <div class="list">
+          <div class="lhead"><h2>검사 결과</h2><div class="muted small" id="r-when"></div>
+            <div class="tabs"><button data-f="all" class="on">전체</button><button data-f="red">조치 필요</button><button data-f="yellow">확인 권장</button><button data-f="gray">참고</button></div></div>
+          <div id="rows"></div>
+          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">전체 보고서</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 수 있는 파일로 저장합니다">AI에게 맡기기</button></div>
+        </div>
+        <div class="detail">
+          <div class="dbar"><button class="btn g" id="browser-btn" disabled>브라우저로 크게 보기</button><span class="muted" id="toast"></span></div>
+          <div id="detail"><p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scr" id="history">
+      <h2>기록</h2>
+      <table><thead><tr><th>검사 시각</th><th>조치 필요</th><th>확인 권장</th><th>참고</th><th>바뀐 것</th><th></th></tr></thead><tbody id="hist"></tbody></table>
+    </section>
+
+    <section class="scr" id="ignore">
+      <h2>예외 목록</h2>
+      <div class="muted">"계속 무시"로 고른 것입니다. 다음 검사부터 결과에 나오지 않고 개수만 보입니다. 되돌리면 다음 검사부터 다시 나옵니다.</div>
+      <table><thead><tr><th>무엇</th><th>할 일</th><th>넣은 날</th><th></th></tr></thead><tbody id="ign"></tbody></table>
+    </section>
+
+    <section class="scr" id="settings">
+      <h2>설정</h2>
+      <table>
+        <tr><th>모호한 표현 점검</th><td><label><input type="checkbox" id="set-vague"> 켬</label> <span class="muted">"적절히·필요하면" 같은 말을 찾습니다. 맞는 비율이 40~60%라 기본은 끔.</span></td></tr>
+        <tr><th>꼭 넣을 폴더</th><td><textarea id="set-inc" placeholder="한 줄에 하나 (예: ~/work/my-repo)"></textarea></td></tr>
+        <tr><th>뺄 폴더</th><td><textarea id="set-exc" placeholder="한 줄에 하나, * 사용 가능 (예: */archive/*)"></textarea></td></tr>
+        <tr><th>python3</th><td id="set-py" class="muted"></td></tr>
+      </table>
+      <div class="row"><button class="btn" id="set-save">저장</button><span class="muted" id="set-msg"></span></div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

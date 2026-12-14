@@ -1,0 +1,16 @@
+// 화면(renderer)에 넘기는 기능 — 이것 말고는 화면이 PC에 닿지 못한다.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  state: () => ipcRenderer.invoke('state'),
+  scan: () => ipcRenderer.invoke('scan'),
+  cancel: () => ipcRenderer.invoke('cancel'),
+  ignore: (id, item, add) => ipcRenderer.invoke('ignore', { id, item, add }),
+  config: (cfg) => ipcRenderer.invoke('config', cfg),
+  copy: (text) => ipcRenderer.invoke('copy', text),
+  openPath: (p) => ipcRenderer.invoke('open-path', p),
+  openReport: (dir, page) => ipcRenderer.invoke('open-report', { dir, page }),
+  showInFolder: (p) => ipcRenderer.invoke('show-in-folder', p),
+  aiReport: (dir, filter) => ipcRenderer.invoke('ai-report', { dir, filter }),
+  onProgress: (fn) => ipcRenderer.on('progress', (_e, p) => fn(p)),
+});

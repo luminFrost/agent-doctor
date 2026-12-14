@@ -1,0 +1,268 @@
+// AI 설정 진단 앱 — 창, 점검 엔진(파이썬) 실행, 예외 목록·기록·설정 파일을 다룬다.
+// 엔진은 파일을 바꾸지 않는다. 앱도 사용자의 프로젝트 파일은 바꾸지 않는다(열기·복사만).
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { spawn, spawnSync } = require('child_process');
+
+const DATA = process.env.CA_DATA_DIR || path.join(app.getPath('userData'));
+const REPORTS = path.join(DATA, 'reports');
+const IGNORE = path.join(DATA, 'ignore.json');
+const CONFIG = path.join(DATA, 'config.json');
+const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
+let win = null;
+let child = null;
+
+function readJSON(p, dflt) {
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return dflt; }
+}
+function writeJSON(p, v) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, JSON.stringify(v, null, 1));
+}
+
+// 이 PC의 python3(3.9 이상) 찾기. 없으면 null — 화면이 설치 방법을 안내한다.
+function findPython() {
+  const cands = [process.env.CA_PYTHON, '/usr/bin/python3', '/opt/homebrew/bin/python3', '/usr/local/bin/python3'].filter(Boolean);
+  for (const c of cands) {
+    if (!fs.existsSync(c)) continue;
+    const r = spawnSync(c, ['-c', 'import sys;print(sys.version_info>=(3,9))'], { encoding: 'utf8', timeout: 8000 });
+    if (r.status === 0 && r.stdout.trim() === 'True') return c;
+  }
+  return null;
+}
+
+function listReports() {
+  if (!fs.existsSync(REPORTS)) return [];
+  return fs.readdirSync(REPORTS).filter((d) => fs.existsSync(path.join(REPORTS, d, 'plan.json'))).sort().map((d) => {
+    const p = readJSON(path.join(REPORTS, d, 'plan.json'), {});
+    const g = [0, 0, 0, 0, 0];
+    (p.rows || []).forEach((r) => { g[r.g] += 1; });
+    return { dir: d, now: p.now, red: g[0], yellow: g[1] + g[2], gray: g[3] + g[4], ignored: p.ignored || 0, ntr: p.ntr };
+  });
+}
+
+function state() {
+  const reports = listReports();
+  const last = reports.length ? reports[reports.length - 1] : null;
+  return {
+    python: findPython(),
+    reports,
+    plan: last ? readJSON(path.join(REPORTS, last.dir, 'plan.json'), null) : null,
+    lastDir: last ? path.join(REPORTS, last.dir) : null,
+    ignore: readJSON(IGNORE, { ids: [], items: [] }),
+    config: readJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] }),
+  };
+}
+
+ipcMain.handle('state', () => state());
+
+ipcMain.handle('scan', () => new Promise((resolve) => {
+  const py = findPython();
+  if (!py) return resolve({ ok: false, error: 'python3를 찾지 못했습니다' });
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+  const out = path.join(REPORTS, stamp);
+  fs.mkdirSync(REPORTS, { recursive: true });
+  if (!fs.existsSync(CONFIG)) writeJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] });
+  const args = [ENGINE, '--out', out, '--progress-json', '--config', CONFIG, '--ignore', IGNORE];
+  const prev = listReports();
+  if (prev.length) args.push('--compare', path.join(REPORTS, prev[prev.length - 1].dir));
+  if (process.env.CA_UNTIL) args.push('--until', process.env.CA_UNTIL);
+  const env = { ...process.env };
+  if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
+  let err = '';
+  child = spawn(py, args, { env });
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d.toString();
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const l of lines) {
+      if (l.startsWith('{')) { try { win && win.webContents.send('progress', JSON.parse(l)); } catch { /* 진행 줄이 아니면 무시 */ } }
+    }
+  });
+  child.stderr.on('data', (d) => { err += d.toString(); });
+  child.on('close', (code) => {
+    child = null;
+    if (code === 0) resolve({ ok: true, dir: out });
+    else resolve({ ok: false, error: (err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`) });
+  });
+}));
+
+ipcMain.handle('cancel', () => { if (child) child.kill(); return true; });
+
+ipcMain.handle('ignore', (_e, { id, item, add }) => {
+  const ig = readJSON(IGNORE, { ids: [], items: [] });
+  ig.ids = ig.ids.filter((x) => x !== id);
+  ig.items = (ig.items || []).filter((x) => x.id !== id);
+  if (add) { ig.ids.push(id); ig.items.push({ ...item, id, added: new Date().toISOString().slice(0, 10) }); }
+  writeJSON(IGNORE, ig);
+  return ig;
+});
+
+ipcMain.handle('config', (_e, cfg) => { writeJSON(CONFIG, cfg); return cfg; });
+ipcMain.handle('copy', async (_e, text) => { await clipboard.writeText(text); return true; });  // Electron 45: Promise
+ipcMain.handle('open-path', async (_e, p) => {
+  if (!p || !fs.existsSync(p)) return { ok: false, error: '파일이 없습니다' };
+  const e = await shell.openPath(p);
+  return { ok: !e, error: e };
+});
+let lastOpened = '';  // 앱 시험에서 무엇을 열려 했는지 확인용
+ipcMain.handle('open-report', (_e, { dir, page }) => {
+  const p = path.join(dir, page || 'index.html');
+  lastOpened = p;
+  if (process.argv.some((a) => a.startsWith('--selftest'))) return '';  // 시험 중에는 브라우저를 띄우지 않는다
+  return shell.openPath(p);
+});
+ipcMain.handle('show-in-folder', (_e, p) => { if (p && fs.existsSync(p)) shell.showItemInFolder(p); return true; });
+
+// AI에게 맡길 보고서: 저장 위치를 묻고, 엔진이 결과 폴더에서 그 묶음만 Markdown으로 쓴다(예외 목록은 뺌)
+const AI_SCOPE = { all: 'act', red: 'red', yellow: 'yellow', gray: 'gray' };
+ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
+  const py = findPython();
+  if (!py) return { ok: false, error: 'python3를 찾지 못했습니다' };
+  if (!dir || !fs.existsSync(path.join(dir, 'plan.json'))) return { ok: false, error: '검사 결과가 없습니다. 먼저 검사하세요.' };
+  const scope = AI_SCOPE[filter] || 'act';
+  const name = `agent-doctor-ai-report-${path.basename(dir)}-${scope}.md`;
+  let dst;
+  if (process.env.CA_SAVE_DIR) {  // 앱 시험: 저장 창 대신 이 폴더에
+    fs.mkdirSync(process.env.CA_SAVE_DIR, { recursive: true });
+    dst = path.join(process.env.CA_SAVE_DIR, name);
+  } else {
+    const r = await dialog.showSaveDialog(win, { title: 'AI에게 맡길 보고서 저장', defaultPath: path.join(app.getPath('downloads'), name), filters: [{ name: 'Markdown', extensions: ['md'] }] });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    dst = r.filePath;
+  }
+  const env = { ...process.env };
+  if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
+  const r = spawnSync(py, [ENGINE, '--ai-report', dir, '--scope', scope, '--report-out', dst, '--ignore', IGNORE, '--progress-json'], { env, encoding: 'utf8', timeout: 60000 });
+  if (r.status !== 0) return { ok: false, error: (r.stderr || '').trim().split('\n').pop() || `엔진 종료 코드 ${r.status}` };
+  try { return { ok: true, scope, ...JSON.parse(r.stdout.trim().split('\n').pop()) }; } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+});
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1120, height: 760, minWidth: 900, minHeight: 600, title: 'AI 설정 진단',
+    show: !process.argv.some((a) => a.startsWith('--selftest')),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  const st = process.argv.find((a) => a.startsWith('--selftest='));
+  if (st) win.webContents.once('did-finish-load', () => selftest(st.split('=')[1]));
+  const sh = process.argv.find((a) => a.startsWith('--shots='));
+  if (sh) win.webContents.once('did-finish-load', () => shots(sh.split('=')[1]));
+}
+
+// 앱 시험: 사람이 누르는 순서대로 화면을 눌러 보고 결과를 파일에 쓴 뒤 끝낸다.
+async function selftest(outFile) {
+  const steps = [];
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const wait = async (cond, ms = 180000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, 300)); } return false; };
+  const ok = (id, desc, pass, note = '') => steps.push({ id, desc, ok: !!pass, note: String(note).slice(0, 200) });
+  try {
+    await wait('!!document.querySelector("#home.on")', 10000);
+    ok('A01', '홈: 처음엔 "아직 검사하지 않았습니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("아직 검사하지 않았습니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
+    await js('document.querySelector("#scan-btn").click()');
+    ok('A02', '"지금 검사"를 누르면 검사 화면과 진행 막대', await wait('!!document.querySelector("#scan.on") && !!document.querySelector("#prog")', 5000));
+    const done = await wait('!!document.querySelector("#result.on") && document.querySelectorAll("#rows .item").length > 0');
+    const nrows = await js('document.querySelectorAll("#rows .item").length');
+    const plan = state().plan || { rows: [] };
+    ok('A03', '검사가 끝나면 결과 화면, 줄 수 = 엔진 결과(plan.json) 줄 수', done && nrows === plan.rows.length, `${nrows} vs ${plan.rows.length}`);
+    const red = plan.rows.filter((r) => r.g === 0).length;
+    await js('document.querySelector(".side a[data-s=home]").click()');
+    ok('A04', '홈 빨강(조치 필요) 숫자 = 엔진의 "Claude가 실패하는 곳" 수', (await js('document.querySelector("#t-red").textContent')) === String(red), `${red}`);
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    const hookId = await js('(function(){var r=[...document.querySelectorAll("#rows .item")].find(t=>t.innerText.includes("자동 실행(hook)"));return r?r.dataset.id:""})()');
+    if (hookId) await js(`document.querySelector('#rows .item[data-id="${hookId}"]').click()`);
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A12', '항목을 누르면 오른쪽에 그 항목의 해결 방법(제목·문제·어디·확인 명령·고치는 방법·그대로 둬도 되는 경우)', await js('(function(){var d=document.querySelector("#detail");return !!d.querySelector(".gt") && d.innerText.includes("자동 실행(hook)") && d.querySelectorAll(".gsec").length>=5 && !!d.querySelector(".gcmd code")})()'));
+    await js('document.querySelector("#detail .gcopy").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const cmd0 = await js('document.querySelector("#detail .gcmd code").textContent');
+    const clip0 = await clipboard.readText();
+    ok('A07', '확인 명령의 "복사"를 누르면 그 명령이 클립보드에', clip0 === cmd0 && cmd0.length > 3, clip0.slice(0, 80));
+    await js('document.querySelector("#browser-btn").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A13', '"브라우저로 크게 보기"는 그 항목의 도움말 페이지(파일이 있음)를 연다', lastOpened.endsWith(`guides/${hookId}.html`) && fs.existsSync(lastOpened), lastOpened);
+    await js('document.querySelector("#report-btn").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('A14', '"전체 보고서"는 고칠 계획(fixplan.html)을 연다', lastOpened.endsWith('fixplan.html') && fs.existsSync(lastOpened), lastOpened);
+    await js('document.querySelector("#detail .gignore").click()');
+    await new Promise((r) => setTimeout(r, 500));
+    const ig = readJSON(IGNORE, { ids: [] });
+    ok('A05', '"다음 검사부터 이 항목 보지 않기"를 누르면 예외 목록에 들어가고 목록에서 사라짐', hookId && ig.ids.includes(hookId) && !(await js(`!!document.querySelector('#rows .item[data-id="${hookId}"]')`)), hookId);
+    await js('document.querySelector("#rows .item").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    await js('document.querySelector("#detail .gcopy.p").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const prm = await js('document.querySelector("#detail .gcopy.p").getAttribute("data-copy")');
+    const clip = await clipboard.readText();
+    ok('A06', '"Claude에게 맡기려면"의 복사를 누르면 그 문장이 클립보드에', clip === prm && prm.length > 10, clip.slice(0, 80));
+    // AI에게 맡기기: 지금 보는 묶음만, 예외 목록(A05에서 숨긴 항목)은 빼고 파일로
+    const ids = (t) => [...t.matchAll(/^- 번호: `([0-9a-f]{12})`/gm)].map((m) => m[1]).sort();
+    const want = (f) => plan.rows.filter((r) => r.id !== hookId && f(r.g)).map((r) => r.id).sort();
+    const aiRun = async (tab) => {
+      await js(`document.querySelector('.tabs button[data-f="${tab}"]').click()`);
+      await js('document.querySelector("#detail").innerHTML=""; document.querySelector("#ai-btn").click()');
+      await wait('!!document.querySelector("#detail .aihelp")', 30000);
+      const p = await js('(document.querySelector("#detail .aihelp")||{dataset:{}}).dataset.path || ""');
+      return { p, text: p && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '' };
+    };
+    const a1 = await aiRun('red');
+    ok('A15', '"조치 필요" 묶음에서 "AI에게 맡기기" → 조치 필요 항목만 담은 보고서 파일(숨긴 항목은 빠짐), 오른쪽에 넘기는 법', !!a1.text && JSON.stringify(ids(a1.text)) === JSON.stringify(want((g) => g === 0)) && want((g) => g === 0).length > 0
+      && a1.text.includes('## 이 보고서를 받은 AI에게') && (await js('document.querySelector("#detail").innerText')).includes('Cursor'), `${a1.p} ${ids(a1.text).length}개`);
+    await js('(document.querySelector("#detail .aihelp .gcopy.p")||{click(){}}).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const clipAi = await clipboard.readText();
+    ok('A16', 'AI에게 넘길 문장의 "복사" → 보고서 파일 경로가 든 문장이 클립보드에', !!a1.p && clipAi.includes(a1.p) && clipAi.includes('하나씩'), clipAi.slice(0, 120));
+    const a2 = await aiRun('all');
+    ok('A17', '"전체" 묶음에서 누르면 조치 필요·확인 권장만(참고는 빠짐) 담고 다른 파일 이름', !!a2.text && a2.p !== a1.p && JSON.stringify(ids(a2.text)) === JSON.stringify(want((g) => g <= 2)), `${ids(a2.text).length} vs ${want((g) => g <= 2).length}`);
+    await js('document.querySelector(".tabs button[data-f=all]").click()');
+    await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
+    await wait('!!document.querySelector("#scan.on")', 5000);
+    const done2 = await wait('!!document.querySelector("#result.on") && document.querySelectorAll("#rows .item").length > 0');
+    ok('A08', '다시 검사: 계속 무시한 항목은 안 나옴', done2 && !(await js(`!!document.querySelector('#rows .item[data-id="${hookId}"]')`)));
+    await js('document.querySelector(".side a[data-s=history]").click()');
+    ok('A09', '기록 화면에 검사 2번과 "계속 무시 1"', await js('document.querySelectorAll("#hist tr.h").length === 2 && document.querySelector("#hist").innerText.includes("계속 무시 1")'));
+    await js('document.querySelector(".side a[data-s=ignore]").click()');
+    const n1 = await js('document.querySelectorAll("#ign tr.i").length');
+    await js('document.querySelector("#ign tr.i button").click()');
+    await new Promise((r) => setTimeout(r, 400));
+    ok('A10', '예외 목록 화면에서 되돌리기 → 목록 파일에서 빠짐', n1 === 1 && readJSON(IGNORE, { ids: [1] }).ids.length === 0, `${n1}`);
+    await js('document.querySelector(".side a[data-s=settings]").click(); document.querySelector("#set-vague").click(); document.querySelector("#set-save").click()');
+    await new Promise((r) => setTimeout(r, 400));
+    ok('A11', '설정에서 "모호한 표현 점검"을 켜고 저장 → 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
+  } catch (e) {
+    ok('A99', '시험 중 오류 없음', false, e && e.stack);
+  }
+  fs.writeFileSync(outFile, JSON.stringify(steps, null, 1));
+  app.exit(steps.every((s) => s.ok) ? 0 : 1);
+}
+
+// 화면 찍기(확인용): 숨긴 창으로 실제 검사를 돌리고 홈·결과 화면을 PNG로 남긴다. 사람 화면은 찍지 않는다.
+async function shots(dir) {
+  try { await shots0(dir); } catch (e) { fs.writeFileSync(path.join(dir, 'error.txt'), String(e && e.stack)); app.exit(1); }
+}
+async function shots0(dir) {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const wait = async (cond, ms = 300000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(cond)) return true; await new Promise((r) => setTimeout(r, 500)); } return false; };
+  fs.mkdirSync(dir, { recursive: true });
+  const snap = async (name) => { win.webContents.invalidate(); await new Promise((r) => setTimeout(r, 1500)); fs.writeFileSync(path.join(dir, name + '.png'), (await win.webContents.capturePage()).toPNG()); };
+  await wait('!!document.querySelector("#home.on")', 10000);
+  await js('document.querySelector("#scan-btn").click()');
+  await new Promise((r) => setTimeout(r, 2500));
+  await snap('2-scan');
+  await wait('!!document.querySelector("#result.on") && document.querySelectorAll("#rows .item").length > 0');
+  await snap('3-result');
+  await js('document.querySelector("#ai-btn").click()');
+  await wait('!!document.querySelector("#detail .aihelp")', 30000);
+  await snap('5-ai');
+  await js('document.querySelector(".side a[data-s=home]").click()');
+  await snap('1-home');
+  await js('document.querySelector(".side a[data-s=history]").click()');
+  await snap('4-history');
+  app.exit(0);
+}
+
+app.whenReady().then(createWindow);
+app.on('window-all-closed', () => app.quit());

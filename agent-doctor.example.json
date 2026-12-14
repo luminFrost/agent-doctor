@@ -1,0 +1,15 @@
+{
+  "_설명": "이 파일을 agent-doctor.json으로 복사해 고치면 점검 기준이 바뀐다. unused·duplicate·inaccurate는 필수라 끌 수 없고 기준값만 바꾼다. 모호함(vague)은 정밀도 40~60%라 기본 끔 — 켜려면 enabled를 true로.",
+  "checks": {
+    "duplicate": { "threshold": 0.6, "min_chars": 25 },
+    "vague": { "enabled": false, "words_add": ["대충"], "words_remove": ["등등"] },
+    "unneeded": { "enabled": true, "max_rule_lines": 200 }
+  },
+  "custom": [
+    { "id": "english-in-rules", "name": "규칙에 영어 문장", "pattern": "^[-*] [A-Za-z][A-Za-z ,'.]{40,}$", "kinds": ["규칙"],
+      "why": "한국어로 쓰기로 한 규칙 파일에 영어 문장", "recommend": "한국어로 바꾼다" }
+  ],
+  "exclude": ["*/data/content/*"],
+  "skip_dirs_add": [],
+  "correction_words_add": []
+}

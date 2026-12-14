@@ -1,0 +1,14 @@
+# 만든 것·내려받은 것
+node_modules/
+app/release.noindex/
+dist/
+.build/
+__pycache__/
+*.pyc
+.DS_Store
+# 시험이 만드는 가짜 PC·결과(실행할 때마다 다시 생김)
+tests/_*/
+tests/*-report*.md
+# 검사 결과 — 이 PC의 경로·규칙 문장이 들어 있어 올리지 않는다
+reports/
+agent-doctor-report/
