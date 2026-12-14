@@ -193,13 +193,16 @@ window.api.onProgress((p) => {
   $('#prog-bar').style.width = pct + '%';
 });
 
+const SCAN_BTNS = ['#scan-btn', '#rescan', '#scan-start'];
 async function scan() {
+  SCAN_BTNS.forEach((b) => { $(b).disabled = true; });  // 검사는 한 번에 하나
   go('scan');
   $('#prog-bar').style.width = '2%';
   $('#s-msg').textContent = '검사를 시작했습니다…';
   $$('#scan tr[data-st]').forEach((tr) => (tr.lastElementChild.textContent = '대기'));
   $('#s-err').hidden = true;
   const r = await window.api.scan();
+  SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
   if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 홈에서 "지금 검사"를 누르세요.'; return; }
   if (!r.ok) {
     $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
@@ -212,6 +215,7 @@ async function scan() {
 }
 $('#scan-btn').onclick = scan;
 $('#rescan').onclick = scan;
+$('#scan-start').onclick = scan;
 $('#cancel-btn').onclick = () => window.api.cancel();
 
 load();

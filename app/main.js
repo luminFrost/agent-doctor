@@ -12,6 +12,7 @@ const CONFIG = path.join(DATA, 'config.json');
 const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
 let win = null;
 let child = null;
+let spawnCount = 0;  // 앱 시험: 엔진을 몇 번 띄웠는지
 // 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 판이면 Release 페이지를 브라우저로 연다(앱이 직접 받거나 바꿔 깔지 않는다)
 const REPO = String(require('./package.json').repository || '').replace(/^github:/, '');  // luminFrost/agent-doctor
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
@@ -119,6 +120,7 @@ ipcMain.handle('report-problem', (_e, { kind, item } = {}) => {
 ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
 ipcMain.handle('scan', () => new Promise((resolve) => {
+  if (child) return resolve({ ok: false, busy: true });  // 검사는 한 번에 하나
   const py = findPython();
   if (!py) return resolve({ ok: false, error: 'python3를 찾지 못했습니다' });
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -134,6 +136,7 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   let err = '';
   cancelled = false;
   child = spawn(py, args, { env });
+  spawnCount += 1;
   child.on('error', (e) => { err += String(e); });
   let buf = '';
   child.stdout.on('data', (d) => {
@@ -339,6 +342,23 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=settings]").click(); document.querySelector("#set-vague").click(); document.querySelector("#set-save").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '설정에서 "모호한 표현 점검"을 켜고 저장 → 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
+    // 검사는 한 번에 하나: 도는 중에 또 요청해도 엔진은 하나, 버튼은 잠김
+    const sc0 = spawnCount;
+    await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
+    await wait('/읽는 중|점검하는 중|시작했습니다/.test(document.querySelector("#s-msg").textContent)', 10000, 20);
+    const locked = await js('document.querySelector("#scan-btn").disabled && document.querySelector("#rescan").disabled && (document.querySelector("#scan-start") || {}).disabled === true');
+    const second = await js('window.api.scan()');
+    await wait('!!document.querySelector("#result.on")', 120000);
+    ok('A30', '검사 중에 또 검사를 요청해도 엔진은 하나만 돌고(두 번째는 "이미 검사 중"), 검사 버튼들은 잠김', second && second.busy === true && spawnCount - sc0 === 1 && locked, `${JSON.stringify(second)} 엔진 ${spawnCount - sc0} 잠김 ${locked}`);
+    // 왼쪽 "검사" 메뉴 화면에서도 시작
+    await js('document.querySelector(".side a[data-s=scan]").click()');
+    const sc1 = spawnCount;
+    await js('(document.querySelector("#scan-start") || { click() {} }).click()');
+    await wait('!!document.querySelector("#result.on")', 120000);
+    ok('A31', '왼쪽 "검사" 메뉴 화면의 "지금 검사"로도 검사가 시작되고 끝나면 결과 화면', spawnCount - sc1 === 1, `엔진 ${spawnCount - sc1}`);
+    await js('document.querySelector(".side a[data-s=home]").click()');
+    const homeTxt = await js('document.querySelector("#home").innerText');
+    ok('A32', '첫 화면에 "대화 기록을 읽음 · 밖으로 보내지 않음 · 업데이트 확인·문제 알리기를 누를 때만 인터넷"', /대화 기록을 읽/.test(homeTxt) && /밖으로 보내지 않/.test(homeTxt) && /누를 때만 인터넷/.test(homeTxt), homeTxt.slice(0, 200));
     // 멈추기: "엔진 종료 코드 null" 같은 말이 아니라 "멈췄습니다"
     await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
     const running = await wait('/읽는 중|점검하는 중/.test(document.querySelector("#s-msg").textContent)', 10000, 20);  // 엔진이 실제로 도는 중일 때 누른다
