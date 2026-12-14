@@ -1451,11 +1451,11 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         k = x['file']
         if x['cat'] == 'vague':
             add(4, k, label(k), '기준이 없는 말 1줄', '이 표현이 무엇을 뜻하는지 Claude가 알 수 있게 조건이나 숫자를 넣을지 정하세요.', _ln(os.path.basename(k), x['line'], full(k, x['line'], x['text'])),
-                n=1, s=None, sure='직접 확인 필요', sure_why='낱말로만 찾음', gx=dict(kind='vague', path=os.path.expanduser(k), line=x['line'], words=[w.strip() for w in x['why'].split(':', 1)[-1].split(',')]))
+                n=1, s=None, sure='직접 확인 필요', sure_why='낱말로만 찾음', gx=dict(kind='vague', path=os.path.expanduser(k), line=x['line'], text=x['text'], words=[w.strip() for w in x['why'].split(':', 1)[-1].split(',')]))
         if x['cat'] == 'inaccurate' and (x.get('record') or '이름만' in x['why']):
             add(4, k, label(k), '없는 파일 이름이 나오는 1줄' + (' (지난 일을 적은 문장)' if x.get('record') else ''),
                 '지난 일을 적은 문장이면 그대로 두세요. 지금 따라야 할 안내라면 고치세요.', _ln(os.path.basename(k), x['line'], full(k, x['line'], x['text'])) + f'<div class="cap">↑ {E(x["why"])}</div>',
-                n=1, s=None, sure='직접 확인 필요', sure_why='지난 일인지 지금 안내인지 프로그램이 모름', gx=dict(kind='mention', path=os.path.expanduser(k), line=x['line'], marks=quoted(x['why']), record=x.get('record')))
+                n=1, s=None, sure='직접 확인 필요', sure_why='지난 일인지 지금 안내인지 프로그램이 모름', gx=dict(kind='mention', path=os.path.expanduser(k), line=x['line'], text=x['text'], marks=quoted(x['why']), record=x.get('record')))
         if x['cat'] == 'unused' and not x['text'].startswith(('플러그인', 'skill', '에이전트')):
             folder = os.path.expanduser(k)
             inside = sorted((f for f in files if os.path.dirname(f['path']) == folder), key=lambda f: f['path'])
@@ -1464,11 +1464,22 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
                 '사람이 직접 보는 문서면 그대로 두세요. 앞으로 볼 일이 없으면 보관 폴더로 옮기거나 지우세요. 대화마다 실리지는 않아 비용은 줄지 않습니다.', show,
                 n=0, s=None, sure='아마도', sure_why='대화 기록에서 읽힌 적 없음(사람이 편집기로 연 것은 모름)',
                 gx=dict(kind='folder', folder=folder, inside=[(os.path.basename(f['path']), next((l.strip() for l in f['body'].split('\n') if l.strip().startswith('#')), '')[:90], f['lines']) for f in inside]))
+    seen_id = Counter()  # 같은 파일에 같은 글 줄이 둘이면 두 번째부터 순서를 붙인다
     for r in rows:
         r['tok'] = r['ch'] * (r['s'] or 0) / cpt
         r['todo_line'] = f"[{r['name']}] {r['todo']} ({r['k']})"
-        body_key = re.sub(r'[0-9]+', '#', re.sub(r'<[^>]+>', ' ', r['show']))[:300] if r['g'] in (0, 3, 4) else ''  # 실제 내용(줄 번호는 빼서 고쳐도 번호 유지)
-        r['id'] = hashlib.sha1(f"{r['g']}|{r['k']}|{re.sub(r'[0-9]+', '#', r['todo'])[:40]}|{body_key}".encode()).hexdigest()[:12]  # 다시 돌려도 같은 번호(예외 목록에 씀)
+        # 번호 = 종류 | 위치 | 무엇에 대한 것인지(데이터). 안내 문구·판정 등급·줄 번호는 넣지 않는다 — 고쳐도 사용자의 "보지 않기"(예외 목록)가 유지되게. 바꾸면 tests/expected_ids.txt가 실패한다
+        gx_ = r.get('gx') or {}
+        kd = gx_.get('kind', '')
+        what = {'hook': lambda: '|'.join(sorted(os.path.basename(x) for x in gx_.get('scripts', []))),
+                'missing': lambda: '|'.join(sorted({m for it in gx_.get('items', []) for m in it[1]})),
+                'dup': lambda: re.sub(r'\s+', ' ', gx_.get('text', '')).strip(),
+                'vague': lambda: re.sub(r'\s+', ' ', gx_.get('text', '')).strip(),
+                'mention': lambda: re.sub(r'\s+', ' ', gx_.get('text', '')).strip()}.get(kd, lambda: '')()
+        base_id = f"{kd}|{r['k'].replace(HOME, '~')}|{what}"
+        n_same = seen_id[base_id]
+        seen_id[base_id] += 1
+        r['id'] = hashlib.sha1((base_id + (f'#{n_same}' if n_same else '')).encode()).hexdigest()[:12]
         r['path'] = os.path.expanduser(r['k']) if r['k'].startswith(('~', '/')) else ''
         make_guide(r, r.pop('gx'), days, S)
     return rows, S, GROUPS

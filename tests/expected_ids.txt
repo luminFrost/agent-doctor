@@ -1,0 +1,22 @@
+# 가짜 PC(build_fixture)의 고칠 계획 항목 번호 — 정답 시험 U60이 비교한다.
+# 번호가 바뀌면 사용자의 "보지 않기"(예외 목록)가 업데이트 뒤 풀린다. 번호 규칙을 일부러 바꿀 때만 이 목록을 새로 쓴다.
+04ef339eeda9
+1d31e0ca7da8
+20168eb4a227
+23805ad366b7
+248edfc6e1cc
+35bc89698e53
+42e33a97edeb
+47788def6d72
+521b7ca9f4e3
+5ae50b713ca5
+6eb9f1aa15e0
+722dd0d391a3
+881536aa7b03
+a2146077e559
+b05dde8ee627
+b10c3e42e6e6
+d3f34f1c2fb3
+dc5227d375cd
+eb5f6b1a94b9
+fc134a75fad1

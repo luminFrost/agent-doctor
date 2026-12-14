@@ -312,6 +312,24 @@ def main():
     links = re.findall(r'(details/[\w.:-]+\.(?:csv|html))', rep)
     results.append(('U08', '화면', 'metric', 'report.md의 링크가 모두 실제 파일', bool(links) and all(os.path.exists(os.path.join(out1, l)) for l in links), f'{len(links)}개'))
 
+    # ---- 항목 번호: 안내 문구·판정 등급을 바꿔도 같은 번호(사용자의 "보지 않기"가 업데이트 뒤에도 유지)
+    wd = os.path.join(WORK, 'wording')
+    os.makedirs(wd, exist_ok=True)
+    src_ = open(os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), encoding='utf8').read()
+    n_rep = 0
+    for a_, b_ in [("add(4, k, label(k), '기준이 없는 말", "add(3, k, label(k), '기준이 없는 말"), ("'기준이 없는 말 1줄'", "'뜻이 흐린 표현 한 줄'"),
+                   ("f'없는 파일·명령을 가리키는 {len(xs)}줄을 고치거나 지우세요'", "f'가리키는 것이 없는 줄 {len(xs)}개'"), ("f'같은 문장이 파일 {len(fs)}개에'", "f'겹친 문장 {len(fs)}곳'")]:
+        n_rep += src_.count(a_) == 1  # 바꿔 넣기가 실제로 됐는지(안 되면 헛통과)
+        src_ = src_.replace(a_, b_)
+    open(os.path.join(wd, 'agent_doctor.py'), 'w', encoding='utf8').write(src_)
+    shutil.copy(os.path.join(ROOT, 'structure.py'), wd)
+    env_w = dict(os.environ, AUDIT_SCRIPT=os.path.join(wd, 'agent_doctor.py'))
+    rw = subprocess.run([sys.executable, os.path.join(wd, 'agent_doctor.py'), '--out', os.path.join(WORK, 'out-wording'), '--config', os.path.join(WORK, 'cfg-base.json')], env=dict(env_w, HOME=H), capture_output=True, text=True)
+    ids_w = {r['id'] for r in (json.load(open(os.path.join(WORK, 'out-wording', 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(WORK, 'out-wording', 'plan.json')) else {}).get('rows', [])}
+    results.append(('U59', '번호', 'metric', '안내 문구·판정 등급을 바꾼 판에서도 항목 번호가 모두 같음', n_rep == 4 and rw.returncode == 0 and bool(ids_w) and ids_w == {r['id'] for r in prow0}, f'바꿔 넣기 {n_rep}/4, 같은 번호 {len(ids_w & {r["id"] for r in prow0})} / {len(prow0)}'))
+    exp_p = os.path.join(HERE, 'expected_ids.txt')
+    exp = sorted(l.strip() for l in open(exp_p, encoding='utf8') if l.strip() and not l.startswith('#')) if os.path.exists(exp_p) else []
+    results.append(('U60', '번호', 'metric', '가짜 PC의 항목 번호가 정답 목록(tests/expected_ids.txt)과 같음 — 번호 규칙을 바꾸면 사용자의 예외 목록이 깨지므로 일부러 바꿀 때만 목록을 새로 씀', bool(exp) and exp == sorted(r['id'] for r in prow0), f'{len(exp)}개 vs {len(prow0)}개'))
     # ---- 예상하지 못한 오류: 앱(--progress-json)에서는 오류 전문을 남기고 앱에서 못 쓰는 --debug 안내는 빼고, 명령에서는 한 줄 + --debug 안내
     script_ = os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py'))
     ea = subprocess.run([sys.executable, script_, '--out', os.path.join(WORK, 'out-err'), '--chars-per-token', '0', '--progress-json'], env=dict(os.environ, HOME=H), capture_output=True, text=True)
