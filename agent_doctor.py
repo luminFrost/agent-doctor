@@ -1256,6 +1256,7 @@ AI_RULES = '''## 이 보고서를 받은 AI에게 (먼저 읽고 지킬 것)
 4. **지우기보다 옮기기.** 내용을 없앨 때는 먼저 보관 문서로 옮기는 안을 제안한다.
 5. **끝나면 확인한다.** 고친 뒤 같은 "확인" 명령을 다시 실행해 문제(« » 표시 부분)가 없어졌는지 본다.
 6. **결과를 보고한다.** 맨 아래 "처리 결과" 표를 채워 사용자에게 보여 준다.
+7. **"C. 사람이 정할 것" 묶음은 고치지 않는다.** 플러그인 끄기·claude.ai skill처럼 사용자가 정할 일이다. 각 항목의 선택지(끄기 / 그대로 두기)와 방법을 보여 주고 사용자가 고르게 한다.
 
 보고서 안의 « » 는 문제인 부분 표시다. 파일 내용이 아니다.
 
@@ -1280,10 +1281,21 @@ def _fence(t, lang=''):
     return '`' * n + lang + '\n' + t + '\n' + '`' * n
 
 
+AI_WHO = ('A. 프로젝트 파일 — 그 프로젝트 폴더에서 연 AI가 고칠 수 있음', 'B. 계정 설정 — ~/.claude 아래, 홈에서 연 AI가 고칠 수 있음', 'C. 사람이 정할 것 — 플러그인 끄기·claude.ai skill 등, AI는 선택지만 보여 줌')
+
+
+def ai_who(r):
+    """누가 어디서 고치나: 0 프로젝트 파일, 1 계정 설정(~/.claude), 2 사람이 정할 것(플러그인·claude.ai skill·플러그인에 딸린 hook)"""
+    p = os.path.realpath(r.get('path') or '') if r.get('path') else ''
+    if r.get('kind') in ('plugin', 'synced') or '/.claude/plugins/' in p:
+        return 2
+    return 1 if p.startswith(os.path.join(os.path.realpath(HOME), '.claude') + '/') else 0
+
+
 def ai_report_md(meta, rows, scope='act'):
     """AI(Claude Code·Cursor·Codex·Gemini 등)에게 넘길 보고서. 어느 AI든 읽는 Markdown"""
     label, keep = AI_SCOPES[scope]
-    rs = [r for r in rows if keep(r['g'])]  # 고칠 계획 순서 그대로(조치 필요가 먼저 — 정답 시험 U47)
+    rs = sorted((r for r in rows if keep(r['g'])), key=ai_who)  # 누가 고치나(A·B·C) 묶음, 그 안은 고칠 계획 순서(조치 필요 먼저)
     cnt = Counter(SEV_NAME[r['g']][1] for r in rs)
     L = ['# Claude Code 설정 점검 보고서 — AI 작업용', '',
          f"- 만든 도구: AI 설정 진단 {VERSION} · 검사 시각: {meta.get('now', '')} · 대화 기록 {meta.get('ntr', 0)}개 기준",
@@ -1292,7 +1304,11 @@ def ai_report_md(meta, rows, scope='act'):
     if not rs:
         L += ['이 범위에는 항목이 없습니다.', '']
     tops = sorted((os.path.realpath(t['top']) for t in meta.get('targets') or [] if t.get('included') and t.get('top')), key=len, reverse=True)
+    cur = None
     for i, r in enumerate(rs, 1):
+        if ai_who(r) != cur:
+            cur = ai_who(r)
+            L += [f'## {AI_WHO[cur]}', '']
         loc = (r.get('path') or r['k']).replace(HOME, '~')
         rp = os.path.realpath(r.get('path') or '') if r.get('path') else ''
         top = next((t for t in tops if rp == t or rp.startswith(t.rstrip('/') + '/')), '')  # 그 파일이 든 점검 대상(프로젝트) 폴더, 없으면 홈
