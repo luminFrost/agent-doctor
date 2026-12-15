@@ -19,6 +19,7 @@ const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const isReleasePage = (u) => String(u || '').startsWith(`https://github.com/${REPO}/releases/`);
 const newer = (a, b) => { const x = a.split('.').map((n) => parseInt(n, 10) || 0); const y = b.split('.').map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i += 1) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let lastReportOut = '';  // 앱 시험: 엔진에 넘긴 보고서 쓰기 자리
 let cancelled = false;  // 사람이 멈춘 검사는 오류가 아니다
 const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(문제 알리기에 씀)
 
@@ -229,10 +230,19 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
   }
   const env = { ...process.env };
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
-  const r = spawnSync(py, [ENGINE, '--ai-report', dir, '--scope', scope, '--report-out', dst, '--ignore', IGNORE, '--progress-json'], { env, encoding: 'utf8', timeout: 60000 });
-  if (r.status !== 0) return { ok: false, error: (r.stderr || '').trim().split('\n').pop() || `엔진 종료 코드 ${r.status}` };
-  savedReports.add(realOr(dst));
-  try { return { ok: true, scope, ...JSON.parse(r.stdout.trim().split('\n').pop()) }; } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  // 엔진은 앱 데이터 폴더에 쓰고, 사람이 저장 창에서 고른 자리로는 앱이 옮긴다(다운로드·문서 폴더 접근 허용 창이 python 몫으로 따로 뜨지 않게)
+  const tmp = path.join(DATA, `ai-report-${process.pid}.tmp.md`);
+  lastReportOut = tmp;
+  fs.mkdirSync(DATA, { recursive: true });
+  const r = spawnSync(py, [ENGINE, '--ai-report', dir, '--scope', scope, '--report-out', tmp, '--ignore', IGNORE, '--progress-json'], { env, encoding: 'utf8', timeout: 60000 });
+  try {
+    if (r.status !== 0) return { ok: false, error: (r.stderr || '').trim().split('\n').pop() || `엔진 종료 코드 ${r.status}` };
+    let out;
+    try { out = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+    try { fs.copyFileSync(tmp, dst); } catch (e) { return { ok: false, error: `저장하지 못했습니다: ${e.code || e.message}` }; }
+    savedReports.add(realOr(dst));
+    return { ok: true, scope, ...out, path: dst };
+  } finally { try { fs.unlinkSync(tmp); } catch { /* 없으면 그만 */ } }
 });
 
 function createWindow() {
@@ -316,6 +326,7 @@ async function selftest(outFile) {
     const clipAi = await clipboard.readText();
     ok('A16', 'AI에게 넘길 문장의 "복사" → 보고서 파일 경로가 든 문장이 클립보드에', !!a1.p && clipAi.includes(a1.p) && clipAi.includes('하나씩'), clipAi.slice(0, 120));
     const a2 = await aiRun('all');
+    ok('A37', 'AI 보고서는 엔진(python)이 앱 데이터 폴더에 쓰고 앱이 저장 자리로 옮김(다운로드 폴더 권한 창이 python 몫으로 뜨지 않게), 임시 파일은 남지 않음', !!lastReportOut && lastReportOut.startsWith(DATA + path.sep) && !fs.existsSync(lastReportOut) && !!a1.p && fs.existsSync(a1.p), `${lastReportOut} | ${a1.p}`);
     ok('A17', '"전체" 묶음에서 누르면 조치 필요·확인 권장만(참고는 빠짐) 담고 다른 파일 이름', !!a2.text && a2.p !== a1.p && JSON.stringify(ids(a2.text)) === JSON.stringify(want((g) => g <= 2)), `${ids(a2.text).length} vs ${want((g) => g <= 2).length}`);
     await js('document.querySelector(".tabs button[data-f=all]").click()');
     // 바깥 링크: 앱 창은 그대로, 주소는 기본 브라우저로

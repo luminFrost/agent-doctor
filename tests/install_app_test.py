@@ -134,6 +134,10 @@ def main():
         homeapps = os.path.join(home, 'Applications')
         res.append(('I8', '응용 프로그램 폴더에 쓸 권한이 없으면(일반 계정) 내 홈의 Applications에 넣고 그 위치를 알려 줌',
                     r.returncode == 0 and marker(homeapps) == 'new' and 'Applications' in r.stdout, out(r)))
+        r1 = run(dict(base, AD_XCODE_SELECT='/usr/bin/false', AD_PY_EXTRA=''))
+        r2 = run(dict(base, AD_XCODE_SELECT='/usr/bin/true', AD_PY_EXTRA=''))
+        res.append(('I9', '설치 뒤 개발자 도구(python3)가 없으면 검사 전에 할 일(xcode-select --install)을 알려 줌, 있으면 말하지 않음',
+                    r1.returncode == 0 and 'xcode-select --install' in r1.stdout and r2.returncode == 0 and 'xcode-select' not in r2.stdout, out(r1)))
         fake.srv.shutdown()
         detach_all(scratch)
 
