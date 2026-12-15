@@ -13,7 +13,7 @@ const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agen
 let win = null;
 let child = null;
 let spawnCount = 0;  // 앱 시험: 엔진을 몇 번 띄웠는지
-// 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 판이면 Release 페이지를 브라우저로 연다(앱이 직접 받거나 바꿔 깔지 않는다)
+// 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 판이면 설치 명령(터미널 한 줄, install-app.sh)을 복사하게 한다(앱이 직접 받거나 바꿔 깔지 않는다)
 const REPO = String(require('./package.json').repository || '').replace(/^github:/, '');  // luminFrost/agent-doctor
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -83,7 +83,7 @@ ipcMain.handle('check-update', async () => {
     const j = await r.json();
     const latest = String(j.tag_name || '').replace(/^v/, '');
     if (!/^\d+\.\d+\.\d+/.test(latest)) throw new Error('판 번호를 읽지 못함');
-    return newer(latest, cur) ? { state: 'new', cur, latest, page: j.html_url } : { state: 'latest', cur, latest, page: RELEASES };  // 페이지 주소는 열 때(open-release) 이 저장소 Release인지 본다
+    return newer(latest, cur) ? { state: 'new', cur, latest, page: j.html_url, cmd: require('./package.json').installCommand } : { state: 'latest', cur, latest, page: RELEASES };  // 페이지 주소는 열 때(open-release) 이 저장소 Release인지 본다
   } catch (e) {
     return { state: 'error', cur, error: String((e && e.message) || e), page: RELEASES };
   }
@@ -418,13 +418,19 @@ async function selftest(outFile) {
     const check = async () => { await js('document.querySelector("#upd-msg").textContent = ""; document.querySelector("#upd-btn").click()'); await wait('/최신|새 판|확인하지 못/.test(document.querySelector("#upd-msg").textContent)', 15000); return js('document.querySelector("#upd-msg").textContent'); };
     const shownVer = await js('(document.querySelector("#upd-ver") || {}).textContent || ""');
     const m1 = await check();
-    ok('A24', '설정 화면에 지금 판 번호, "업데이트 확인" → 최신이면 "최신입니다"', shownVer.includes(app.getVersion()) && m1.includes('최신'), `${shownVer} | ${m1}`);
+    ok('A24', '설정 화면에 지금 판 번호, "업데이트 확인" → 최신이면 "최신입니다"', shownVer.includes(app.getVersion()) && m1.includes('최신') && !!(await js('document.querySelector("#upd-copy") && document.querySelector("#upd-copy").hidden')), `${shownVer} | ${m1}`);
     mode = 'new';
     const m2 = await check();
     lastExternal = '';
     await js('document.querySelector("#upd-open").click()');
     await new Promise((r) => setTimeout(r, 300));
     ok('A25', '새 판이 있으면 "새 판 9.9.9" 안내, "Release 페이지 열기"는 그 판의 GitHub 페이지를 기본 브라우저로', m2.includes('9.9.9') && lastExternal === NEW_PAGE, `${m2} | ${lastExternal}`);
+    const INSTALL_CMD = require('./package.json').installCommand;
+    await js('document.querySelector("#upd-copy").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const clipCmd = await clipboard.readText();
+    const copyShown = await js('!document.querySelector("#upd-copy").hidden');
+    ok('A36', '새 판이 있으면 "설치 명령 복사"가 보이고, 누르면 README와 같은 설치 명령(터미널 한 줄)이 클립보드에, 안내에 "터미널"', !!INSTALL_CMD && copyShown && clipCmd === INSTALL_CMD && m2.includes('터미널'), `${copyShown} | ${clipCmd} | ${m2}`);
     mode = 'evil';
     await check();
     lastExternal = '';

@@ -10,7 +10,7 @@ Claude Code의 규칙(CLAUDE.md)·문서·skill·hook·플러그인 설정을 �
 
 | 항목 | 필요한 것 |
 |---|---|
-| 대상 | 터미널을 쓰는 Claude Code 사용자(고치는 안내에 터미널 명령이 나옵니다) |
+| 대상 | 터미널을 쓰는 Claude Code 사용자(설치와 고치는 안내에 터미널 명령이 나옵니다) |
 | PC | **Apple Silicon Mac**(M1 이후). Intel Mac·Windows·Linux는 지원하지 않습니다 |
 | macOS | 13(Ventura) 이상 |
 | Python | python3 3.9 이상(Mac 기본 `/usr/bin/python3`). 없으면 앱이 설치 방법(`xcode-select --install`)을 안내합니다 |
@@ -20,9 +20,19 @@ Claude Code의 규칙(CLAUDE.md)·문서·skill·hook·플러그인 설정을 �
 내 Mac이 Apple Silicon인지: 메뉴 → 이 Mac에 관하여 → "칩"이 Apple M…이면 됩니다.
 
 ## 받기와 설치
-1. [최신 Release](https://github.com/luminFrost/agent-doctor/releases/latest)에서 `agent-doctor-<버전>-arm64.dmg`를 받습니다.
-2. 받은 dmg를 열고 **Agent Doctor**를 응용 프로그램 폴더로 끌어 넣습니다. Finder에서는 "Agent Doctor", 앱 화면과 메뉴에서는 "AI 설정 진단"으로 보입니다.
-3. 처음 열 때: 이 앱은 Apple 개발자 서명이 없어서 macOS가 "확인되지 않은 개발자" 창을 띄우고 막습니다. 창을 닫고 **시스템 설정 → 개인정보 보호 및 보안**에서 아래쪽의 Agent Doctor 줄에 있는 **그래도 열기**를 누른 뒤 다시 엽니다. 한 번만 하면 됩니다.
+1. **터미널**을 엽니다(Spotlight에서 "터미널" 검색).
+2. 아래 한 줄을 붙여 넣고 Enter를 누릅니다.
+   ```
+   curl -fsSL https://raw.githubusercontent.com/luminFrost/agent-doctor/main/install-app.sh | bash
+   ```
+3. 최신 판을 받아 응용 프로그램 폴더에 넣고 바로 엽니다. Finder에서는 "Agent Doctor", 앱 화면과 메뉴에서는 "AI 설정 진단"으로 보입니다.
+
+이 명령은 [최신 Release](https://github.com/luminFrost/agent-doctor/releases/latest)의 설치 파일(`agent-doctor-<버전>-arm64.dmg`)을 받아, Release에 적힌 지문(sha256)과 같은지 확인한 뒤 넣습니다. 하는 일은 [install-app.sh](install-app.sh)에서 볼 수 있습니다. 응용 프로그램 폴더에 쓸 권한이 없는 계정이면 내 홈의 Applications 폴더에 넣습니다.
+
+<details><summary>브라우저로 받아 설치하려면</summary>
+
+이 앱은 Apple 개발자 서명이 없어서, 브라우저로 받은 앱을 처음 열면 macOS가 **"'Agent Doctor'을(를) 열지 않음"** 창을 띄우고 막습니다. **완료**를 누른 뒤 **시스템 설정 → 개인정보 보호 및 보안**의 아래쪽 Agent Doctor 줄에서 **그래도 열기**를 누르고 다시 엽니다(암호를 물을 수 있음). 한 번만 하면 됩니다. 위의 설치 명령으로 받으면 이 단계가 없습니다.
+</details>
 
 ## 검사
 홈에서 **지금 검사**를 누릅니다. 대화 기록의 양에 따라 수십 초 걸립니다. 검사 중에는 **멈추기**로 그만둘 수 있습니다.
@@ -41,14 +51,14 @@ Claude Code의 규칙(CLAUDE.md)·문서·skill·hook·플러그인 설정을 �
 - 고친 뒤 **다시 검사**하면 처리한 항목이 사라졌는지 볼 수 있습니다. **기록** 화면에서 검사마다 수가 어떻게 바뀌었는지 봅니다.
 
 ## 업데이트
-**설정 → 업데이트 확인**을 누르면 GitHub에 최신 판을 묻습니다. 새 판이 있으면 **Release 페이지 열기**로 받아, 처음 설치할 때처럼 응용 프로그램 폴더에 끌어 넣어 바꿉니다. 검사 기록·예외 목록·설정은 그대로 남습니다.
+**설정 → 업데이트 확인**을 누르면 GitHub에 최신 판을 묻습니다. 새 판이 있으면 **설치 명령 복사**를 눌러 터미널에 붙여 넣습니다(처음 설치한 명령과 같음). 열려 있는 앱이 닫히고 새 판으로 다시 열립니다. 검사 기록·예외 목록·설정은 그대로 남습니다.
 
 ## 문제 알리기
 - 앱의 **설정 → 문제 알리기**(검사가 실패하면 검사 화면에도), 항목이 틀렸으면 그 항목의 **이 항목이 틀렸어요**. 의견 폼(구글 폼, GitHub 계정 없이 보냄, 응답은 만든 사람만 봄)이 브라우저로 열리고 진단 정보(판·macOS·마지막 검사 숫자·마지막 오류 줄)가 채워집니다. 파일 경로·규칙 내용·대화 내용은 들어가지 않습니다. 보내기 전에 폼에서 확인하세요.
 - GitHub 계정이 있으면 이 저장소의 [Issues](https://github.com/luminFrost/agent-doctor/issues/new/choose)(공개)에 써도 됩니다. 경로·규칙 문장은 가리고 쓰세요.
 
 ## 지우기
-1. 응용 프로그램 폴더의 Agent Doctor를 휴지통으로 옮깁니다.
+1. 응용 프로그램 폴더(또는 내 홈의 Applications 폴더)의 Agent Doctor를 휴지통으로 옮깁니다.
 2. 검사 결과·예외 목록·설정이 든 `~/Library/Application Support/Agent Doctor` 폴더를 지웁니다(Finder → 이동 → 폴더로 이동).
 3. AI에게 맡기기로 저장한 보고서(기본 다운로드 폴더의 `agent-doctor-ai-report-…md`)가 있으면 지웁니다.
 
