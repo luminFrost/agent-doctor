@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 HOME = os.path.expanduser('~')
+TCC_DIRS = {'Desktop', 'Documents', 'Downloads'}  # macOS가 앱마다 접근 허용을 묻는 홈 폴더: 홈 폴더 탐색으로는 들어가지 않는다(대화 기록의 작업 폴더면 검사)
 SKIP_DIRS = {'node_modules', '.git', 'dist', 'build', 'release', 'out', '.venv', 'venv', 'vendor', '.next', 'coverage', 'agent-doctor-report', 'reports', '__pycache__'}
 CORRECTION = {'ko': r'왜 |왜\?|안돼|안 돼|안되|이해가 안|무슨 말|영어로|틀렸|잘못|확인도 안|하지 말|아니 |아니야|무의미|다시 해|지켜지지',
               'en': r"\bwhy\b|doesn't work|not working|wrong|you didn't|don't do|stop doing|that's not|I said|misunderstood"}
@@ -432,7 +433,7 @@ def worktrees(top):
 
 
 def discover_targets(G, cfg):
-    """후보: ① 대화 기록의 작업 폴더 ② 메모리 폴더 이름 ③ 홈 아래 폴더 탐색(.git·.claude·CLAUDE.md, 깊이 4). 저장소 단위로 묶는다"""
+    """후보: ① 대화 기록의 작업 폴더 ② 메모리 폴더 이름 ③ 홈 아래 폴더 탐색(.git·.claude·CLAUDE.md, 깊이 4, 문서·데스크톱·다운로드 제외). 저장소 단위로 묶는다"""
     cand = defaultdict(set)
     for top in G['tops']:
         cand[top].add('대화 기록')
@@ -445,7 +446,7 @@ def discover_targets(G, cfg):
         depth = dp[len(HOME):].count(os.sep)
         if dp != HOME and ('.git' in dn or '.git' in fn or '.claude' in dn or 'CLAUDE.md' in fn):
             cand[work_top(dp) or dp].add('폴더 탐색')
-        dn[:] = [d for d in dn if not d.startswith('.') and d not in skipnames] if depth < 4 else []
+        dn[:] = [d for d in dn if not d.startswith('.') and d not in skipnames and not (dp == HOME and d in TCC_DIRS)] if depth < 4 else []
     forced = set()  # 설정으로 넣은 폴더: 위쪽 저장소로 올라가지 않고 그 폴더 그대로
     for p in cfg.get('targets_include', []):
         p = os.path.realpath(os.path.expanduser(p))
@@ -1815,7 +1816,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 
 
 def fail(msg, code=2):

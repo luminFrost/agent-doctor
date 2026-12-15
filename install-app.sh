@@ -4,7 +4,7 @@
 # 하는 일: GitHub 최신 Release의 Apple Silicon dmg를 받아 → Release에 적힌 sha256 지문과 대조 → 응용 프로그램 폴더에 넣고 → 연다.
 # 터미널로 받은 파일에는 "인터넷에서 받음" 표시가 붙지 않아, 브라우저로 받을 때의 "열지 않음" 창 없이 열린다.
 # 같은 명령을 다시 돌리면 새 판으로 바뀐다(검사 기록·예외 목록·설정은 그대로).
-# 시험용 환경 변수: AD_API AD_APPS_DIR AD_ARCH AD_OSVER AD_NO_OPEN AD_NO_QUIT
+# 시험용 환경 변수: AD_API AD_APPS_DIR AD_ARCH AD_OSVER AD_NO_OPEN AD_NO_QUIT AD_XCODE_SELECT AD_PY_EXTRA
 set -euo pipefail
 
 main() {
@@ -64,6 +64,15 @@ main() {
 
   echo "설치했습니다: ${tag:-} → $DIR/$NAME"
   echo "다음에 업데이트할 때도 같은 명령을 붙여 넣으면 됩니다."
+  # 검사에는 python3가 필요하다. Mac 기본 python3는 개발자 도구에 들어 있다(앱도 같은 기준으로 찾는다)
+  local py_ok=''
+  "${AD_XCODE_SELECT:-/usr/bin/xcode-select}" -p >/dev/null 2>&1 && py_ok=1
+  for p in ${AD_PY_EXTRA-/opt/homebrew/bin/python3 /usr/local/bin/python3}; do [ -x "$p" ] && py_ok=1; done
+  if [ -z "$py_ok" ]; then
+    echo ""
+    echo "검사하려면 python3가 필요한데 이 Mac에 개발자 도구가 없습니다. 터미널에서 아래를 실행해 설치한 뒤(몇 분) 앱에서 검사하세요:"
+    echo "  xcode-select --install"
+  fi
   [ -n "${AD_NO_OPEN:-}" ] || open "$DIR/$NAME"
 }
 

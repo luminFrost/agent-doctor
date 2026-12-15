@@ -367,6 +367,30 @@ def main():
     results.append(('U64', '기록 없음', 'metric', '기록이 없는 PC: 종료 0, 요약·명령 출력에 "검사할 Claude Code 대화 기록을 찾지 못했습니다"와 찾아본 곳(~/.claude/projects), plan.json에 찾아본 곳',
                     re_.returncode == 0 and pe.get('ntr') == 0 and pe.get('projects_dir') == '~/.claude/projects' and '기록을 찾지 못했습니다' in ie and '~/.claude/projects' in ie and '기록을 찾지 못했습니다' in re_.stdout,
                     f"{re_.returncode} ntr={pe.get('ntr')} dir={pe.get('projects_dir')} {re_.stdout.strip()[-80:]}"))
+    # ---- macOS가 보호하는 폴더(문서·데스크톱·다운로드): 홈 폴더 탐색으로는 들어가지 않는다(새 계정에서 접근 허용 창이 뜨지 않게).
+    #      그 안이라도 Claude Code를 쓴 폴더(대화 기록의 작업 폴더)는 검사한다
+    ph = os.path.join(WORK, 'tcc-home')
+    shutil.rmtree(ph, ignore_errors=True)
+    def mk(rel, git=False):
+        d = os.path.join(ph, rel)
+        os.makedirs(d, exist_ok=True)
+        open(os.path.join(d, 'CLAUDE.md'), 'w', encoding='utf8').write('# 규칙\n- 한 줄\n')
+        if git:
+            build_fixture.git(d, 'init')
+        return d
+    used = mk('Documents/used', git=True)
+    for rel in ('Documents/hidden', 'Desktop/d', 'Downloads/dl'):
+        mk(rel, git=True)
+    plain = mk('work/w', git=True)
+    T0 = build_fixture.T0
+    build_fixture.jsonl(os.path.join(ph, '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', used), 't.jsonl'), [
+        {'type': 'user', 'cwd': used, 'timestamp': T0, 'message': {'role': 'user', 'content': '문서 폴더에서 씀'}},
+        {'type': 'assistant', 'cwd': used, 'timestamp': T0, 'message': {'id': 'm1', 'usage': {'input_tokens': 1, 'output_tokens': 1}, 'content': []}}])
+    rt = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-tcc')], env=dict(os.environ, HOME=ph), capture_output=True, text=True)
+    pt = json.load(open(os.path.join(WORK, 'out-tcc', 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(WORK, 'out-tcc', 'plan.json')) else {}
+    tops = {os.path.relpath(t['top'], ph) for t in pt.get('targets', [])}
+    results.append(('U67', '권한 창', 'metric', '홈 폴더 탐색은 문서·데스크톱·다운로드에 들어가지 않음(그 안의 저장소는 대상 아님), 그 안이라도 대화 기록의 작업 폴더는 대상, 다른 폴더의 저장소는 탐색으로 찾음',
+                    rt.returncode == 0 and 'Documents/used' in tops and 'work/w' in tops and not tops & {'Documents/hidden', 'Desktop/d', 'Downloads/dl'}, f'{rt.returncode} {sorted(tops)} {rt.stderr.strip()[-80:]}'))
     # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
     oldd = os.path.join(WORK, 'out-old-format')
     os.makedirs(oldd, exist_ok=True)
