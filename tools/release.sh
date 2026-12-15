@@ -41,6 +41,7 @@ if [ "$TESTS" = 1 ]; then
   python3 tests/check_docs.py
   python3 tests/run_golden.py
   python3 tests/e2e_install.py
+  python3 tests/install_app_test.py
   python3 tests/release_test.py
 fi
 

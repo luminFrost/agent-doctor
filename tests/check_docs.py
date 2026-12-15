@@ -19,6 +19,12 @@ def main():
     need = {'받는 곳': f'https://github.com/{repo}/releases/latest', '설치 파일 이름': 'agent-doctor-', 'Finder 이름': 'Agent Doctor',
             '화면 이름': 'AI 설정 진단', '처음 열기': '그래도 열기', '데이터 폴더': '~/Library/Application Support/Agent Doctor',
             '밖으로 보내지 않음': '밖으로 보내지 않', '인터넷 쓰는 때': '업데이트 확인', '비공식': '공식 도구가 아닙니다', '개발자 문서': 'docs/DEVELOP.md'}
+    cmd = pkg.get('installCommand', '')
+    need['설치 명령(app/package.json installCommand)'] = cmd or '설치 명령이 package.json에 없음'
+    script = re.search(r'/main/([\w.-]+\.sh)', cmd)
+    if not (cmd.startswith(f'curl -fsSL https://raw.githubusercontent.com/{repo}/main/') and script and os.path.exists(os.path.join(ROOT, script.group(1)))
+            and cmd in rd(script.group(1)) if script else False):
+        need['설치 명령이 이 저장소 main의 스크립트를 가리키고 그 스크립트 머리에 같은 명령'] = '\0없음'
     miss = [k for k, v in need.items() if v not in rm]
     res.append(('D2', 'README에 필요한 사실: ' + ', '.join(need), not miss, '빠짐: ' + ', '.join(miss)))
     stale = ['C1~C5', '몇 초', '3초', '설치할 것은 없다', 'report.md, data.json', 'agent-doctor-report/', '체크하고, 만들어진 할 일']

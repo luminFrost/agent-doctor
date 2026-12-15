@@ -160,18 +160,22 @@ function renderSettings() {
   $('#set-exc').value = (c.targets_exclude || []).join('\n');
 }
 let releasePage = '';
+let installCmd = '';
 $('#upd-btn').onclick = async () => {
   $('#upd-btn').disabled = true;
   $('#upd-msg').textContent = '확인하는 중…';
   const r = await window.api.checkUpdate();
   $('#upd-btn').disabled = false;
   releasePage = r.page;
+  installCmd = r.cmd || '';
+  $('#upd-copy').hidden = !(r.state === 'new' && installCmd);
   $('#upd-open').hidden = r.state === 'latest';
-  $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})` : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — Release 페이지에서 받으세요` : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
+  $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})` : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — "설치 명령 복사"를 누르고 터미널(Spotlight에서 "터미널")에 붙여 넣어 Enter를 누르세요. 앱이 닫히고 새 판으로 다시 열립니다` : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
 };
 $('#report-problem').onclick = () => window.api.reportProblem('문제');
 $('#s-report').onclick = () => window.api.reportProblem('문제');
 $('#upd-open').onclick = () => window.api.openRelease(releasePage);
+$('#upd-copy').onclick = async () => { await window.api.copy(installCmd); $('#upd-copy').textContent = '복사했습니다'; setTimeout(() => { $('#upd-copy').textContent = '설치 명령 복사'; }, 2000); };
 $('#set-save').onclick = async () => {
   const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
   const c = S.config || {};
