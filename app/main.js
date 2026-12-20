@@ -583,6 +583,10 @@ async function shots0(dir) {
   await snap('1-home');
   await js('document.querySelector(".side a[data-s=history]").click()');
   await snap('4-history');
+  await js('document.querySelector(".side a[data-s=settings]").click()');
+  await snap('6-settings');
+  await js('document.querySelector("#set-adv").open = true');
+  await snap('7-settings-adv');
   app.exit(0);
 }
 
