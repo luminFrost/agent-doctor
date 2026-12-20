@@ -28,7 +28,7 @@
         <div class="shield" id="shield"><span id="shield-t">?</span></div>
         <div class="grow">
           <h2 id="h-title">아직 검사하지 않았습니다</h2>
-          <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 약 30~60초.</div>
+          <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
           <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 업데이트 확인·문제 알리기를 누를 때만 인터넷을 씁니다</div>
           <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">결과 보기</button></div>
         </div>
@@ -45,6 +45,7 @@
       <h2>검사</h2>
       <div class="muted" id="s-msg">아직 검사를 시작하지 않았습니다.</div>
       <div class="muted small" id="s-err" hidden>자세한 오류 기록: <code id="s-err-path"></code> <button class="btn g" id="s-err-open">Finder에서 보기</button> <button class="btn g" id="s-report">문제 알리기</button></div>
+      <div class="note" id="s-prot" hidden></div>
       <div class="prog" id="prog"><div id="prog-bar"></div></div>
       <table><tr><th>단계</th><th>상태</th></tr>
         <tr data-st="targets"><td>점검 대상 찾기</td><td>대기</td></tr>
@@ -84,14 +85,19 @@
     <section class="scr" id="settings">
       <h2>설정</h2>
       <table>
-        <tr><th>모호한 표현 점검</th><td><label><input type="checkbox" id="set-vague"> 켬</label> <span class="muted">"적절히·필요하면" 같은 말을 찾습니다. 맞는 비율이 40~60%라 기본은 끔.</span></td></tr>
-        <tr><th>꼭 넣을 폴더</th><td><textarea id="set-inc" placeholder="한 줄에 하나 (예: ~/work/my-repo)"></textarea></td></tr>
-        <tr><th>뺄 폴더</th><td><textarea id="set-exc" placeholder="한 줄에 하나, * 사용 가능 (예: */archive/*)"></textarea></td></tr>
-        <tr><th>문제·의견</th><td><button class="btn g" id="report-problem">문제 알리기</button><div class="muted small">의견 폼(계정 없이 보냄)이 브라우저로 열립니다. 판·macOS·마지막 검사 숫자·마지막 오류 줄이 채워지고, 파일 경로·규칙 내용은 들어가지 않습니다. 보내기 전에 폼에서 확인하세요.</div></td></tr>
-        <tr><th>python3</th><td id="set-py" class="muted"></td></tr>
         <tr><th>판</th><td><span id="upd-ver"></span> <button class="btn g" id="upd-btn">업데이트 확인</button> <button class="btn" id="upd-copy" hidden>설치 명령 복사</button> <button class="btn g" id="upd-open" hidden>Release 페이지 열기</button><div class="muted small" id="upd-msg"></div><div class="muted small">누를 때만 GitHub에 최신 판을 묻습니다. 새 판은 "설치 명령 복사"를 눌러 터미널에 붙여 넣으면 바뀝니다(검사 기록·설정은 그대로).</div></td></tr>
+        <tr><th>문제·의견</th><td><button class="btn g" id="report-problem">문제 알리기</button><div class="muted small">의견 폼(계정 없이 보냄)이 브라우저로 열립니다. 판·macOS·마지막 검사 숫자·마지막 오류 줄이 채워지고, 파일 경로·규칙 내용은 들어가지 않습니다. 보내기 전에 폼에서 확인하세요.</div></td></tr>
       </table>
-      <div class="row"><button class="btn" id="set-save">저장</button><span class="muted" id="set-msg"></span></div>
+      <details class="adv" id="set-adv">
+        <summary>고급 설정 <span class="muted small">— 대부분은 바꿀 필요가 없습니다</span></summary>
+        <table>
+          <tr><th>검사에서 빠진 프로젝트</th><td><div class="muted small">Claude Code를 쓴 프로젝트는 저절로 찾습니다. 검사 결과에 내 프로젝트가 안 보일 때만 그 폴더를 넣으세요.</div><ul class="flist" id="inc-list"></ul><button class="btn g" id="inc-add">폴더 추가…</button></td></tr>
+          <tr><th>검사하지 않을 폴더</th><td><div class="muted small">보관용·예전 프로젝트처럼 결과에 나오지 않았으면 하는 폴더입니다. 고른 폴더와 그 안의 프로젝트는 검사하지 않습니다.</div><ul class="flist" id="exc-list"></ul><button class="btn g" id="exc-add">폴더 추가…</button></td></tr>
+          <tr><th>모호한 표현 점검</th><td><label><input type="checkbox" id="set-vague"> 켬</label> <span class="muted small">"적절히·필요하면" 같은 기준 없는 말을 찾습니다. 맞는 비율이 절반 정도라 기본은 끔.</span></td></tr>
+          <tr><th>python3</th><td id="set-py" class="muted"></td></tr>
+        </table>
+      </details>
+      <div class="muted small" id="set-msg"></div>
     </section>
   </main>
 </div>

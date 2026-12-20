@@ -7,6 +7,14 @@ const OLD_MSG = '다른 판에서 만든 검사 결과라 보여 줄 수 없습�
 const SEV = (g) => (g === 0 ? 'red' : g <= 2 ? 'yellow' : 'gray');
 const SEV_TXT = { red: ['r', '조치 필요'], yellow: ['y', '확인 권장'], gray: ['g', '참고'] };
 const fmtTok = (t) => (t >= 1e4 ? `약 ${Math.round(t / 1e4).toLocaleString()}만 토큰` : t ? `약 ${Math.round(t).toLocaleString()} 토큰` : '');
+// 검사 시각 "2026-12-21T08:08" → "12월 21일 오전 8:08"(올해가 아니면 연도도). 엔진이 쓰는 시각은 이 PC 현지 시각
+const fmtNow = (s) => {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(s || '');
+  if (!m) return s || '';
+  const h = +m[4];
+  return `${+m[1] !== new Date().getFullYear() ? `${m[1]}년 ` : ''}${+m[2]}월 ${+m[3]}일 ${h < 12 ? '오전' : '오후'} ${h % 12 || 12}:${m[5]}`;
+};
+const nf = (n) => Number(n || 0).toLocaleString('ko-KR');
 let S = null;          // 앱 상태(main.js state())
 let filter = 'all';
 
@@ -62,31 +70,51 @@ function renderHome() {
   else if (c.yellow) { sh.className = 'shield yel'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '확인을 권하는 곳이 있습니다'; }
   else if (!p.ntr) { sh.className = 'shield'; $('#shield-t').textContent = '?'; $('#h-title').textContent = '검사할 기록을 찾지 못했습니다'; }  // "고칠 곳 없음"이 아니다
   else { sh.className = 'shield ok'; $('#shield-t').textContent = '✓'; $('#h-title').textContent = '고칠 곳이 없습니다'; }
-  $('#h-sub').textContent = `마지막 검사: ${p.now} · 대화 기록 ${p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳`;
+  $('#h-sub').textContent = `마지막 검사: ${fmtNow(p.now)} · 대화 기록 ${p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳`;
   if (!p.ntr) $('#h-sub').textContent = `찾아본 곳: ${p.projects_dir || '~/.claude/projects'} — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 검사할 것이 없습니다.`;
   $('#h-ign').textContent = p.ignored ? `계속 무시(예외 목록)로 숨긴 항목 ${p.ignored}개` : '';
 }
 
 let current = null;  // 오른쪽에 보이는 항목
+const openGroups = new Set();  // 펼친 묶음
+const project = (r) => (r.name || '').split(' / ')[0];
+const groupKey = (r) => `${SEV(r.g)}|${project(r)}|${r.title}`;
+function itemHtml(r) {
+  const [cls] = SEV_TXT[SEV(r.g)];
+  return `<div class="item${current === r.id ? ' on' : ''}" data-id="${esc(r.id)}" data-k="${esc(groupKey(r))}" data-todo="${esc(r.todo_line)}">
+      <div class="ic ${cls}">${r.g >= 3 ? 'i' : '!'}</div>
+      <div><div class="t">${esc(r.title)}</div><div class="w">${esc(r.where_short)}</div><div class="s">해결 방법 보기 ›</div></div></div>`;
+}
 function renderRows() {
   const box = $('#rows');
   if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
-  $('#r-when').textContent = `${S.plan.now} · ${S.plan.rows.length}건`;
+  $('#r-when').textContent = `${fmtNow(S.plan.now)} · ${nf(S.plan.rows.length)}건`;
   const ignored = new Set((S.ignore && S.ignore.ids) || []);
   const rows = S.plan.rows.filter((r) => !ignored.has(r.id) && (filter === 'all' || SEV(r.g) === filter));
-  box.innerHTML = rows.map((r) => {
-    const [cls] = SEV_TXT[SEV(r.g)];
-    return `<div class="item${current === r.id ? ' on' : ''}" data-id="${esc(r.id)}" data-todo="${esc(r.todo_line)}">
-      <div class="ic ${cls}">${r.g >= 3 ? 'i' : '!'}</div>
-      <div><div class="t">${esc(r.title)}</div><div class="w">${esc(r.where_short)}</div><div class="s">해결 방법 보기 ›</div></div></div>`;
+  const groups = new Map();  // 같은 묶음·같은 프로젝트·같은 문제 → 한 줄(엔진이 정한 순서에서 처음 나온 자리)
+  rows.forEach((r) => { const k = groupKey(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
+  box.innerHTML = [...groups.entries()].map(([k, rs]) => {
+    if (rs.length === 1) return itemHtml(rs[0]);
+    const [cls] = SEV_TXT[SEV(rs[0].g)];
+    return `<div class="grp${openGroups.has(k) ? ' open' : ''}" data-k="${esc(k)}"><div class="ghead"><div class="ic ${cls}">${rs[0].g >= 3 ? 'i' : '!'}</div>
+      <div><div class="t">${esc(rs[0].title)}</div><div class="w">${esc(project(rs[0]))} <span class="cnt">${nf(rs.length)}건</span></div></div><span class="chev">›</span></div>
+      <div class="gbody">${rs.map(itemHtml).join('')}</div></div>`;
   }).join('') || '<p class="muted" style="padding:16px">이 묶음에는 항목이 없습니다.</p>';
   $$('#rows .item').forEach((it) => (it.onclick = () => showDetail(it.dataset.id)));
+  $$('#rows .grp .ghead').forEach((h) => (h.onclick = () => {
+    const g = h.parentElement;
+    const k = g.dataset.k;
+    if (g.classList.toggle('open')) { openGroups.add(k); showDetail(g.querySelector('.item').dataset.id); } else openGroups.delete(k);
+  }));
   if (!current || !rows.some((r) => r.id === current)) showDetail(rows.length ? rows[0].id : null);
 }
 
 function showDetail(id) {
   current = id;
   $$('#rows .item').forEach((x) => x.classList.toggle('on', x.dataset.id === id));
+  const el = id && document.querySelector(`#rows .item[data-id="${id}"]`);
+  const g = el && el.closest('.grp');
+  if (g && !g.classList.contains('open')) { g.classList.add('open'); openGroups.add(g.dataset.k); }  // 고른 항목이 접힌 묶음 안이면 펼친다
   const r = id && S.plan.rows.find((x) => x.id === id);
   $('#browser-btn').disabled = !r;
   if (!r) { $('#detail').innerHTML = '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>'; return; }
@@ -142,7 +170,7 @@ function renderHistory() {
   $('#hist').innerHTML = rs.slice().reverse().map((h, i, arr) => {
     const prev = arr[i + 1];
     const d = prev ? [['조치 필요', h.red - prev.red], ['확인 권장', h.yellow - prev.yellow], ['참고', h.gray - prev.gray]].filter((x) => x[1]).map((x) => `${x[0]} ${x[1] > 0 ? '+' : ''}${x[1]}`).join(' · ') || '변화 없음' : '첫 검사';
-    return `<tr class="h"><td>${esc(h.now)}</td><td class="red">${h.red}</td><td class="yel">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 계속 무시 ${h.ignored}` : ''}</td><td></td></tr>`;
+    return `<tr class="h"><td>${esc(fmtNow(h.now))}</td><td class="red">${h.red}</td><td class="yel">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 계속 무시 ${h.ignored}` : ''}</td><td></td></tr>`;
   }).join('') || '<tr><td colspan="6" class="muted">아직 기록이 없습니다.</td></tr>';
 }
 
@@ -152,13 +180,39 @@ function renderIgnore() {
   $$('#ign tr.i button').forEach((b) => (b.onclick = async () => { S.ignore = await window.api.ignore(b.closest('tr').dataset.id, null, false); renderIgnore(); renderRows(); }));
 }
 
+const tilde = (p) => (S && S.home && (p === S.home || p.startsWith(S.home + '/')) ? '~' + p.slice(S.home.length) : p);
 function renderSettings() {
   $('#upd-ver').textContent = S.version || '';
   const c = S.config || {};
   $('#set-vague').checked = !!(c.checks && c.checks.vague && c.checks.vague.enabled);
-  $('#set-inc').value = (c.targets_include || []).join('\n');
-  $('#set-exc').value = (c.targets_exclude || []).join('\n');
+  const list = (sel, key) => {
+    const xs = c[key] || [];
+    $(sel).innerHTML = xs.map((x, i) => `<li class="f"><span>${esc(tilde(x))}</span><button class="frm" data-i="${i}">빼기</button></li>`).join('') || '<li class="none">없음</li>';
+    $$(`${sel} .frm`).forEach((b) => (b.onclick = () => { c[key] = xs.filter((_, j) => j !== +b.dataset.i); saveConfig(c); }));
+  };
+  list('#inc-list', 'targets_include');
+  list('#exc-list', 'targets_exclude');
 }
+async function saveConfig(c) {  // 고치는 즉시 저장(저장 버튼 없음)
+  S.config = await window.api.config(c);
+  renderSettings();
+  $('#set-msg').textContent = '저장했습니다. 다음 검사부터 적용됩니다.';
+}
+$('#set-vague').onchange = () => {
+  const c = S.config || {};
+  c.checks = c.checks || {};
+  c.checks.vague = { ...(c.checks.vague || {}), enabled: $('#set-vague').checked };
+  saveConfig(c);
+};
+const addFolder = (key, title) => async () => {
+  const p = await window.api.pickFolder(title);
+  if (!p) return;
+  const c = S.config || {};
+  c[key] = (c[key] || []).filter((x) => x !== p).concat([p]);
+  saveConfig(c);
+};
+$('#inc-add').onclick = addFolder('targets_include', '검사에 넣을 프로젝트 폴더 고르기');
+$('#exc-add').onclick = addFolder('targets_exclude', '검사하지 않을 폴더 고르기');
 let releasePage = '';
 let installCmd = '';
 $('#upd-btn').onclick = async () => {
@@ -176,24 +230,19 @@ $('#report-problem').onclick = () => window.api.reportProblem('문제');
 $('#s-report').onclick = () => window.api.reportProblem('문제');
 $('#upd-open').onclick = () => window.api.openRelease(releasePage);
 $('#upd-copy').onclick = async () => { await window.api.copy(installCmd); $('#upd-copy').textContent = '복사했습니다'; setTimeout(() => { $('#upd-copy').textContent = '설치 명령 복사'; }, 2000); };
-$('#set-save').onclick = async () => {
-  const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
-  const c = S.config || {};
-  c.checks = c.checks || {};
-  c.checks.vague = { ...(c.checks.vague || {}), enabled: $('#set-vague').checked };
-  c.targets_include = lines($('#set-inc').value);
-  c.targets_exclude = lines($('#set-exc').value);
-  S.config = await window.api.config(c);
-  $('#set-msg').textContent = '저장했습니다. 다음 검사부터 적용됩니다.';
-};
 
 const STAGES = ['targets', 'transcripts', 'check', 'render'];
+const PROT_MSG = (f) => `${f.join('·')} 폴더에서 Claude Code를 쓴 프로젝트가 있어, macOS가 "Agent Doctor이(가) … 폴더의 파일에 접근하려고 합니다"라고 물을 수 있습니다. "허용"을 누르면 그 프로젝트도 검사합니다(읽기만 하고 파일은 바꾸지 않음). "허용 안 함"을 누르면 그 프로젝트는 검사하지 못합니다.`;
 window.api.onProgress((p) => {
+  if (p.stage === 'protected') { $('#s-prot').textContent = PROT_MSG(p.folders || []); $('#s-prot').hidden = false; return; }  // 허용 창보다 먼저 이유를 보인다
   const i = STAGES.indexOf(p.stage);
   $$('#scan tr[data-st]').forEach((tr, k) => { tr.lastElementChild.textContent = k < i ? '✓ 끝남' : k === i ? '진행 중' : '대기'; });
   let pct = i >= 0 ? (i / STAGES.length) * 100 : 100;
-  if (p.stage === 'transcripts' && p.total) { pct = 25 + (p.done / p.total) * 25; $('#s-msg').textContent = `대화 기록을 읽는 중 (${p.done} / ${p.total})`; }
-  else if (p.stage === 'check') $('#s-msg').textContent = `파일 ${p.files}개를 점검하는 중`;
+  const part = p.total ? Math.min(1, p.done / p.total) : 0;  // 단계 안에서 얼마나 했나
+  if (p.stage === 'transcripts' && p.total) { pct = 25 + part * 25; $('#s-msg').textContent = `대화 기록을 읽는 중 (${nf(p.done)} / ${nf(p.total)})`; }
+  else if (p.stage === 'check' && p.total) { pct = 50 + part * 25; $('#s-msg').textContent = `여러 곳에 같은 내용이 있는지 보는 중 (${nf(p.done)} / ${nf(p.total)}줄)`; }
+  else if (p.stage === 'check') $('#s-msg').textContent = `파일 ${nf(p.files)}개를 점검하는 중`;
+  else if (p.stage === 'render' && p.total) { pct = 75 + part * 25; $('#s-msg').textContent = `고칠 계획을 만드는 중 — ${p.step || ''} 찾기 (${nf(p.done)} / ${nf(p.total)})`; }
   else if (p.stage === 'render') $('#s-msg').textContent = '고칠 계획을 만드는 중';
   else if (p.stage === 'done') pct = 100;
   $('#prog-bar').style.width = pct + '%';
@@ -207,6 +256,7 @@ async function scan() {
   $('#s-msg').textContent = '검사를 시작했습니다…';
   $$('#scan tr[data-st]').forEach((tr) => (tr.lastElementChild.textContent = '대기'));
   $('#s-err').hidden = true;
+  $('#s-prot').hidden = true;
   const r = await window.api.scan();
   SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
   if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 홈에서 "지금 검사"를 누르세요.'; return; }

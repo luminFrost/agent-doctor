@@ -43,7 +43,6 @@ th { background: #f0f2f5; font-weight: 600; }
 .tabs button { border: 1px solid #c9cfd8; background: #fff; border-radius: 16px; padding: 4px 14px; margin-right: 6px; cursor: pointer; }
 .tabs button.on { background: #1f3a5f; color: #fff; border-color: #1f3a5f; }
 .how-box { background: #eef4ff; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 10px; }
-textarea { width: 100%; height: 60px; font: 12px ui-monospace, monospace; }
 code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; }
 
 .shield #shield-t { color: #fff; }
@@ -76,3 +75,19 @@ code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; }
 .aitools { margin: 8px 0 0; padding-left: 18px; font-size: 13px; } .aitools li { margin: 6px 0; } .aitools code { background: #eef1f6; border-radius: 4px; padding: 0 4px; font-size: 12px; }
 .gsec.warn { background: #fffaf0; border-color: #f3dfb3; }
 .aihelp .gbtns { margin-top: 10px; }
+
+/* 결과 묶음: 같은 프로젝트·같은 문제는 한 줄로 접는다 */
+.grp { border-bottom: 1px solid #eef0f3; }
+.ghead { display: flex; gap: 12px; padding: 13px 18px; cursor: pointer; align-items: flex-start; }
+.ghead:hover { background: #f7f9fc; }
+.ghead .t { font-weight: 600; line-height: 1.4; } .ghead .w { color: #6b7280; font-size: 12px; margin-top: 2px; word-break: break-all; }
+.ghead .cnt { display: inline-block; background: #eceff3; color: #374151; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; margin-left: 4px; }
+.ghead .chev { margin-left: auto; color: #6b7280; transition: transform .15s; } .grp.open .ghead .chev { transform: rotate(90deg); }
+.gbody { display: none; background: #fafbfc; } .grp.open .gbody { display: block; }
+.gbody .item { padding-left: 34px; } .gbody .item .ic { width: 18px; height: 18px; font-size: 11px; }
+/* 설정: 고급은 접어 둔다, 폴더는 목록 + 빼기 */
+details.adv { margin-top: 18px; } details.adv > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.flist { list-style: none; margin: 6px 0; padding: 0; } .flist li.f { display: flex; align-items: center; gap: 8px; padding: 4px 0; font: 12px ui-monospace, monospace; }
+.flist .frm { border: 1px solid #c9cfd8; background: #fff; border-radius: 6px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
+.flist li.none { color: #9aa1ab; font-size: 12px; }
+.note { background: #eef4ff; border: 1px solid #c8d9f7; border-radius: 8px; padding: 10px 14px; margin-top: 10px; font-size: 13px; }

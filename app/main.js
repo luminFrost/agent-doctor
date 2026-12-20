@@ -69,6 +69,7 @@ function state() {
     lastDir: last ? path.join(REPORTS, last.dir) : null,
     ignore: readJSON(IGNORE, { ids: [], items: [] }),
     config: readJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] }),
+    home: process.env.CA_ENGINE_HOME || app.getPath('home'),  // 화면에서 경로를 ~로 줄여 보이는 데만 쓴다
   };
 }
 
@@ -177,6 +178,11 @@ ipcMain.handle('ignore', (_e, { id, item, add }) => {
 });
 
 ipcMain.handle('config', (_e, cfg) => { writeJSON(CONFIG, cfg); return cfg; });
+ipcMain.handle('pick-folder', async (_e, title) => {  // 설정 "폴더 추가": Finder 선택 창
+  if (process.env.CA_PICK_DIR) return process.env.CA_PICK_DIR;  // 앱 시험: 창 대신 이 폴더
+  const r = await dialog.showOpenDialog(win, { title: String(title || '폴더 고르기'), properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+});
 ipcMain.handle('copy', async (_e, text) => { await clipboard.writeText(text); return true; });  // Electron 45: Promise
 const IS_TEST = process.argv.some((a) => a.startsWith('--selftest') || a.startsWith('--shots'));  // 시험 중에는 사람 화면에 다른 창을 띄우지 않는다
 let lastExternal = '';  // 앱 시험에서 바깥 주소를 무엇으로 열려 했는지 확인용
@@ -357,9 +363,62 @@ async function selftest(outFile) {
     await js('document.querySelector("#ign tr.i button").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A10', '예외 목록 화면에서 되돌리기 → 목록 파일에서 빠짐', n1 === 1 && readJSON(IGNORE, { ids: [1] }).ids.length === 0, `${n1}`);
-    await js('document.querySelector(".side a[data-s=settings]").click(); document.querySelector("#set-vague").click(); document.querySelector("#set-save").click()');
+    await js('document.querySelector(".side a[data-s=settings]").click()');
+    await new Promise((r) => setTimeout(r, 200));
+    const setLay = await js(`(function(){var s=document.querySelector("#settings"),adv=s.querySelector("details#set-adv");if(!adv)return "고급 없음";
+      var top=[...s.querySelectorAll(":scope > table th")].map(t=>t.textContent.trim());
+      return JSON.stringify({open:adv.open,top:top,inAdv:!!adv.querySelector("#set-vague")&&!!adv.querySelector("#inc-add")&&!!adv.querySelector("#exc-add"),ta:s.querySelectorAll("textarea").length,save:!!s.querySelector("#set-save"),vis:adv.querySelector("#inc-add").checkVisibility()})})()`);
+    const lay = setLay.startsWith('{') ? JSON.parse(setLay) : {};
+    ok('A38', '설정 첫 화면은 판·업데이트와 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
+      lay.open === false && JSON.stringify(lay.top) === JSON.stringify(['판', '문제·의견']) && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
+    await js('document.querySelector("#set-adv").open = true; document.querySelector("#set-vague").click()');
     await new Promise((r) => setTimeout(r, 400));
-    ok('A11', '설정에서 "모호한 표현 점검"을 켜고 저장 → 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
+    ok('A11', '고급의 "모호한 표현 점검"을 켜면 저장 버튼 없이 바로 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
+    const pickDir = path.join(DATA, 'pick-test');
+    fs.mkdirSync(pickDir, { recursive: true });
+    process.env.CA_PICK_DIR = pickDir;  // 시험: Finder 선택 창 대신 이 폴더
+    await js('document.querySelector("#inc-add").click()');
+    await new Promise((r) => setTimeout(r, 400));
+    const incCfg = (readJSON(CONFIG, {}).targets_include || []).slice();
+    const incShown = await js('document.querySelector("#inc-list").innerText');
+    await js('document.querySelector("#exc-add").click()');
+    await new Promise((r) => setTimeout(r, 400));
+    const excCfg = (readJSON(CONFIG, {}).targets_exclude || []).slice();
+    await js('(function(){var b=document.querySelector("#inc-list .frm");if(b)b.click()})()');
+    await new Promise((r) => setTimeout(r, 400));
+    const incAfter = readJSON(CONFIG, {}).targets_include || [];
+    const incAfterShown = await js('document.querySelectorAll("#inc-list li.f").length');
+    delete process.env.CA_PICK_DIR;
+    ok('A39', '"폴더 추가"로 고른 폴더가 목록과 설정 파일에 바로 들어가고(빠진 프로젝트·검사하지 않을 폴더 둘 다), "빼기"를 누르면 설정 파일과 목록에서 빠짐',
+      incCfg.includes(pickDir) && incShown.includes('pick-test') && excCfg.includes(pickDir) && incAfter.length === 0 && incAfterShown === 0, `${JSON.stringify(incCfg)} ${JSON.stringify(excCfg)} → ${JSON.stringify(incAfter)} ${incAfterShown}`);
+    await js('document.querySelector("#set-adv").open = false');
+    // 진행 표시: 점검·계획 단계 안에서도 n / 전체가 바뀌고, 보호 폴더 안내가 허용 창보다 먼저 보인다
+    await js('document.querySelector(".side a[data-s=scan]").click()');
+    const prog = async (ev) => { win.webContents.send('progress', ev); await new Promise((r) => setTimeout(r, 150)); return js('JSON.stringify({m:document.querySelector("#s-msg").textContent,w:parseFloat(document.querySelector("#prog-bar").style.width),p:document.querySelector("#s-prot").hidden?"":document.querySelector("#s-prot").textContent})'); };
+    const p1 = JSON.parse(await prog({ stage: 'protected', folders: ['다운로드'] }));
+    const p2 = JSON.parse(await prog({ stage: 'check', step: '같은 내용', done: 5000, total: 20000 }));
+    const p3 = JSON.parse(await prog({ stage: 'check', step: '같은 내용', done: 15000, total: 20000 }));
+    const p4 = JSON.parse(await prog({ stage: 'render', step: '코드에서 문서를 가리키는 곳', done: 1, total: 4 }));
+    ok('A40', '진행: 보호 폴더 알림 → 검사 화면에 "다운로드"·"허용" 안내(막대는 그대로), 점검 단계 안에서 "5,000 / 20,000"처럼 바뀌고 막대가 앞으로, 계획 단계도 단계 이름과 n / 전체',
+      p1.p.includes('다운로드') && p1.p.includes('허용') && p2.m.includes('5,000 / 20,000') && p3.m.includes('15,000 / 20,000') && p3.w > p2.w && p2.w > 50 && p3.w < 75 && p4.m.includes('1 / 4') && p4.m.includes('코드에서 문서') && p4.w > 75,
+      `${JSON.stringify(p1)} ${JSON.stringify(p2)} ${JSON.stringify(p3)} ${JSON.stringify(p4)}`);
+    // 시간 표시와 결과 묶음
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    const when = await js('document.querySelector("#r-when").textContent');
+    await js('document.querySelector(".side a[data-s=history]").click()');
+    const histT = await js('document.querySelector("#hist tr.h td").textContent');
+    const tRe = /^(\d{4}년 )?\d{1,2}월 \d{1,2}일 (오전|오후) \d{1,2}:\d\d/;
+    ok('A41', '검사 시각은 "12월 21일 오전 8:08" 모양(올해가 아니면 연도), "2026-12-21T08:08" 같은 기계 표기 없음 — 결과·기록 화면', tRe.test(when) && tRe.test(histT) && !/\d{4}-\d\d-\d\dT/.test(when + histT), `${when} | ${histT}`);
+    await js('document.querySelector(".side a[data-s=result]").click(); document.querySelector(".tabs button[data-f=all]").click()');
+    const grp = JSON.parse(await js(`(function(){var gs=[...document.querySelectorAll("#rows .grp")];
+      var bad=gs.filter(g=>{var it=[...g.querySelectorAll(".item")];var t=it.map(i=>i.querySelector(".t").textContent+"|"+i.querySelector(".ic").className);return it.length<2||new Set(t).size!==1||!g.querySelector(".ghead").innerText.includes(it.length+"건")});
+      var keys=[...document.querySelectorAll("#rows > .item")].map(i=>i.dataset.k).concat(gs.map(g=>g.dataset.k));
+      var closed=gs.find(g=>!g.classList.contains("open"));var vis0=closed?closed.querySelector(".item").offsetParent!==null:null;
+      if(closed)closed.querySelector(".ghead").click();
+      var vis1=closed?closed.querySelector(".item").offsetParent!==null:null;var cur=document.querySelector("#rows .item.on");
+      return JSON.stringify({n:gs.length,bad:bad.length,uniq:new Set(keys).size===keys.length,vis0:vis0,vis1:vis1,shown:!!cur&&!!closed&&closed.contains(cur)})})()`));
+    ok('A42', '결과 목록: 같은 묶음·같은 프로젝트·같은 문제는 한 줄로 접힘("N건"), 묶음은 한 번만 나옴, 접힌 묶음을 누르면 펼쳐지고 첫 항목의 해결 방법이 보임',
+      grp.n > 0 && grp.bad === 0 && grp.uniq && grp.vis0 === false && grp.vis1 === true && grp.shown, JSON.stringify(grp));
     // 검사는 한 번에 하나: 도는 중에 또 요청해도 엔진은 하나, 버튼은 잠김
     const sc0 = spawnCount;
     await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');

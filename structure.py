@@ -4,13 +4,30 @@ build_links(files): 파일끼리(md 링크·경로 표기·파일 이름 언급)
 render_structure(...): tree.html(계정·플러그인·프로젝트 → 폴더 → 파일, 접기·펼치기)과
 files/<id>.html(파일 상세: 정보·연결·빼면 영향·지적 줄을 표시한 본문)을 만든다. JavaScript 없이 열린다.
 """
-import hashlib, html, os, re
-from collections import defaultdict
+import bisect, hashlib, html, math, os, re
+from collections import Counter, defaultdict
 
 HOME = os.path.expanduser('~')
 E = html.escape
 CODE_EXT = ('.ts', '.tsx', '.js', '.mjs', '.cjs', '.py', '.sh', '.json', '.yml', '.yaml', '.gd', '.go', '.rs', '.java', '.kt', '.swift', '.html', '.css', '.toml')
 SKIP = {'node_modules', '.git', 'dist', 'build', 'release', 'out', '.venv', 'venv', 'vendor', '.next', 'coverage', 'reports', '__pycache__'}
+
+
+PROTECTED = ('Desktop', 'Documents', 'Downloads')  # macOS가 앱마다 접근 허용을 묻는 홈 폴더
+
+
+def protected(p):
+    """그 경로가 문서·데스크톱·다운로드 폴더 안인가(글자로만 본다)"""
+    p = os.path.normpath(os.path.abspath(os.path.expanduser(p)))
+    return any(p.startswith(os.path.join(HOME, d) + os.sep) for d in PROTECTED)
+
+
+def real(p):
+    """실제 경로(심볼릭 링크를 푼 것). 단 문서·데스크톱·다운로드 안이면 디스크를 건드리지 않고 글자로만 정리한다
+    — 건드리면 macOS가 앱에 접근 허용을 묻는다. 대화 기록에 적힌 경로를 셀 때 쓴다"""
+    if not p:
+        return os.path.realpath(p)
+    return os.path.normpath(os.path.abspath(os.path.expanduser(p))) if protected(p) else os.path.realpath(p)
 
 
 def fid(path):
@@ -30,7 +47,62 @@ def aliases(path):
     return [f'ADR-{n}', f'ADR {n}', f'ADR-{int(n)}', f'ADR{n}']
 
 
-def build_links(files):
+def key_pattern(keys):
+    """이름 여러 개 중 하나와 맞는 곳(뒤가 낱말 글자가 아닌 곳)을 찾는 정규식.
+    이름들을 길이순으로 이어 붙인 것(가장 긴 이름부터 시도)과 결과가 같지만, 앞글자가 같은 이름끼리 나무 모양으로 묶어
+    글자 위치마다 이름 수만큼 시도하지 않는다(이름 수백 개 × 코드 수십만 줄에서 수십 배 빠름)."""
+    trie = {}
+    for k in keys:
+        node = trie
+        for ch in k:
+            node = node.setdefault(ch, {})
+        node[''] = True  # 여기서 끝나는 이름
+
+    def emit(node):
+        alts = []
+        for ch in sorted(c for c in node if c):
+            lit, cur = ch, node[ch]
+            while len(cur) == 1 and '' not in cur:  # 갈래 없는 사슬은 글자 하나로 합쳐 깊이를 줄인다
+                (c2, cur), = cur.items()
+                lit += c2
+            alts.append(re.escape(lit) + emit(cur))
+        if '' in node:
+            alts.append('')  # 끝나는 것은 맨 뒤: 더 긴 이름을 먼저 시도한다
+        if not alts or alts == ['']:
+            return ''
+        return '(?:' + '|'.join(alts) + ')'
+    return re.compile(emit(trie) + r'(?![A-Za-z0-9_-])')
+
+
+def dup_pairs(gs, threshold, cap=2000, progress=None):
+    """거의 같은 줄의 짝 (n, m, 비율) — n < m, n·m 순서. gs: 줄마다 글자 3개 묶음 집합.
+    조건(예전과 같음): 너무 흔한 묶음(cap 줄 이상에 나옴)을 뺀 공유 묶음 수가 기준×줄 묶음 수×0.5 이상이고, 묶음 비율(Jaccard)이 기준 이상.
+    세는 일은 번호순 목록을 잘라 Counter에 통째로 넘겨(C로 셈) 줄마다 파이썬으로 하나씩 거르지 않는다."""
+    freq = Counter(x for g in gs for x in g)
+    idx = defaultdict(list)  # 흔하지 않은 묶음 → 그 묶음이 있는 줄(번호순)
+    for n, g in enumerate(gs):
+        for x in g:
+            if freq[x] < cap:
+                idx[x].append(n)
+    out = []
+    for n, u in enumerate(gs):
+        if progress and n % 500 == 0:
+            progress(n, len(gs))
+        cnt = Counter()
+        for x in u:
+            post = idx.get(x)
+            if post and post[-1] > n:
+                cnt.update(post[bisect.bisect_right(post, n):])
+        need = threshold * len(u) * 0.5
+        for m in sorted(m for m, sh in cnt.items() if sh >= need):
+            v = gs[m]
+            j = len(u & v) / len(u | v)
+            if j >= threshold:
+                out.append((n, m, j))
+    return out
+
+
+def build_links(files, progress=None):
     """f['out']: 이 파일이 가리키는 파일, f['in']: 이 파일을 가리키는 md, f['code_in']: 이 파일을 가리키는 코드 위치"""
     by_real = {f['real']: f for f in files}
     by_root_name = defaultdict(lambda: defaultdict(list))
@@ -38,7 +110,13 @@ def build_links(files):
         f['out'], f['in'], f['code_in'] = set(), set(), []
         if f.get('root'):
             by_root_name[f['root']][os.path.basename(f['path'])].append(f)
-    for f in files:
+    alias_pats = defaultdict(list)
+    for g in files:
+        if g.get('root') and aliases(g['path']):
+            alias_pats[g['root']].append((g, [re.compile(re.escape(a) + r'(?!\d)') for a in aliases(g['path'])]))
+    for fi, f in enumerate(files):
+        if progress and fi % 200 == 0:
+            progress('문서 사이 연결', fi, len(files))
         root = f.get('root')
         bases, d = [], os.path.dirname(f['path'])
         while root and d.startswith(root) and d not in bases:
@@ -56,7 +134,7 @@ def build_links(files):
             c = os.path.expanduser(c)
             hit = None
             for b in ([''] if c.startswith('/') else bases):
-                rp = os.path.realpath(os.path.join(b, c)) if b else os.path.realpath(c)
+                rp = real(os.path.join(b, c)) if b else real(c)
                 if rp in by_real:
                     hit = rp
                     break
@@ -68,13 +146,14 @@ def build_links(files):
                 f['out'].add(hit)
                 by_real[hit]['in'].add(f['real'])
         if root:
-            for g in files:
-                if g.get('root') == root and g is not f:
-                    if any(re.search(re.escape(a) + r'(?!\d)', body) for a in aliases(g['path'])):
-                        f['out'].add(g['real'])
-                        g['in'].add(f['real'])
+            for g, pats in alias_pats[root]:  # 번호로 시작하는 파일만(ADR-0012 등) — 같은 작업 폴더의 모든 짝을 보지 않는다
+                if g is not f and any(p.search(body) for p in pats):
+                    f['out'].add(g['real'])
+                    g['in'].add(f['real'])
     roots = sorted({f['root'] for f in files if f.get('root')})
-    for root in roots:
+    for ri, root in enumerate(roots):
+        if progress:
+            progress('코드에서 문서를 가리키는 곳', ri, len(roots))
         keys, ktype = {}, {}
         mine = [f for f in files if f.get('root') == root]
         names = defaultdict(int)
@@ -95,7 +174,7 @@ def build_links(files):
                 ktype.setdefault(a, '번호')
         if not keys:
             continue
-        pat = re.compile('(?:' + '|'.join(re.escape(k) for k in sorted(keys, key=len, reverse=True)) + r')(?![A-Za-z0-9_-])')  # 뒤에 한글 조사가 붙어도 셈
+        pat = key_pattern(keys)  # 가장 긴 이름부터 맞춤, 뒤에 한글 조사가 붙어도 셈
         for dp, dn, fn in os.walk(root):
             dn[:] = [x for x in dn if x not in SKIP and not (x.startswith('.') and x not in ('.github', '.claude')) and not os.path.exists(os.path.join(dp, x, '.git'))]
             for name in fn:

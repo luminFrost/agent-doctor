@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   cancel: () => ipcRenderer.invoke('cancel'),
   ignore: (id, item, add) => ipcRenderer.invoke('ignore', { id, item, add }),
   config: (cfg) => ipcRenderer.invoke('config', cfg),
+  pickFolder: (title) => ipcRenderer.invoke('pick-folder', title),
   copy: (text) => ipcRenderer.invoke('copy', text),
   openPath: (p) => ipcRenderer.invoke('open-path', p),
   openReport: (dir, page) => ipcRenderer.invoke('open-report', { dir, page }),
