@@ -17,6 +17,13 @@ H = build_fixture.build(WORK)
 data = os.path.join(WORK, 'appdata')
 res = os.path.join(WORK, 'selftest.json')
 env = dict(os.environ, CA_DATA_DIR=data, CA_ENGINE_HOME=H, CA_SAVE_DIR=os.path.join(WORK, 'saved'))  # 저장 창 대신 이 폴더에(시험용)
+# "지금 업데이트" 시험: 새 판 설치 파일(가짜 앱, 표시 "new")과 바꿀 대상(가짜 깔린 앱, 표시 "old") — 실제 응용 프로그램 폴더·이 앱은 건드리지 않는다
+upd = os.path.join(WORK, 'upd')
+for d, mark in ((os.path.join(upd, 'src'), 'new'), (os.path.join(upd, 'apps'), 'old')):
+    os.makedirs(os.path.join(d, 'Agent Doctor.app', 'Contents'))
+    open(os.path.join(d, 'Agent Doctor.app', 'Contents', 'marker'), 'w').write(mark)
+subprocess.run(['hdiutil', 'create', '-quiet', '-fs', 'HFS+', '-volname', 'Agent Doctor', '-srcfolder', os.path.join(upd, 'src'), '-format', 'UDZO', os.path.join(upd, 'new.dmg')], check=True)
+env.update(CA_TEST_DMG=os.path.join(upd, 'new.dmg'), CA_UPDATE_TARGET=os.path.join(upd, 'apps', 'Agent Doctor.app'), CA_NO_RELAUNCH='1')
 if packaged:
     exe = os.path.join(ROOT, 'app', 'release.noindex', 'mac-arm64', 'Agent Doctor.app', 'Contents', 'MacOS', 'Agent Doctor')
     cmd = [exe, f'--selftest={res}']
@@ -27,6 +34,10 @@ MARK = '앱시험-클립보드-표시'.encode()
 subprocess.run(['pbcopy'], input=MARK)
 r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900)
 after_clip = subprocess.run(['pbpaste'], capture_output=True).stdout
+for line in subprocess.run(['hdiutil', 'info'], capture_output=True, text=True).stdout.splitlines():  # 시험이 못 뗀 설치 파일이 남지 않게
+    m = line.split('\t')[-1].strip()
+    if m.startswith(os.path.realpath(WORK)) or m.startswith(WORK):
+        subprocess.run(['hdiutil', 'detach', '-force', '-quiet', m])
 subprocess.run(['pbcopy'], input=keep_clip)
 steps = json.load(open(res)) if os.path.exists(res) else [{'id': 'A00', 'desc': '앱이 시험 결과를 남김', 'ok': False, 'note': (r.stderr or r.stdout)[-300:]}]
 steps.append({'id': 'A35', 'desc': '앱 시험이 끝나면 클립보드가 시험 전 그대로(사람이 복사해 둔 것을 덮어쓰지 않음)', 'ok': after_clip == MARK, 'note': after_clip.decode('utf8', 'replace')[:60]})

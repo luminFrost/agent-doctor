@@ -1752,7 +1752,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     write_guides(out, prow)
     keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1834,7 +1834,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.5.2'
+VERSION = '0.5.3'
 
 
 def fail(msg, code=2):

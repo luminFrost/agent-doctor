@@ -74,6 +74,16 @@ function state() {
 }
 
 ipcMain.handle('state', () => state());
+// 스스로 바꿀 앱의 위치(…/Agent Doctor.app). 개발 중인 앱·설치 파일 안에서 연 앱·격리 위치(AppTranslocation)에서 연 앱은 바꾸지 않는다
+function updateTarget() {
+  if (process.env.CA_UPDATE_TARGET) return process.env.CA_UPDATE_TARGET;  // 앱 시험: 가짜 깔린 앱
+  if (!app.isPackaged) return null;
+  const b = path.resolve(process.execPath, '..', '..', '..');
+  if (!b.endsWith('.app') || b.includes('/AppTranslocation/') || b.startsWith('/Volumes/')) return null;
+  return b;
+}
+let relaunchAsked = false;  // 앱 시험: 다시 열기를 요청했는지
+let updating = false;
 ipcMain.handle('check-update', async () => {
   const cur = app.getVersion();
   try {
@@ -85,11 +95,83 @@ ipcMain.handle('check-update', async () => {
     const j = await r.json();
     const latest = String(j.tag_name || '').replace(/^v/, '');
     if (!/^\d+\.\d+\.\d+/.test(latest)) throw new Error('판 번호를 읽지 못함');
-    return newer(latest, cur) ? { state: 'new', cur, latest, page: j.html_url, cmd: require('./package.json').installCommand } : { state: 'latest', cur, latest, page: RELEASES };  // 페이지 주소는 열 때(open-release) 이 저장소 Release인지 본다
+    return newer(latest, cur) ? { state: 'new', cur, latest, page: j.html_url, cmd: require('./package.json').installCommand, self: !!updateTarget() } : { state: 'latest', cur, latest, page: RELEASES };  // 페이지 주소는 열 때(open-release) 이 저장소 Release인지 본다
   } catch (e) {
     return { state: 'error', cur, error: String((e && e.message) || e), page: RELEASES };
   }
 });
+// 지금 업데이트: 최신 Release의 dmg를 받아 → Release에 적힌 sha256과 대조 → 옆에 새 판을 복사 → 옛 판과 바꿔치기 → 다시 연다.
+// 설치 명령(install-app.sh)과 같은 일을 앱 안에서 한다. 앱이 직접 받은 파일에는 "인터넷에서 받음" 표시가 붙지 않는다. 실패하면 깔린 앱은 그대로
+async function doUpdate() {
+  const target = updateTarget();
+  if (!target) return { ok: false, error: '이 위치에서 연 앱은 스스로 바꿀 수 없습니다' };
+  if (child) return { ok: false, error: '검사가 끝난 뒤에 다시 눌러 주세요' };
+  if (updating) return { ok: false, error: '이미 업데이트하는 중입니다' };
+  updating = true;
+  const say = (m) => win && win.webContents.send('update-progress', m);
+  const tmp = path.join(DATA, 'update');
+  const mnt = path.join(tmp, 'mnt');
+  const nw = target + '.new';
+  const old = target + '.old';
+  let attached = false;
+  const sh = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 300000 }); if (r.status !== 0) throw new Error(`${cmd} 실패: ${(r.stderr || '').trim().slice(0, 120)}`); };
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    say('최신 판을 확인하는 중…');
+    const r0 = await net.fetch(process.env.CA_UPDATE_URL || RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r0.ok) throw new Error(`GitHub에 연결하지 못했습니다(HTTP ${r0.status})`);
+    const j = await r0.json();
+    const a = (j.assets || []).find((x) => /-arm64\.dmg$/.test(x.name || ''));
+    if (!a) throw new Error('최신 Release에 Apple Silicon 설치 파일이 없습니다');
+    const want = String(a.digest || '').replace(/^sha256:/, '');
+    if (!/^[0-9a-f]{64}$/.test(want)) throw new Error('Release에 설치 파일의 지문(sha256)이 없어 받은 파일을 확인할 수 없습니다');
+    const r = await net.fetch(a.browser_download_url);
+    if (!r.ok || !r.body) throw new Error(`설치 파일을 받지 못했습니다(HTTP ${r.status})`);
+    const total = Number(r.headers.get('content-length')) || a.size || 0;
+    const file = path.join(tmp, 'app.dmg');
+    const out = fs.createWriteStream(file);
+    const h = require('crypto').createHash('sha256');
+    let got = 0;
+    let shown = -1;
+    for await (const chunk of r.body) {
+      const b = Buffer.from(chunk);
+      h.update(b);
+      if (!out.write(b)) await new Promise((res) => out.once('drain', res));
+      got += b.length;
+      const pct = total ? Math.floor((got * 100) / total) : -1;
+      if (pct !== shown && pct % 5 === 0) { shown = pct; say(`받는 중… ${pct}%`); }
+    }
+    await new Promise((res, rej) => out.end((e) => (e ? rej(e) : res())));
+    if (h.digest('hex') !== want) throw new Error('받은 파일의 지문이 Release에 적힌 것과 달라 바꾸지 않았습니다');
+    say('설치하는 중…');
+    sh('hdiutil', ['attach', '-quiet', '-nobrowse', '-readonly', '-mountpoint', mnt, file]);
+    attached = true;
+    const src = path.join(mnt, 'Agent Doctor.app');
+    if (!fs.existsSync(src)) throw new Error('설치 파일 안에 Agent Doctor.app이 없습니다');
+    try { fs.accessSync(path.dirname(target), fs.constants.W_OK); } catch { throw new Error(`${path.dirname(target)}에 쓸 권한이 없습니다`); }
+    fs.rmSync(nw, { recursive: true, force: true });
+    sh('ditto', [src, nw]);
+    sh('hdiutil', ['detach', '-quiet', mnt]);
+    attached = false;
+    fs.rmSync(old, { recursive: true, force: true });
+    fs.renameSync(target, old);  // 옛 판을 옆으로 → 새 판을 제자리로(실패하면 옛 판을 되돌린다)
+    try { fs.renameSync(nw, target); } catch (e) { fs.renameSync(old, target); throw e; }
+    fs.rmSync(old, { recursive: true, force: true });
+    say('바꿨습니다. 새 판으로 다시 엽니다…');
+    if (process.env.CA_NO_RELAUNCH) relaunchAsked = true;
+    else setTimeout(() => { app.relaunch(); app.exit(0); }, 1200);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  } finally {
+    if (attached) spawnSync('hdiutil', ['detach', '-force', '-quiet', mnt], { timeout: 60000 });
+    fs.rmSync(nw, { recursive: true, force: true });  // 성공했으면 이미 제자리로 옮겨져 없다
+    fs.rmSync(tmp, { recursive: true, force: true });
+    updating = false;
+  }
+}
+ipcMain.handle('do-update', () => doUpdate());
 // 문제 알리기: 진단 정보를 채운 의견 폼(구글 폼, 계정 없이 응답)을 브라우저로 연다. 진단 정보에는 경로·사용자 이름·규칙 내용을 넣지 않는다
 const FEEDBACK = require('./package.json').feedback || {};
 function scrub(t) {
@@ -224,7 +306,9 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
   if (!py) return { ok: false, error: 'python3를 찾지 못했습니다' };
   if (!dir || !fs.existsSync(path.join(dir, 'plan.json'))) return { ok: false, error: '검사 결과가 없습니다. 먼저 검사하세요.' };
   const scope = AI_SCOPE[filter] || 'act';
-  const name = `agent-doctor-ai-report-${path.basename(dir)}-${scope}.md`;
+  const now = String((readJSON(path.join(dir, 'plan.json'), {}) || {}).now || '');  // 검사 시각(이 PC 시각). 결과 폴더 이름은 세계 표준시라 날짜가 하루 다를 수 있다
+  const stamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(now) ? now.replace(/^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d).*/, '$1-$2$3') : path.basename(dir);
+  const name = `agent-doctor-ai-report-${stamp}-${scope}.md`;
   let dst;
   if (process.env.CA_SAVE_DIR) {  // 앱 시험: 저장 창 대신 이 폴더에
     fs.mkdirSync(process.env.CA_SAVE_DIR, { recursive: true });
@@ -262,6 +346,8 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => { if (url.split('#')[0] === home) return; e.preventDefault(); openExternal(url); });  // 앱 자기 화면(다시 읽기)만 허용
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  const au = process.env.CA_AUTO_UPDATE;  // 묶은 앱 실제 업데이트 시험: 열리자마자 한 번만 업데이트하고 결과를 이 파일에(다시 열린 앱은 하지 않음)
+  if (au && !fs.existsSync(au)) win.webContents.once('did-finish-load', async () => { fs.writeFileSync(au, 'started'); fs.writeFileSync(au, JSON.stringify(await doUpdate())); });
   const st = process.argv.find((a) => a.startsWith('--selftest='));
   if (st) win.webContents.once('did-finish-load', () => selftest(st.split('=')[1]));
   const sh = process.argv.find((a) => a.startsWith('--shots='));
@@ -287,6 +373,19 @@ async function selftest(outFile) {
     const red = plan.rows.filter((r) => r.g === 0).length;
     await js('document.querySelector(".side a[data-s=home]").click()');
     ok('A04', '홈 빨강(조치 필요) 숫자 = 엔진의 "Claude가 실패하는 곳" 수', (await js('document.querySelector("#t-red").textContent')) === String(red), `${red}`);
+    const noteNow = await js('document.querySelector("#h-oldver").hidden');
+    const lastPlan = path.join(state().lastDir, 'plan.json');
+    const planTxt = fs.readFileSync(lastPlan, 'utf8');
+    const pj = JSON.parse(planTxt);
+    fs.writeFileSync(lastPlan, JSON.stringify({ ...pj, version: '0.0.1' }));
+    await js('window.__r1 = 1; location.reload()');
+    await wait('!window.__r1 && !!document.querySelector("#home.on") && document.querySelector("#t-red").textContent !== "–"', 10000);
+    const noteOld = await js('document.querySelector("#h-oldver").hidden ? "" : document.querySelector("#h-oldver").textContent');
+    fs.writeFileSync(lastPlan, planTxt);
+    await js('window.__r2 = 1; location.reload()');
+    await wait('!window.__r2 && !!document.querySelector("#home.on") && document.querySelector("#t-red").textContent !== "–"', 10000);
+    ok('A45', '검사 결과에 만든 판 번호가 있고 지금 앱과 같으면 안내 없음, 업데이트 전(다른 판)에 만든 결과면 홈에 "예전 판(0.0.1)에서 만든 것 — 지금 검사" 안내',
+      pj.version === app.getVersion() && noteNow === true && noteOld.includes('0.0.1') && noteOld.includes('지금 검사'), `${pj.version} ${noteNow} ${noteOld}`);
     await js('document.querySelector(".side a[data-s=result]").click()');
     const hookId = await js('(function(){var r=[...document.querySelectorAll("#rows .item")].find(t=>t.innerText.includes("자동 실행(hook)"));return r?r.dataset.id:""})()');
     if (hookId) await js(`document.querySelector('#rows .item[data-id="${hookId}"]').click()`);
@@ -334,6 +433,8 @@ async function selftest(outFile) {
     const a2 = await aiRun('all');
     ok('A37', 'AI 보고서는 엔진(python)이 앱 데이터 폴더에 쓰고 앱이 저장 자리로 옮김(다운로드 폴더 권한 창이 python 몫으로 뜨지 않게), 임시 파일은 남지 않음', !!lastReportOut && lastReportOut.startsWith(DATA + path.sep) && !fs.existsSync(lastReportOut) && !!a1.p && fs.existsSync(a1.p), `${lastReportOut} | ${a1.p}`);
     ok('A17', '"전체" 묶음에서 누르면 조치 필요·확인 권장만(참고는 빠짐) 담고 다른 파일 이름', !!a2.text && a2.p !== a1.p && JSON.stringify(ids(a2.text)) === JSON.stringify(want((g) => g <= 2)), `${ids(a2.text).length} vs ${want((g) => g <= 2).length}`);
+    const nowStamp = String((state().plan || {}).now || '').replace(/^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d).*/, '$1-$2$3');
+    ok('A46', 'AI 보고서 파일 이름의 날짜·시각은 검사 시각(이 PC 시각, 예: 2026-12-21-0808)과 같음 — 세계 표준시로 하루 전 날짜가 찍히지 않음', /^\d{4}-\d\d-\d\d-\d{4}$/.test(nowStamp) && path.basename(a1.p || '').startsWith(`agent-doctor-ai-report-${nowStamp}-`), `${nowStamp} | ${path.basename(a1.p || '')}`);
     await js('document.querySelector(".tabs button[data-f=all]").click()');
     // 바깥 링크: 앱 창은 그대로, 주소는 기본 브라우저로
     await js('document.querySelector("#rows .item").click()');
@@ -477,10 +578,16 @@ async function selftest(outFile) {
     const http = require('http');
     let mode = 'latest';
     const NEW_PAGE = 'https://github.com/luminFrost/agent-doctor/releases/tag/v9.9.9';
+    const DMG = process.env.CA_TEST_DMG;
+    const dmgSha = DMG ? require('crypto').createHash('sha256').update(fs.readFileSync(DMG)).digest('hex') : '';
     const srv = http.createServer((q, res) => {
       if (mode === 'error') { res.writeHead(500); res.end('x'); return; }
+      if (q.url.startsWith('/dl/')) { res.writeHead(200, { 'Content-Length': fs.statSync(DMG).size }); res.end(fs.readFileSync(DMG)); return; }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ tag_name: mode === 'latest' ? `v${app.getVersion()}` : 'v9.9.9', html_url: mode === 'evil' ? 'https://evil.example/x' : NEW_PAGE }));
+      const base = `http://127.0.0.1:${srv.address().port}`;
+      res.end(JSON.stringify({ tag_name: mode === 'latest' ? `v${app.getVersion()}` : 'v9.9.9', html_url: mode === 'evil' ? 'https://evil.example/x' : NEW_PAGE,
+        assets: [{ name: 'notes.txt', browser_download_url: `${base}/dl/notes.txt`, digest: 'sha256:' + '1'.repeat(64) },
+          { name: 'agent-doctor-9.9.9-arm64.dmg', browser_download_url: `${base}/dl/new.dmg`, digest: 'sha256:' + (mode === 'baddigest' ? '0'.repeat(64) : dmgSha) }] }));
     });
     await new Promise((r) => srv.listen(0, '127.0.0.1', r));
     process.env.CA_UPDATE_URL = `http://127.0.0.1:${srv.address().port}/releases/latest`;
@@ -495,12 +602,37 @@ async function selftest(outFile) {
     await js('document.querySelector("#upd-open").click()');
     await new Promise((r) => setTimeout(r, 300));
     ok('A25', '새 판이 있으면 "새 판 9.9.9" 안내, "Release 페이지 열기"는 그 판의 GitHub 페이지를 기본 브라우저로', m2.includes('9.9.9') && lastExternal === NEW_PAGE, `${m2} | ${lastExternal}`);
+    // 지금 업데이트: 받기 → 지문 대조 → 바꿔 넣기 → 다시 열기(시험에서는 다시 열기 대신 기록)
+    const TGT = process.env.CA_UPDATE_TARGET;
+    const mark = () => { try { return fs.readFileSync(path.join(TGT, 'Contents', 'marker'), 'utf8'); } catch { return null; } };
+    const nowShown = await js('!document.querySelector("#upd-now").hidden && document.querySelector("#upd-copy").hidden');
+    relaunchAsked = false;
+    await js('document.querySelector("#upd-now").click()');
+    await wait('/다시 엽니다|업데이트하지 못/.test(document.querySelector("#upd-msg").textContent)', 60000);
+    const um1 = await js('document.querySelector("#upd-msg").textContent');
+    const mounted = () => require('child_process').spawnSync('hdiutil', ['info'], { encoding: 'utf8' }).stdout.includes(path.join(DATA, 'update'));
+    const quar = require('child_process').spawnSync('xattr', ['-r', TGT], { encoding: 'utf8' }).stdout.includes('com.apple.quarantine');
+    ok('A43', '새 판이 있으면 "지금 업데이트"(설치 명령 복사는 숨김) → 받아서 지문 확인 뒤 깔린 앱을 새 판으로 바꾸고 다시 열기, 임시 파일·옆 사본·붙인 설치 파일 남지 않음, "인터넷에서 받음" 표시 없음',
+      nowShown && mark() === 'new' && relaunchAsked && !fs.existsSync(TGT + '.new') && !fs.existsSync(TGT + '.old') && !fs.existsSync(path.join(DATA, 'update')) && !mounted() && !quar && um1.includes('다시 엽니다'),
+      `${nowShown} ${mark()} 다시열기 ${relaunchAsked} ${um1}`);
+    fs.writeFileSync(path.join(TGT, 'Contents', 'marker'), 'old');
+    await js('window.__r3 = 1; location.reload()');  // 실제로는 새 판으로 다시 열린다 — 화면을 다시 읽어 흉내 낸다
+    await wait('!window.__r3 && !!document.querySelector("#home.on")', 10000);
+    await js('document.querySelector(".side a[data-s=settings]").click()');
+    mode = 'baddigest';
+    await check();
+    relaunchAsked = false;
+    await js('document.querySelector("#upd-now").click()');
+    await wait('/다시 엽니다|업데이트하지 못/.test(document.querySelector("#upd-msg").textContent)', 60000);
+    const um2 = await js('document.querySelector("#upd-msg").textContent');
+    const copyShown = await js('!document.querySelector("#upd-copy").hidden');
+    ok('A44', '받은 파일의 지문이 Release와 다르면 바꾸지 않음(깔린 앱 그대로, 다시 열지 않음), 이유("지문")와 대신 쓸 "설치 명령 복사"를 보임, 임시 파일 남지 않음',
+      mark() === 'old' && !relaunchAsked && um2.includes('지문') && copyShown && !fs.existsSync(path.join(DATA, 'update')) && !mounted(), `${mark()} ${relaunchAsked} ${um2} 복사 ${copyShown}`);
     const INSTALL_CMD = require('./package.json').installCommand;
     await js('document.querySelector("#upd-copy").click()');
     await new Promise((r) => setTimeout(r, 300));
     const clipCmd = await clipboard.readText();
-    const copyShown = await js('!document.querySelector("#upd-copy").hidden');
-    ok('A36', '새 판이 있으면 "설치 명령 복사"가 보이고, 누르면 README와 같은 설치 명령(터미널 한 줄)이 클립보드에, 안내에 "터미널"', !!INSTALL_CMD && copyShown && clipCmd === INSTALL_CMD && m2.includes('터미널'), `${copyShown} | ${clipCmd} | ${m2}`);
+    ok('A36', '스스로 바꾸지 못하면 "설치 명령 복사"가 보이고, 누르면 README와 같은 설치 명령(터미널 한 줄)이 클립보드에, 안내에 "터미널"', !!INSTALL_CMD && copyShown && clipCmd === INSTALL_CMD && um2.includes('터미널'), `${copyShown} | ${clipCmd} | ${um2}`);
     mode = 'evil';
     await check();
     lastExternal = '';
