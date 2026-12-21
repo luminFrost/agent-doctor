@@ -10,7 +10,7 @@
   python3 agent_doctor.py                         # 결과: ./agent-doctor-report/
   python3 agent_doctor.py --out DIR --samples     # 사람 메시지 발췌 포함(개인정보, 기본 끔)
 """
-import argparse, csv, fnmatch, glob, hashlib, html, json, os, re, shlex, statistics, subprocess, sys
+import argparse, csv, fnmatch, glob, hashlib, html, json, os, re, shlex, statistics, subprocess, sys, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import structure  # 구조 보기
 from collections import Counter, defaultdict
@@ -33,7 +33,7 @@ DEFAULT_CONFIG = {
         "duplicate": {"enabled": True, "threshold": 0.6, "min_chars": 25},
         "inaccurate": {"enabled": True},
         "vague": {"enabled": False, "words_add": [], "words_remove": []},  # 정밀도 40~60%(3차 검증) — 사람 결정으로 기본 끔
-        "unneeded": {"enabled": True, "max_rule_lines": 200, "history_pattern": r"20\d\d-\d\d-\d\d|\d회차|\d+회 연속|FAIL\)|\b20\d{6}-[a-z]|\bI-\d{3}\b|\((?=[^()]*(?:\d+\s*(?:회|번)|적이 있))(?=[^()]*(?:실패|통과|FAIL|지적|요청|했|됐|었|났))[^()]*\)\s*\.?$"},
+        "unneeded": {"enabled": True, "max_rule_lines": 200, "history_pattern": r"\d회차|\d+회 연속|FAIL\)|\b20\d{6}-[a-z]|\bI-\d{3}\b|\((?=[^()]*(?:\d+\s*(?:회|번)|적이 있))(?=[^()]*(?:실패|통과|FAIL|지적|요청|했|됐|었|났))[^()]*\)\s*\.?$"},
     },
     "exclude_audit_reads": True,  # 이 점검 도구를 쓴 뒤의 읽기는 읽힘으로 세지 않음
     "targets_include": [],  # 대상에 꼭 넣을 폴더
@@ -95,8 +95,12 @@ def emit(stage, **kw):
         print(json.dumps(dict(stage=stage, **kw), ensure_ascii=False), flush=True)
 
 
+DATE_RE = r'20\d\d-\d\d-\d\d'
+EVENT_RE = r'(?i)옮김|옮겼|옮긴|바꿈|바꿨|바뀜|바뀌었|변경함|변경했|변경됨|추가함|추가했|삭제|지움|지웠|없앰|없앴|도입|고침|고쳤|폐기|대체함|교체|신설|이전함|\b(?:moved|changed|added|removed|deprecated|replaced|renamed)\b|FAIL|실패'
 HIST_PAREN = r'\([^()]*(?:했다|했음|됐다|됐음|였다|였음|었다|었음|았다|났다|났음|적이 있|FAIL|실패함|막힘)[^()]*\)\s*\.?$'  # 줄 끝 괄호 속 지난 일
-RECORD_DIR = r'/docs/(verify|retro|aif|reviews)/|/\.aif/tasks/|/docs/progress\.md$|CHANGELOG'  # 지난 기록을 모아 두는 곳
+RECORD_DIR = r'/docs/(verify|retro|aif|reviews|adr|decisions|legacy|archive|history|research)/|/(_workspace|archive|legacy)/|/\.aif/tasks/|/docs/progress\.md$|CHANGELOG|/(STATUS|HISTORY)\.md$'  # 지난 기록·결정·보관을 모아 두는 곳(그 안의 없는 경로는 지난 일)
+COND_RE = r'(?i)\b(?:if|whether)\b[^;]*?\bexists?\b|\bdoes(?:n.t| not) exist|\bif (?:present|available|any)\b|\(optional\)|있으면|없으면|있는지|없는지|있을 때|없을 때|존재하면|존재하지'  # 있을 때만 읽는 조건 문장
+PLACEHOLDER_RE = r'(?:^|/)[A-Z][A-Z0-9]*_[A-Z0-9_]+(?:/|$)|(?:^|/)[A-Z]{3,}(?:/|$)|[a-z](?:N|X|XX)(?=\.\w+$|/)|<[^>]*>|\{[^}]*\}|\$|\*'  # FEATURE_DIR/… · SPECS/… · layerN.md · <이름> · {변수}
 RECORD_WORDS = r'삭제|제거|지웠|지운|없앴|옮겼|옮김|새로|예:|예시|예\)'  # 지운 사실·제안·예를 말하는 문장
 TMP_RE = r'^(/private)?/(tmp|var/folders)/'
 
@@ -704,8 +708,29 @@ def grams(s):
 def check(files, hooks, plugins, G, langs, cfg):
     F = []
     C = cfg['checks']
+    # git 없이 통째로 복사한 사본(다른 도구의 작업 폴더 등): 같은 상대 경로·같은 내용의 파일이 다른 대상에도 있으면
+    # 한 곳(진짜 저장소 → 최근에 대화한 곳 → 경로 순)에만 지적한다. 대상의 파일이 모두 사본이면 그 대상 전체를 사본으로 본다
+    twin_of, grp = {}, defaultdict(list)
+    for f in files:
+        if f.get('root') and f.get('scope') == '프로젝트':
+            grp[(os.path.relpath(f['path'], f['root']), hashlib.sha1((f.get('check_body') or f.get('body') or '').encode('utf8', 'ignore')).hexdigest())].append(f)
+    rank = lambda f: (os.path.exists(os.path.join(f['root'], '.git')), G.get('top_last', {}).get(f['root'], ''), f['root'])
+    for fs in grp.values():
+        if len({x['root'] for x in fs}) > 1:
+            best = max(fs, key=rank)
+            for x in fs:
+                twin_of[x['path']] = best['path']
+    copy_paths = {p for p, b in twin_of.items() if p != b}
+    by_root = defaultdict(list)
+    for f in files:
+        if f.get('root'):
+            by_root[f['root']].append(f['path'])
+    copy_roots = [r for r, ps in by_root.items() if ps and all(p in copy_paths for p in ps)]
+    is_copy = lambda p: p in copy_paths or any(p.startswith(r.rstrip('/') + '/') for r in copy_roots)
 
     def find(cat, f, line, text, why, record=False):
+        if is_copy(f.get('path', '')):
+            return  # 사본 쪽 지적은 원본 쪽 한 번으로 충분하다
         F.append(dict(cat=cat, scope=f.get('scope', ''), project=f.get('project', ''), file=f['path'].replace(HOME, '~'), line=line, text=text[:200], why=why, record=record))
 
     rulish = [f for f in files if f['kind'] in ('규칙', 'skill', '에이전트', '메모리')]
@@ -805,8 +830,8 @@ def check(files, hooks, plugins, G, langs, cfg):
     T = C['duplicate']['threshold']
     for n, m, j in structure.dup_pairs([u[3] for u in units], T, 2000, lambda d, t: emit('check', step='같은 내용', done=d, total=t)):  # 예전과 같은 짝·순서(정답 시험 U70)
         u, v = units[n], units[m]
-        if v[0]['real'] == u[0]['real']:
-            continue
+        if v[0]['real'] == u[0]['real'] or (twin_of.get(u[0]['path']) and twin_of.get(u[0]['path']) == twin_of.get(v[0]['path'])):
+            continue  # 같은 파일·통째로 복사한 사본끼리는 중복이 아니다
         key = (u[0]['real'], v[0]['real'], u[1], v[1])
         if key in seen:
             continue
@@ -845,14 +870,16 @@ def check(files, hooks, plugins, G, langs, cfg):
         rec_file = bool(re.search(RECORD_DIR, f['path']))
         for i, ln in enumerate(f['check_body'].split('\n'), 1):
             rec = rec_file or bool(re.search(RECORD_WORDS, ln))  # 지난 기록·지운 사실·예를 말하는 줄
+            if re.search(COND_RE, ln):
+                continue  # "있으면 읽는다"처럼 없을 수도 있다고 쓴 줄은 없는 파일이 문제가 아니다
             tag = '기록 속 언급: ' if rec else ''
             for m in re.finditer(r'\]\(([^)\s#]+)(?:#[^)]*)?\)', ln):
-                t = m.group(1)
-                if not re.match(r'^[a-z]+:', t) and not t.startswith('/') and '...' not in t and not exists(t):
-                    find('inaccurate', f, i, ln.strip(), f'{tag}링크 대상 "{t}"이 없음', rec)
+                t = urllib.parse.unquote(m.group(1))  # 주소 인코딩(%20 등)을 풀어 실제 파일 이름으로
+                if not re.match(r'^[a-z]+:', t) and not t.startswith('/') and '...' not in t and not re.search(PLACEHOLDER_RE, t) and not exists(t):
+                    find('inaccurate', f, i, ln.strip(), f'{tag}링크 대상 "{m.group(1)}"이 없음', rec)
             for m in re.finditer(r'`((?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+\.\w{1,5})`', ln):
                 t = m.group(1)
-                if not any(c in t for c in '*<>{}$') and '...' not in t and not t.startswith(('/', '~')) and not exists(t):
+                if not re.search(PLACEHOLDER_RE, t) and '...' not in t and not t.startswith(('/', '~')) and not exists(t):
                     find('inaccurate', f, i, ln.strip(), f'{tag}가리키는 파일 "{t}"이 없음', rec)
             if f['kind'] in ('규칙', 'skill', '에이전트') and not rec:  # 경로 없이 쓴 파일 이름: 저장소 어디에도 같은 이름이 없을 때만(약함)
                 for m in re.finditer(r'`([\w.-]+\.(?:mjs|cjs|js|ts|tsx|jsx|py|sh|md|json|ya?ml|html|css))`', ln):
@@ -904,7 +931,8 @@ def check(files, hooks, plugins, G, langs, cfg):
             s = ln.strip()
             if s.startswith(('name:', 'description:', 'modified:', 'originSessionId', 'metadata:', 'node_type')):
                 continue
-            if f['kind'] != '메모리' and (re.search(C['unneeded']['history_pattern'], s) or re.search(HIST_PAREN, s)):  # 메모리는 이유·날짜를 남기는 형식이라 뺌
+            dated = re.search(DATE_RE, s) and re.search(EVENT_RE, s)  # 날짜만 있으면 기준일·결정일 표기 — 옮김·바꿈 같은 일이 함께 적혀야 이력
+            if f['kind'] != '메모리' and (dated or re.search(C['unneeded']['history_pattern'], s) or re.search(HIST_PAREN, s)):  # 메모리는 이유·날짜를 남기는 형식이라 뺌
                 find('unneeded', f, i, s, '규칙 안의 이력 서술(날짜·회차·작업 번호·줄 끝 괄호 속 경위)')
     for rule in cfg['custom']:  # 사용자 점검
         cat = 'custom:' + rule['id']
@@ -1834,7 +1862,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.5.3'
+VERSION = '0.6.0'
 
 
 def fail(msg, code=2):

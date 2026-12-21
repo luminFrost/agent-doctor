@@ -527,6 +527,61 @@ def main():
     results.append(('U71', '속도', 'metric', '같은 기계에서 예전 계산과 견줘: 같은 줄 찾기 0.45배 이하·이름 찾기 0.2배 이하 시간(결과 같음), 큰 PC(md 2000개 · 코드 300개 × 200줄)는 멈추지 않고 끝나며(180초 안) 점검·계획 단계에서 진행 상황(n / 전체)을 5번 넘게씩 낸다',
                     rb_.returncode == 0 and el < 180 and nchk > 5 and nren > 5 and w2 == g2 and len(w2) > 100 and t_new < 0.45 * t_old and A2 == B2 and r_new < 0.2 * r_old,
                     f'{rb_.returncode} 전체 {el:.1f}초 점검 {nchk}번 계획 {nren}번 / 같은 줄 {t_new:.2f}s vs {t_old:.2f}s 짝 {len(w2)} / 이름 {r_new:.3f}s vs {r_old:.3f}s {rb_.stderr.strip()[-60:]}'))
+    # ---- 헛지적 줄이기(0.6.0): 실제 사용자 결과 160건 중 153건이 "그대로 둠"이었던 종류를 본뜬 가짜 프로젝트. 잡으면 안 되는 것과 여전히 잡아야 하는 것을 함께 둔다
+    import tempfile
+    qh = os.path.realpath(tempfile.mkdtemp(prefix='ad-prec-'))  # 실제 경로(/private/var…: git이 돌려주는 경로와 같게), git 저장소 밖(이 저장소 안이면 사본이 이 저장소의 일부로 묶인다)
+    p1 = os.path.join(qh, 'work', 'p1')
+    def wr(rel, text, base=p1):
+        fp = os.path.join(base, rel)
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        open(fp, 'w', encoding='utf8').write(text)
+    wr('.specify/memory/constitution.md', '# 원칙\n')
+    wr('.claude/skills/speckit-analyze/SKILL.md', '---\nname: speckit-analyze\ndescription: 분석\n---\n'
+       '- Check if `.specify/extensions.yml` exists in the project root.\n'
+       '- If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently.\n'
+       '- Check if `FEATURE_DIR/checklists/requirements.md` exists.\n'
+       '2. **IF EXISTS**: Load `docs/data-model.md` for entities\n'
+       '- 있으면 `docs/optional-notes.md`도 읽는다\n'
+       '- 층마다 `docs/layers/layerN.md`를 본다\n'
+       '- 규칙은 `docs/real-missing.md`를 따른다\n')
+    wr('docs/layers/layer1.md', '# 1층\n')
+    wr('docs/my design.md', '# 설계\n')
+    wr('docs/guide.md', '# 안내\n- [설계](my%20design.md)\n- [없는 문서](no%20such%20file.md)\n')
+    wr('docs/adr/0030-season-baseline.md', '# 결정\n- 그때 쓴 그림: `assets/old-shot.png`\n')
+    wr('docs/STATUS.md', '# 상태\n- 지난 작업 보고: `reports/week-1.md`\n')
+    wr('CLAUDE.md', '# 규칙\n- 지식 확인 기준: 2026-12-01\n- 사용자 결정(2026-09-05): 표는 3열로 쓴다\n'
+       '- 회사 규칙은 work-start 스킬에 있다(2026-12-15 이 파일에서 옮김)\n- 배포 전에 2회차 검증에서 FAIL한 항목을 다시 본다\n- 모든 변경은 실패하는 시험을 먼저 쓰고 통과시킨 뒤에 커밋한다는 원칙을 지킨다\n')
+    build_fixture.git(p1, 'init')
+    cp = os.path.join(qh, 'copies', 'p1-copy')  # git 없이 통째로 복사한 사본(다른 도구의 작업 폴더 등)
+    shutil.copytree(p1, cp, ignore=shutil.ignore_patterns('.git'))
+    T1 = build_fixture.T0
+    for cwd_ in (p1, cp):
+        build_fixture.jsonl(os.path.join(qh, '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', cwd_), 't.jsonl'), [
+            {'type': 'user', 'cwd': cwd_, 'timestamp': T1, 'message': {'role': 'user', 'content': '문서 봐 줘'}},
+            {'type': 'assistant', 'cwd': cwd_, 'timestamp': T1, 'message': {'id': 'm' + str(len(cwd_)), 'usage': {'input_tokens': 1, 'output_tokens': 1}, 'content': [
+                tu('Read', {'file_path': os.path.join(cwd_, d)}) for d in ('docs/guide.md', 'docs/adr/0030-season-baseline.md', 'docs/STATUS.md')]}}])
+    rq = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-prec')], env=dict(os.environ, HOME=qh), capture_output=True, text=True)
+    qi = rows(os.path.join(WORK, 'out-prec'), 'inaccurate')
+    qu = rows(os.path.join(WORK, 'out-prec'), 'unneeded')
+    qd = rows(os.path.join(WORK, 'out-prec'), 'duplicate')
+    qtxt = lambda rs: ' || '.join(r['파일'] + ':' + r['내용'] for r in rs)
+    hit = lambda rs, pat: [r for r in rs if re.search(pat, r['내용'])]
+    results.append(('U72', '헛지적', 'metric', '조건문("Check if … exists", "does not exist", "IF EXISTS", "있으면")과 자리표시(FEATURE_DIR/…, layerN)가 든 경로는 "없는 파일"로 잡지 않음 — 지시로 쓴 진짜 없는 파일(real-missing.md)은 그대로 잡음',
+                    rq.returncode == 0 and not hit(qi, r'extensions\.yml|FEATURE_DIR|data-model|optional-notes|layerN') and hit(qi, r'real-missing'), qtxt(qi)[:300]))
+    results.append(('U73', '헛지적', 'metric', '주소 인코딩(%20)된 링크는 풀어서 확인: 있는 파일("my design.md")은 잡지 않고, 없는 파일("no such file.md")은 잡음',
+                    not hit(qi, r'my%20design') and hit(qi, r'no%20such'), qtxt(hit(qi, r'%20'))[:200]))
+    recs = [r for r in qi if re.search(r'old-shot|week-1', r['내용'])]
+    results.append(('U74', '헛지적', 'metric', '결정 기록(docs/adr/)·상태 기록(STATUS.md) 속 없는 경로는 "지난 일을 적은 문장"(기록 속 언급, 참고)으로만 — 조치 필요가 아님',
+                    len(recs) == 2 and all('기록 속 언급' in r['왜'] for r in recs), qtxt(recs)[:200]))
+    results.append(('U75', '헛지적', 'metric', '날짜만 있는 기준일·결정일 표기("확인 기준: 날짜", "사용자 결정(날짜)")는 지난 일 기록이 아님 — "옮김" 같은 일이 함께 적힌 날짜와 회차·FAIL은 그대로 잡음',
+                    not hit(qu, r'확인 기준|사용자 결정') and hit(qu, r'옮김') and hit(qu, r'2회차'), qtxt(qu)[:300]))
+    qplan = json.load(open(os.path.join(WORK, 'out-prec', 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(WORK, 'out-prec', 'plan.json')) else {}
+    copy_in = any(t['included'] and t['top'].endswith('/copies/p1-copy') for t in qplan.get('targets', []))  # 전제: 사본도 점검 대상
+    in_copy = [r for r in qi + qu + qd if '/copies/p1-copy/' in r['파일']]
+    cross = [r for r in qd if ('p1-copy' in r['파일']) != ('p1-copy' in r.get('왜', ''))]
+    results.append(('U76', '헛지적', 'metric', 'git 없이 통째로 복사한 사본(내용이 같은 파일)은 같은 지적을 두 번 하지 않음: 진짜 저장소(git) 쪽에만 지적, 사본과 원본 사이를 "중복"으로 잡지 않음',
+                    copy_in and hit(qi, r'real-missing') and not in_copy and not cross, f'사본 대상 {copy_in} 사본 지적 {len(in_copy)} 사본-원본 중복 {len(cross)} {qtxt(in_copy)[:150]}'))
+    shutil.rmtree(qh, ignore_errors=True)
     # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
     oldd = os.path.join(WORK, 'out-old-format')
     os.makedirs(oldd, exist_ok=True)
