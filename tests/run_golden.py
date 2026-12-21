@@ -512,8 +512,21 @@ def main():
     bev = [json.loads(l) for l in rb_.stdout.splitlines() if l.startswith('{')]
     nchk = sum(1 for e in bev if e.get('stage') == 'check' and e.get('total'))
     nren = sum(1 for e in bev if e.get('stage') == 'render' and e.get('total'))
-    results.append(('U71', '속도', 'metric', '큰 PC(md 2000개 · 코드 300개 × 200줄): 60초 안에 끝남, 점검 단계(같은 줄 찾기)와 계획 단계(링크 찾기)에서 진행 상황(n / 전체)을 5번 넘게씩 낸다',
-                    rb_.returncode == 0 and el < 60 and nchk > 5 and nren > 5, f'{rb_.returncode} {el:.1f}초 점검 {nchk}번 계획 {nren}번 {rb_.stderr.strip()[-80:]}'))
+    # 시간은 기계마다 달라(CI는 느림) 절대 시간 대신 같은 기계에서 예전 계산과 견준 배수로 본다. 전체 시간은 멈춤만 잡는 넉넉한 상한
+    vocab2 = [f'g{i}' for i in range(2000)]
+    base2 = [frozenset(rb.sample(vocab2[:300], 20) + rb.sample(vocab2, 20)) for _ in range(2000)]
+    gs2 = base2 + [frozenset(list(b)[:-2] + rb.sample(vocab2, 2)) for b in base2[:2000]]
+    t1 = time.time(); w2 = old_dup(gs2, 0.6, 2000); t_old = time.time() - t1
+    t1 = time.time(); g2 = structure.dup_pairs(gs2, 0.6, 2000); t_new = time.time() - t1
+    keys2 = {f'docs/doc-number-{i}.md' for i in range(2000)} | {f'doc-number-{i}.md' for i in range(2000)} | {f'ADR-{i:04d}' for i in range(2000)}
+    text2 = '\n'.join(f'// see docs/doc-number-{rb.randrange(2000)}.md and something-else-{j} ' + 'x' * 60 for j in range(5000))
+    old_re = re.compile('(?:' + '|'.join(re.escape(k) for k in sorted(keys2, key=len, reverse=True)) + r')(?![A-Za-z0-9_-])')
+    t1 = time.time(); A2 = [m.group(0) for m in old_re.finditer(text2)]; r_old = time.time() - t1
+    new_re = structure.key_pattern(keys2)
+    t1 = time.time(); B2 = [m.group(0) for m in new_re.finditer(text2)]; r_new = time.time() - t1
+    results.append(('U71', '속도', 'metric', '같은 기계에서 예전 계산과 견줘: 같은 줄 찾기 0.45배 이하·이름 찾기 0.2배 이하 시간(결과 같음), 큰 PC(md 2000개 · 코드 300개 × 200줄)는 멈추지 않고 끝나며(180초 안) 점검·계획 단계에서 진행 상황(n / 전체)을 5번 넘게씩 낸다',
+                    rb_.returncode == 0 and el < 180 and nchk > 5 and nren > 5 and w2 == g2 and len(w2) > 100 and t_new < 0.45 * t_old and A2 == B2 and r_new < 0.2 * r_old,
+                    f'{rb_.returncode} 전체 {el:.1f}초 점검 {nchk}번 계획 {nren}번 / 같은 줄 {t_new:.2f}s vs {t_old:.2f}s 짝 {len(w2)} / 이름 {r_new:.3f}s vs {r_old:.3f}s {rb_.stderr.strip()[-60:]}'))
     # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
     oldd = os.path.join(WORK, 'out-old-format')
     os.makedirs(oldd, exist_ok=True)
