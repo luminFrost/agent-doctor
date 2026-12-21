@@ -1,31 +1,32 @@
 #!/usr/bin/env python3
 """진단(새 검사 기준): 대화 기록에서 실제로 일어난 일만 센다.
-  - 막힘: hook이 Claude의 도구 호출을 막은 횟수, 답을 다시 쓰게 한 횟수(어느 hook·누구의 것·어느 프로젝트·언제)
+  - 막힘: hook이 Claude의 도구 호출을 막은 횟수, 답을 다시 쓰게 한 횟수 — 주인은 단정하지 않고 "등록된 hook 후보와 근거"
   - 사용: 플러그인·MCP 서버마다 실제로 부른 횟수(Claude가 부른 skill·agent·도구·MCP 자료 + 사람이 친 /명령)
   - 실림: 그 출처가 사람이 연 세션의 시작 목록에 올라온 수
   - 시작 토큰: 사람이 연 세션마다 첫 응답이 읽은 입력 토큰(실측)
-  - 끈 효과(선택): 설정 파일을 바꾸지 않고 `claude -p --settings`로 한 번씩 꺼서 시작 토큰을 실측
-자동으로 실행된 세션(entrypoint sdk-*, 예: 플러그인이 띄운 요약용 claude -p)은 따로 센다.
-처방은 "끄기"를 아낀다: 막힘은 늘 "확인"(지키는 hook일 수 있다), hook·LSP·출력 스타일이 있는 플러그인도 "확인".
-표준 라이브러리만 쓴다(파이썬 3.9). 파일은 읽기만 한다.
-  python3 diagnose.py [--projects-dir D] [--days 30] [--until ISO] [--measure] --out result.json"""
-import argparse, glob, json, os, re, statistics, subprocess, sys, tempfile
+  - 끈 효과(선택, 기본 끔): 동의(--yes) 뒤에만, hook을 모두 끈 한 번용 설정으로 `claude -p`를 실행해 실측
+프로그램이 띄운 세션(entrypoint sdk-*, 또는 같은 첫 글로 3번 이상 시작)은 따로 센다(실제 사용·막힘은 센다).
+"끄기"는 확실할 때만(켜 둔 것, 부르지 않아도 도는 기능 없음, 대화 기록·입력 기록 어디에도 흔적 없음, 이름 모호함 없음).
+결정 기록: docs/plan/diagnose-decisions.md(이 PC). 표준 라이브러리만(파이썬 3.9). 파일은 읽기만 한다.
+  python3 diagnose.py [--days 30] [--until ISO] [--measure [--yes]] --out result.json"""
+import argparse, fnmatch, glob, hashlib, json, os, re, shutil, statistics, subprocess, sys, tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
 HOOK_RE = re.compile(r'(\w+):([\w.-]+) hook error:\s*', re.S)       # "PreToolUse:Write hook error: …"(글 맨 앞)
 DENY_RE = re.compile(r'Hook (\w+):([\w.-]+) denied this tool')     # JSON으로 막은 hook(이유 없음)
 BLOCKING = ('PreToolUse', 'PermissionRequest')                     # 도구 호출을 실제로 막는 때
-CMD_RE = re.compile(r'<command-name>/?([\w:.-]+)</command-name>')
-LIST_RE = re.compile(r'^- ([\w.-]+:[\w.:-]+)')                      # skill·agent 목록 한 줄: "- 출처:이름: 설명"
+CMD_RE = re.compile(r'<command-name>/?([^<\s]+)</command-name>')
+LIST_RE = re.compile(r'^- ([\w.-]+:[\w.:-]+|[\w.-]+)(?=[:\s]|$)')   # 목록 한 줄: "- 출처:이름: 설명" 또는 "- 이름: 설명"
 GENERIC = {'hook', 'hooks', 'blocked', 'block', 'error', 'warn', 'warning', 'blocked by hook', 'denied', 'info', 'note'}
 SKIP_DIRS = ('node_modules', '.git', 'tests', 'test', '__tests__', 'fixtures')
-SCRIPT_EXT = ('.js', '.mjs', '.cjs', '.ts', '.py', '.sh', '.rb', '.json')
+SCRIPT_EXT = ('.js', '.mjs', '.cjs', '.ts', '.py', '.sh', '.rb', '.ps1', '.cmd')
 TS_RE = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)?$')
+AUTO_REPEAT = 3   # 같은 첫 글로 이만큼 이상 시작한 세션은 프로그램이 띄운 것으로 본다
 
 
 def norm_server(name):
-    """MCP 서버 이름 → 도구 이름 속 꼴(Claude Code와 같은 규칙: ASCII 글자·숫자·_·- 말고는 _, claude.ai 연결은 _ 겹침·앞뒤 _ 정리)"""
+    """MCP 서버·플러그인 이름 → 도구 이름 속 꼴(Claude Code와 같은 규칙: ASCII 글자·숫자·_·- 말고는 _, claude.ai 연결은 _ 겹침·앞뒤 _ 정리)"""
     n = re.sub(r'[^a-zA-Z0-9_-]', '_', str(name))
     if str(name).startswith('claude.ai '):
         n = re.sub(r'_+', '_', n).strip('_')
@@ -46,10 +47,30 @@ def parse_ts(ts):
         return None
 
 
+def num(v):
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def usage_total(u):
+    return sum(num(u.get(k)) for k in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens')) if isinstance(u, dict) else 0
+
+
+def load_json(p, want=dict):
+    try:
+        d = json.load(open(p, encoding='utf8'))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, want) else None
+
+
 class Names:
-    """skill·agent·도구 이름 → 출처 키(plugin:<이름> / mcp:<서버 꼴>). 플러그인 이름은 아는 이름과 가장 길게 맞는 것"""
-    def __init__(self, plugins=()):
+    """skill·agent·도구 이름 → 출처 키(plugin:<이름> / mcp:<서버 꼴>). 플러그인 MCP는 아는 플러그인 이름과 정확히 맞을 때만"""
+    def __init__(self, plugins=(), servers=()):
         self.plugins = sorted({norm_server(p) for p in plugins}, key=lambda p: -len(p))
+        self.servers = set(servers)
 
     def __call__(self, name):
         n = str(name or '')
@@ -58,12 +79,17 @@ class Names:
             for p in self.plugins:
                 if head == p or head.startswith(p + '_'):
                     return 'plugin:' + p
-            return 'plugin:' + head.split('_', 1)[0]
+            return None
         if n.startswith('mcp__'):
             parts = n[len('mcp__'):].split('__', 1)
             return ('mcp:' + parts[0]) if len(parts) == 2 and parts[0] else None
+        if n.startswith('plugin:') and n.count(':') >= 2:      # MCP 자료 서버 이름 "plugin:<플러그인>:<서버>"
+            return 'plugin:' + norm_server(n.split(':')[1])
         if ':' in n:
-            return 'plugin:' + n.split(':', 1)[0]
+            head = norm_server(n.split(':', 1)[0])
+            if head in self.servers and head not in self.plugins:   # MCP prompt "/서버:이름"
+                return 'mcp:' + head
+            return 'plugin:' + head
         return None
 
 
@@ -101,196 +127,277 @@ def parse_block(txt):
     return None
 
 
-def scan(pdir, days=30, until=None, plugins=()):
+def _line_key(e):
+    """줄을 알아보는 열쇠: uuid, 없으면 (종류·시각·내용) 지문(옛 기록)"""
+    if e.get('uuid'):
+        return ('u', str(e['uuid']))
+    if e.get('type') in ('user', 'assistant', 'attachment'):
+        body = json.dumps([e.get('type'), e.get('timestamp'), e.get('message'), e.get('attachment')], sort_keys=True, ensure_ascii=False, default=str)
+        return ('h', hashlib.sha1(body.encode('utf8')).hexdigest())
+    return None
+
+
+def _first_user_text(e):
+    m = e.get('message')
+    if e.get('type') == 'user' and not e.get('isMeta') and isinstance(m, dict) and isinstance(m.get('content'), str):
+        return m['content'].strip()[:60] or None
+    return None
+
+
+def read_history(path):
+    """입력 기록(~/.claude/history.jsonl): 사람이 친 글과 시각. 대화 기록보다 오래 남는다"""
+    out = []
+    try:
+        fh = open(path, encoding='utf8', errors='replace')
+    except OSError:
+        return out
+    with fh:
+        for line in fh:
+            try:
+                e = json.loads(line)
+                ms = num(e.get('timestamp'))
+                out.append((datetime.fromtimestamp(ms / 1000, timezone.utc) if ms else None, str(e.get('display') or '')))
+            except (ValueError, AttributeError, OSError, OverflowError):
+                continue
+    return out
+
+
+def scan(pdir, days=30, until=None, plugins=(), servers=()):
     """대화 기록 폴더를 읽어 막힘·사용·실림·시작 토큰을 센다. until(ISO)이 없으면 지금 기준"""
     end = parse_ts(until) if until else datetime.now(timezone.utc)
     if end is None:
         raise ValueError('기준 시각을 읽지 못했습니다: %r (예: 2026-12-21T12:00:00Z)' % until)
     begin = end - timedelta(days=days)
-    src = Names(plugins)
+    src = Names(plugins, servers)
     files = sorted(glob.glob(os.path.join(pdir, '*', '*.jsonl')) + glob.glob(os.path.join(pdir, '*', '*', 'subagents', '*.jsonl')))
+    cov = dict(files=0, files_failed=0, lines_skipped=0, attachments=Counter(), listings=0)
+    # 1차: 같은 줄이 여러 파일에 있으면(이어 연 세션의 복사본) 가장 먼저 시작한 파일의 것으로 — 파일 이름 순서와 무관하게
+    first_ts_of, owner = {}, {}
+    stem = {os.path.splitext(os.path.basename(f))[0]: f for f in files if '/subagents/' not in f.replace(os.sep, '/')}
+    for f in files:
+        try:
+            fh = open(f, encoding='utf8', errors='replace')
+        except OSError:
+            continue
+        keys, ft = [], None
+        with fh:
+            for line in fh:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict):
+                    continue
+                t = parse_ts(e.get('timestamp')) if e.get('timestamp') else None
+                if t and (ft is None or t < ft):
+                    ft = t
+                k = _line_key(e)
+                if k:
+                    keys.append((k, stem.get(str(e.get('sessionId') or ''))))
+        first_ts_of[f] = ft
+        rank = (ft or end, f)
+        for k, home in keys:
+            if home:                       # 줄이 원래 속한 세션 파일(sessionId)이 있으면 그 파일이 주인 — 이어 연 세션은 복사본
+                owner[k] = (datetime.min.replace(tzinfo=timezone.utc), home)
+            elif k not in owner or rank < owner[k]:
+                owner[k] = rank            # 없으면 먼저 시작한 파일(같으면 경로 순 — 알려진 한계)
     blocks, answer_blocks = [], []
-    uses, last_used, invoked, injected, loaded = Counter(), {}, Counter(), Counter(), Counter()
-    bare_typed = Counter()       # 접두 없이 친 /명령(나중에 skill 목록으로 주인을 찾는다)
-    bare_owner = defaultdict(set)
-    starts, sessions, auto_sessions, errors_other = [], 0, Counter(), 0
-    seen = set()
-    orig_names = {}
+    uses, last_used, invoked, injected = Counter(), {}, Counter(), Counter()
+    maybe = defaultdict(set)     # 사용됐을 수도 있음(이름이 모호한 /명령 등): 출처 → 이유
+    bare_typed = Counter()
+    bare_owner, plain_names, orig_names, cwds = defaultdict(set), set(), {}, set()
+    recs = []
+    seen_ids = set()
 
     def use(s, ts, inside):
         if not s:
             return
         if inside:
             uses[s] += 1
-        if ts and ts > last_used.get(s, ''):
-            last_used[s] = ts
+        t = parse_ts(ts)
+        if t and (s not in last_used or t > last_used[s]):
+            last_used[s] = t
 
     for f in files:
         rel = f.replace(os.sep, '/')
         sub = '/subagents/' in rel or os.path.basename(f).startswith('agent-')
         proj = rel.split('/')[-4] if '/subagents/' in rel else rel.split('/')[-2]
-        tool_by_id, here = {}, set()
-        first, first_ts, copied_start, entry, first_text = None, None, None, None, None
-        inside_any = False
-        for line in open(f, encoding='utf8', errors='replace'):
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(e, dict):
-                continue
-            entry = entry or e.get('entrypoint')
-            uid = e.get('uuid')
-            if uid:
-                if ('l', uid) in seen:          # 이어 연 세션이 복사해 둔 앞 기록: 한 번만 센다
-                    if copied_start is None:
-                        copied_start = True
-                    continue
-                seen.add(('l', uid))
-                if copied_start is None and e.get('type') in ('user', 'assistant'):
-                    copied_start = False
-            raw_ts = e.get('timestamp')
-            t = parse_ts(raw_ts) if raw_ts else None
-            if e.get('type') in ('user', 'assistant', 'attachment') and t is None:
-                continue                         # 시각 없는 줄은 기간을 알 수 없어 세지 않는다
-            if t is not None and first_ts is None:
-                first_ts = t
-            inside = t is not None and begin <= t <= end
-            inside_any = inside_any or inside
-            side = bool(e.get('isSidechain')) or sub
-            auto = str(entry or '').startswith('sdk')   # 프로그램이 띄운 세션(claude -p 등): 사용·막힘은 세고, 시작 토큰·실림은 사람 세션만
-            if auto and first_text is None and e.get('type') == 'user' and isinstance((e.get('message') or {}).get('content'), str):
-                first_text = e['message']['content'].strip()[:60]
-            a = e.get('attachment')
-            if isinstance(a, dict) and inside:
-                at = a.get('type')
-                names = []
-                if at == 'skill_listing' and not side:
-                    names = [m.group(1).rstrip(':') for ln in str(a.get('content') or '').splitlines() for m in [LIST_RE.match(ln)] if m]
-                    names += list(a.get('names') or [])
-                elif at == 'agent_listing_delta' and not side:
-                    names = list(a.get('addedTypes') or [])
-                elif at == 'deferred_tools_delta' and not side:
-                    names = [str(x).split(':', 1)[0] for x in (a.get('addedNames') or a.get('addedLines') or [])]
-                elif at == 'mcp_instructions_delta' and not side:
-                    names = ['mcp__%s__x' % norm_server(x) for x in (a.get('addedNames') or [])]
-                    for x in a.get('addedNames') or []:
-                        orig_names[norm_server(x)] = str(x)   # 끄는 설정에는 원래 이름이 필요하다(claude.ai 연결 등)
-                elif at == 'invoked_skills':
-                    for sk in a.get('skills') or []:
-                        p = str((sk or {}).get('path') or '')
-                        if p.startswith('plugin:'):
-                            invoked['plugin:' + p.split(':')[1]] += 1
-                elif at == 'hook_additional_context':
-                    for k in a.get('hookKinds') or []:
-                        m = re.search(r'([\w.-]+)@[\w.-]+', str(k))
-                        if m:
-                            injected['plugin:' + norm_server(m.group(1))] += 1
-                elif at == 'hook_blocking_error':
-                    be = a.get('blockingError') if isinstance(a.get('blockingError'), dict) else {}
-                    answer_blocks.append((raw_ts or '', proj, a.get('hookEvent') or a.get('hookName') or '?',
-                                          str(be.get('command') or ''), _first_sentence(str(be.get('blockingError') or ''), 60)))
-                for nm in names:
-                    s = src(nm)
-                    if s:
-                        here.add(s)
-                    if ':' in nm and not nm.startswith('mcp__'):
-                        bare_owner[nm.split(':', 1)[1]].add(nm.split(':', 1)[0])
-            m = e.get('message')
-            if not isinstance(m, dict):
-                continue
-            if e.get('type') == 'assistant':
-                if first is None and not side and isinstance(m.get('usage'), dict):
-                    u = m['usage']
-                    tot = sum(int(u.get(k) or 0) for k in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
-                    if tot > 0:                  # 합성 응답(토큰 0)은 건너뛰고 다음 진짜 응답을 본다
-                        first = tot
-                for b in m.get('content') or []:
-                    if not (isinstance(b, dict) and b.get('type') == 'tool_use'):
+        R = dict(sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
+                 started=first_ts_of.get(f))
+        tool_by_id = {}
+        try:
+            fh = open(f, encoding='utf8', errors='replace')
+        except OSError:
+            cov['files_failed'] += 1
+            continue
+        cov['files'] += 1
+        with fh:
+            for line in fh:
+                try:
+                    e = json.loads(line)
+                    if not isinstance(e, dict):
                         continue
-                    nm = b.get('name', '')
-                    inp = b.get('input') if isinstance(b.get('input'), dict) else {}
-                    if b.get('id'):
-                        tool_by_id[b['id']] = (nm, inp)
-                        if ('u', b['id']) in seen:
-                            continue
-                        seen.add(('u', b['id']))
-                    if nm == 'Skill':
-                        use(src(inp.get('skill')), raw_ts, inside)
-                    elif nm in ('Agent', 'Task'):
-                        use(src(inp.get('subagent_type')), raw_ts, inside)
-                    elif nm in ('ReadMcpResourceTool', 'ListMcpResourcesTool') and inp.get('server'):
-                        use('mcp:' + norm_server(inp['server']), raw_ts, inside)
-                    else:
-                        use(src(nm), raw_ts, inside)
-            elif e.get('type') == 'user':
-                c = m.get('content')
-                if not side and not e.get('isMeta') and not e.get('isCompactSummary'):
-                    typed = _text(c) if not isinstance(c, list) else '\n'.join(_text(x.get('text', '')) for x in c if isinstance(x, dict) and x.get('type') == 'text')
-                    if typed.lstrip().startswith('<command-'):   # 사람이 친 명령은 메시지 맨 앞에 온다(붙여 넣은 기록 속 명령은 아님)
-                        cm = CMD_RE.search(typed)
-                        if cm:
-                            if ':' in cm.group(1):
-                                use(src(cm.group(1)), raw_ts, inside)
-                            elif inside:
-                                bare_typed[cm.group(1)] += 1
-                if isinstance(c, list) and inside:
-                    for b in c:
-                        if not (isinstance(b, dict) and b.get('type') == 'tool_result' and b.get('is_error')):
-                            continue
-                        tid = b.get('tool_use_id')
-                        if tid:
-                            if ('b', tid) in seen:
+                    R['entry_any'] = R['entry_any'] or e.get('entrypoint')
+                    k = _line_key(e)
+                    copy = bool(k) and owner.get(k, (None, f))[1] != f
+                    if R['copied_start'] is None and e.get('type') in ('user', 'assistant') and not e.get('isMeta'):
+                        R['copied_start'] = copy
+                    if copy:
+                        continue
+                    R['entry'] = R['entry'] or e.get('entrypoint')
+                    raw_ts = e.get('timestamp')
+                    t = parse_ts(raw_ts) if raw_ts else None
+                    if e.get('type') in ('user', 'assistant', 'attachment') and t is None:
+                        continue                 # 시각 없는 줄은 기간을 알 수 없어 세지 않는다
+                    inside = t is not None and begin <= t <= end
+                    R['inside'] = R['inside'] or inside
+                    if e.get('cwd') and inside:
+                        cwds.add(str(e['cwd']))
+                    side = bool(e.get('isSidechain')) or sub
+                    if R['first_text'] is None and not side:
+                        R['first_text'] = _first_user_text(e)
+                    a = e.get('attachment')
+                    if isinstance(a, dict):
+                        at = a.get('type')
+                        cov['attachments'][str(at)] += 1
+                        names = []
+                        if at == 'skill_listing' and not side:
+                            cov['listings'] += 1
+                            names = [m.group(1).rstrip(':') for ln in str(a.get('content') or '').splitlines() for m in [LIST_RE.match(ln)] if m]
+                            names += [str(x) for x in (a.get('names') or [])]
+                        elif at == 'agent_listing_delta' and not side:
+                            names = [str(x) for x in (a.get('addedTypes') or [])]
+                        elif at == 'deferred_tools_delta' and not side:
+                            names = [str(x).split(':', 1)[0] for x in (a.get('addedNames') or a.get('addedLines') or [])]
+                        elif at == 'mcp_instructions_delta' and not side:
+                            for x in a.get('addedNames') or []:
+                                orig_names[norm_server(x)] = str(x)   # 끄는 설정에는 원래 이름이 필요하다(claude.ai 연결 등)
+                                names.append('mcp__%s__x' % norm_server(x))
+                        elif at == 'invoked_skills' and inside:
+                            for sk in a.get('skills') or []:
+                                p = str(sk.get('path') or '') if isinstance(sk, dict) else ''
+                                if p.startswith('plugin:') and p.count(':') >= 2:
+                                    invoked['plugin:' + norm_server(p.split(':')[1])] += 1
+                        elif at == 'hook_additional_context' and inside and not side:
+                            for kd in a.get('hookKinds') or []:
+                                m = re.search(r'([\w.-]+)@[\w.-]+', str(kd))
+                                if m:
+                                    injected['plugin:' + norm_server(m.group(1))] += 1
+                        elif at == 'hook_blocking_error' and inside:
+                            be = a.get('blockingError') if isinstance(a.get('blockingError'), dict) else {}
+                            answer_blocks.append((raw_ts or '', proj, str(a.get('hookEvent') or a.get('hookName') or '?'),
+                                                  str(be.get('command') or ''), _first_sentence(str(be.get('blockingError') or ''), 60)))
+                        for nm in names:
+                            s = src(nm)
+                            if s:
+                                R['here'].add(s)
+                            if ':' in nm and not nm.startswith('mcp__'):
+                                bare_owner[nm.split(':', 1)[1]].add(norm_server(nm.split(':', 1)[0]))
+                            elif not nm.startswith('mcp__'):
+                                plain_names.add(nm)
+                    m = e.get('message')
+                    if not isinstance(m, dict):
+                        continue
+                    if e.get('type') == 'assistant':
+                        if R['first'] is None and not side and usage_total(m.get('usage')) > 0:
+                            R['first'] = usage_total(m.get('usage'))   # 합성 응답(토큰 0)은 건너뛰고 다음 진짜 응답
+                        for b in m.get('content') or []:
+                            if not (isinstance(b, dict) and b.get('type') == 'tool_use'):
                                 continue
-                            seen.add(('b', tid))
-                        pb = parse_block(_text(b.get('content')))
-                        if not pb or pb[0] not in BLOCKING:
-                            errors_other += 1
-                            continue
-                        nm, inp = tool_by_id.get(tid, (pb[1], {}))
-                        tgt = os.path.basename(str(inp.get('file_path') or '')) or str(inp.get('command') or '')[:60]
-                        blocks.append((raw_ts or '', proj, nm, tgt, pb[2], pb[3] or ''))
-        if sub:
+                            nm = str(b.get('name', ''))
+                            inp = b.get('input') if isinstance(b.get('input'), dict) else {}
+                            if b.get('id'):
+                                tool_by_id[b['id']] = (nm, inp)
+                                if ('u', b['id']) in seen_ids:
+                                    continue
+                                seen_ids.add(('u', b['id']))
+                            if nm == 'Skill':
+                                use(src(inp.get('skill')), raw_ts, inside)
+                            elif nm in ('Agent', 'Task'):
+                                use(src(inp.get('subagent_type')), raw_ts, inside)
+                            elif nm in ('ReadMcpResourceTool', 'ListMcpResourcesTool') and inp.get('server'):
+                                sv = str(inp['server'])
+                                use(src(sv) if sv.startswith('plugin:') else 'mcp:' + norm_server(sv), raw_ts, inside)
+                            else:
+                                use(src(nm), raw_ts, inside)
+                    elif e.get('type') == 'user':
+                        c = m.get('content')
+                        if not side and not e.get('isMeta') and not e.get('isCompactSummary'):
+                            typed = _text(c) if not isinstance(c, list) else '\n'.join(_text(x.get('text', '')) for x in c if isinstance(x, dict) and x.get('type') == 'text')
+                            if typed.lstrip().startswith('<command-'):   # 사람이 친 명령은 메시지 맨 앞(붙여 넣은 기록 속 명령은 아님)
+                                cm = CMD_RE.search(typed)
+                                if cm:
+                                    cmd = cm.group(1).lstrip('/')
+                                    if cmd.startswith('mcp__'):
+                                        use('mcp:' + cmd[len('mcp__'):].split('__', 1)[0], raw_ts, inside)
+                                    elif ':' in cmd:
+                                        use(src(cmd), raw_ts, inside)
+                                    elif inside:
+                                        bare_typed[cmd] += 1
+                        if isinstance(c, list) and inside:
+                            for b in c:
+                                if not (isinstance(b, dict) and b.get('type') == 'tool_result' and b.get('is_error')):
+                                    continue
+                                tid = b.get('tool_use_id')
+                                if tid:
+                                    if ('b', tid) in seen_ids:
+                                        continue
+                                    seen_ids.add(('b', tid))
+                                pb = parse_block(_text(b.get('content')))
+                                if not pb or pb[0] not in BLOCKING:
+                                    continue
+                                nm, inp = tool_by_id.get(tid, (pb[1], {}))
+                                tgt = os.path.basename(str(inp.get('file_path') or '')) or str(inp.get('command') or '')[:60]
+                                blocks.append((raw_ts or '', proj, nm, tgt, pb[2], pb[3] or '', pb[0], str(inp.get('command') or '')))
+                except (AttributeError, TypeError, ValueError, KeyError):
+                    cov['lines_skipped'] += 1
+        recs.append(R)
+    # 접두 없이 친 /명령: 목록에서 주인이 하나뿐이고 내 skill·기본 명령과 겹치지 않을 때만 그 플러그인의 사용. 모호하면 "사용됐을 수도"
+    for cmd, n in sorted(bare_typed.items()):
+        own = bare_owner.get(cmd) or set()
+        if len(own) == 1 and cmd not in plain_names:
+            uses['plugin:' + next(iter(own))] += n
+        else:
+            for o in own:
+                maybe['plugin:' + o].add('같은 이름의 /%s 명령을 %d번 침(어느 쪽인지 모름)' % (cmd, n))
+    # 사람 세션 / 프로그램이 띄운 세션
+    firsts = Counter(R['first_text'] for R in recs if not R['sub'] and R['inside'] and R['first_text'])
+    sessions, auto, starts, loaded = 0, Counter(), [], Counter()
+    for R in recs:
+        if R['sub'] or not R['inside']:
             continue
-        if str(entry or '').startswith('sdk'):
-            if inside_any:
-                auto_sessions[first_text or '(첫 글 없음)'] += 1
-            continue
-        if not inside_any:
+        ent = str(R['entry'] or R['entry_any'] or '')
+        if ent.startswith('sdk') or (R['first_text'] and firsts[R['first_text']] >= AUTO_REPEAT):
+            auto[R['first_text'] or '(첫 글 없음)'] += 1
             continue
         sessions += 1
-        for s in here:
+        for s in R['here']:
             loaded[s] += 1
-        if first and copied_start is not True and first_ts is not None and first_ts >= begin:
-            starts.append(first)             # 기간 안에서 시작한(이어 연 것이 아닌) 세션의 진짜 시작만
-    for cmd, n in bare_typed.items():
-        owners_ = bare_owner.get(cmd) or set()
-        if len(owners_) == 1:
-            uses['plugin:' + next(iter(owners_))] += n
-    return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, auto_sessions=dict(auto_sessions),
+        if R['first'] and R['copied_start'] is not True and R['started'] is not None and R['started'] >= begin:
+            starts.append(R['first'])      # 기간 안에서 시작한(이어 연 것이 아닌) 세션의 진짜 시작만
+    cov['attachments'] = dict(sorted(cov['attachments'].items()))
+    return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, auto_sessions=dict(sorted(auto.items())),
+                all_program=bool(auto) and sessions == 0,
                 blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), uses=dict(sorted(uses.items())),
-                last_used=dict(sorted(last_used.items())), invoked=dict(sorted(invoked.items())), injected=dict(sorted(injected.items())),
-                loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), starts=starts,
-                start_median=int(statistics.median(starts)) if starts else None, errors_other=errors_other)
+                last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
+                injected=dict(sorted(injected.items())), maybe={k: sorted(v) for k, v in sorted(maybe.items())},
+                loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), cwds=sorted(cwds),
+                starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov)
 
 
 # ---------------- 설치 정보 ----------------
 def installed_plugins(plugins_json, settings_files):
-    """플러그인 이름 → {ids, enabled, paths, scopes, features}. 켜짐은 설정 파일들의 enabledPlugins(나중 것이 이긴다)"""
+    """플러그인 이름 → {ids, enabled, paths, scopes, features, hook_files}. 켜짐은 설정 파일들의 enabledPlugins(나중 것이 이긴다)"""
     enabled = {}
     for sf in settings_files:
-        try:
-            s = json.load(open(sf, encoding='utf8'))
-        except (OSError, ValueError):
-            continue
-        for k, v in (s.get('enabledPlugins') or {}).items():
-            enabled[k] = bool(v)
-    try:
-        d = json.load(open(plugins_json, encoding='utf8'))
-    except (OSError, ValueError):
-        d = {}
+        s = load_json(sf) or {}
+        ep = s.get('enabledPlugins')
+        for k, v in (ep.items() if isinstance(ep, dict) else []):
+            enabled[str(k)] = bool(v)
+    d = load_json(plugins_json) or {}
     out = {}
-    for pid, recs in ((d.get('plugins') if isinstance(d.get('plugins'), dict) else {}) or {}).items():
+    pl = d.get('plugins') if isinstance(d.get('plugins'), dict) else {}
+    for pid, recs in sorted(pl.items()):
         if not isinstance(recs, list):
             continue
         P = out.setdefault(norm_server(pid.split('@', 1)[0]), dict(ids=[], enabled=False, paths=[], scopes=set()))
@@ -298,9 +405,9 @@ def installed_plugins(plugins_json, settings_files):
         P['enabled'] = P['enabled'] or enabled.get(pid, False)
         for r in recs:
             if isinstance(r, dict) and r.get('installPath'):
-                P['paths'].append(r['installPath'])
-                P['scopes'].add(r.get('scope') or 'user')
-    for k, v in enabled.items():            # 설치 기록에 없어도 켜 둔 것
+                P['paths'].append(str(r['installPath']))
+                P['scopes'].add(str(r.get('scope') or 'user'))
+    for k, v in sorted(enabled.items()):     # 설치 기록에 없어도 켜 둔 것
         if v:
             P = out.setdefault(norm_server(k.split('@', 1)[0]), dict(ids=[], enabled=True, paths=[], scopes={'user'}))
             P['enabled'] = True
@@ -308,76 +415,180 @@ def installed_plugins(plugins_json, settings_files):
                 P['ids'].append(k)
     for P in out.values():
         P['scopes'] = sorted(P['scopes'])
-        P['features'] = sorted({f for p in P['paths'] for f in _features(p)})
+        P['hook_files'], feats = [], set()
+        for p in P['paths']:
+            hf, fs = _plugin_parts(p)
+            P['hook_files'] += hf
+            feats |= fs
+        P['features'] = sorted(feats)
     return out
 
 
-def _features(path):
-    """그 플러그인이 부르지 않아도 도는 것(hook·LSP·출력 스타일·상태 줄)"""
-    f = []
-    if os.path.isfile(os.path.join(path, 'hooks', 'hooks.json')):
-        f.append('hook')
-    if os.path.isfile(os.path.join(path, '.lsp.json')):
-        f.append('LSP')
-    if os.path.isdir(os.path.join(path, 'output-styles')):
-        f.append('출력 스타일')
-    try:
-        pj = json.load(open(os.path.join(path, '.claude-plugin', 'plugin.json'), encoding='utf8'))
-        for k, lab in (('hooks', 'hook'), ('lspServers', 'LSP'), ('outputStyles', '출력 스타일'), ('statusLine', '상태 줄')):
-            if pj.get(k):
-                f.append(lab)
-    except (OSError, ValueError, AttributeError):
-        pass
-    return f
+def _plugin_parts(path):
+    """플러그인 폴더 → (hook 정의 파일들, 부르지 않아도 도는 기능)"""
+    hf, f = [], set()
+    pj = load_json(os.path.join(path, '.claude-plugin', 'plugin.json')) or {}
+    h = pj.get('hooks')
+    cand = [os.path.join(path, 'hooks', 'hooks.json')]
+    for x in (h if isinstance(h, list) else [h]):
+        if isinstance(x, str):
+            cand.append(os.path.normpath(os.path.join(path, x)))
+        elif isinstance(x, dict) and x:
+            f.add('hook')
+    for c in cand:
+        if os.path.isfile(c) and c not in hf:
+            hf.append(c)
+            f.add('hook')
+    if os.path.isfile(os.path.join(path, '.lsp.json')) or pj.get('lspServers'):
+        f.add('LSP')
+    if os.path.isdir(os.path.join(path, 'output-styles')) or pj.get('outputStyles'):
+        f.add('출력 스타일')
+    if pj.get('statusLine'):
+        f.add('상태 줄')
+    return hf, f
 
 
-def mcp_servers(claude_json):
+def mcp_servers(claude_json, project_mcp_files=()):
     """사용자가 넣은 MCP 서버: 도구 이름 꼴 → (원래 이름, 범위 'user'|'project')"""
-    try:
-        d = json.load(open(claude_json, encoding='utf8'))
-    except (OSError, ValueError):
-        return {}
+    d = load_json(claude_json) or {}
     out = {}
-    for v in (d.get('projects') or {}).values():
-        if isinstance(v, dict):
-            for n in (v.get('mcpServers') or {}):
-                out[norm_server(n)] = (n, 'project')
-    for n in (d.get('mcpServers') or {}):
-        out[norm_server(n)] = (n, 'user')
+    for v in (d.get('projects') or {}).values() if isinstance(d.get('projects'), dict) else []:
+        if isinstance(v, dict) and isinstance(v.get('mcpServers'), dict):
+            for n in v['mcpServers']:
+                out[norm_server(n)] = (str(n), 'project')
+    for pf in project_mcp_files:
+        m = (load_json(pf) or {}).get('mcpServers')
+        for n in (m if isinstance(m, dict) else {}):
+            out[norm_server(n)] = (str(n), 'project')
+    if isinstance(d.get('mcpServers'), dict):
+        for n in d['mcpServers']:
+            out[norm_server(n)] = (str(n), 'user')
     return out
 
 
-def user_hook_scripts(settings_files):
-    """설정 파일의 hook 명령이 가리키는 스크립트 파일(있는 것만)"""
+# ---------------- hook 후보 ----------------
+def _expand(cmd, plugin_root=None, project=None):
+    s = str(cmd or '').replace('\\', '/')
+    if plugin_root:
+        s = s.replace('${CLAUDE_PLUGIN_ROOT}', plugin_root).replace('$CLAUDE_PLUGIN_ROOT', plugin_root)
+    if project:
+        s = s.replace('${CLAUDE_PROJECT_DIR}', project).replace('$CLAUDE_PROJECT_DIR', project)
+    return os.path.expanduser(os.path.expandvars(s))
+
+
+def _hook_entries(defn):
+    """hooks 정의(JSON) → [(때, matcher, hook dict)]"""
+    h = defn.get('hooks') if isinstance(defn.get('hooks'), dict) else defn
     out = []
-    for sf in settings_files:
-        try:
-            s = json.load(open(sf, encoding='utf8'))
-        except (OSError, ValueError):
-            continue
-        for groups in (s.get('hooks') or {}).values():
-            for g in groups or []:
-                for h in (g or {}).get('hooks') or []:
-                    for tok in re.findall(r'[~\w./-]+', str((h or {}).get('command') or '')):
-                        p = os.path.expanduser(tok)
-                        if '/' in tok and os.path.isfile(p):
-                            out.append((sf, p))
+    for ev, groups in (h.items() if isinstance(h, dict) else []):
+        for g in groups if isinstance(groups, list) else []:
+            if not isinstance(g, dict):
+                continue
+            for x in g.get('hooks') if isinstance(g.get('hooks'), list) else []:
+                if isinstance(x, dict):
+                    out.append((str(ev), g.get('matcher'), x))
     return out
 
 
-def plugin_files(plugins, user_scripts=()):
-    files = []
+def registered_hooks(plugins, settings_files, project_dirs=()):
+    """실제로 등록된 hook 목록: [{owner, file, event, matcher, if, text, scripts}] 와 읽지 못한 설정 파일"""
+    hooks, unread = [], []
+
+    def add(owner, file, defn, root=None, proj=None):
+        for ev, mt, x in _hook_entries(defn):
+            parts = [str(x.get('command') or '')] + [str(a) for a in (x.get('args') or []) if isinstance(x.get('args'), list)]
+            text = _expand(' '.join(parts), root, proj)
+            scripts = sorted({t for t in re.findall(r'[^\s\'"`;|&<>()]+', text) if '/' in t and os.path.isfile(t)})
+            hooks.append(dict(owner=owner, file=file, event=ev, matcher=mt, cond=x.get('if'), status=str(x.get('statusMessage') or ''),
+                              text=text, scripts=scripts, root=root))
+
     for name, P in sorted(plugins.items()):
         if not P['enabled']:
             continue
-        for root in P['paths']:
+        for hf in P['hook_files']:
+            d = load_json(hf)
+            if d is None:
+                unread.append(hf)
+                continue
+            root = os.path.dirname(os.path.dirname(hf)) if os.path.basename(os.path.dirname(hf)) == 'hooks' else os.path.dirname(hf)
+            for p in P['paths']:
+                if hf.startswith(p):
+                    root = p
+            add('plugin:' + name, hf, d, root)
+    for sf in settings_files:
+        if not os.path.exists(sf):
+            continue
+        d = load_json(sf)
+        if d is None:
+            unread.append(sf)
+            continue
+        proj = None
+        for pd in project_dirs:
+            if sf.startswith(os.path.join(pd, '.claude') + os.sep):
+                proj = pd
+        add('설정:' + sf, sf, d, None, proj)
+    return hooks, unread
+
+
+def _matches(h, event, tool, command):
+    if h['event'] != event:
+        return False
+    mt = h['matcher']
+    if mt not in (None, '', '*'):
+        try:
+            if not re.fullmatch(str(mt), str(tool)):
+                return False
+        except re.error:
+            if str(mt) != str(tool):
+                return False
+    cond = h.get('cond')
+    if isinstance(cond, str):
+        m = re.match(r'(\w+)\((.*)\)$', cond.strip())
+        if m and (m.group(1) != tool or (command and not fnmatch.fnmatchcase(command, m.group(2)))):
+            return False
+    return True
+
+
+def hook_candidates(event, tool, title, cmd, command, hooks, plugins, cache):
+    """막힘 하나 → (후보 주인들, 유력한 주인 또는 None, 근거)"""
+    cands = [h for h in hooks if _matches(h, event, tool, command)]
+    owners = sorted({h['owner'] for h in cands})
+    if not owners:
+        return [], None, '이 때·도구에 걸리는 hook을 등록된 곳에서 찾지 못함'
+    hit = set()
+    if cmd:
+        c = _expand(cmd)
+        hit = {h['owner'] for h in cands if c and (c in h['text'] or any(s in c for s in h['scripts']))}
+    elif title and title.lower() not in GENERIC and len(title) >= 4:
+        for h in cands:
+            if title in h['text'] or title in h['status']:
+                hit.add(h['owner'])
+                continue
+            files = list(h['scripts'])
+            if h['owner'].startswith('plugin:'):
+                files += _plugin_scripts(plugins[h['owner'][7:]]['paths'], cache)
+            if any(title in _read(p, cache) for p in files):
+                hit.add(h['owner'])
+    if len(hit) == 1:
+        return owners, next(iter(hit)), '막을 때 나온 글이 이 후보에만 있음'
+    if len(owners) == 1:
+        return owners, owners[0], '이 때·도구에 걸리는 hook이 이것 하나뿐'
+    return owners, None, '후보 %d개 — 어느 것인지 기록만으로는 알 수 없음' % len(owners)
+
+
+def _plugin_scripts(paths, cache):
+    key = ('dir',) + tuple(paths)
+    if key not in cache:
+        out = []
+        for root in paths:
             for r, dirs, fs in os.walk(root):
                 dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
-                files += [('plugin:' + name, os.path.join(r, x)) for x in sorted(fs) if x.endswith(SCRIPT_EXT)]
-    return files + [('설정:' + sf, p) for sf, p in user_scripts]
+                out += [os.path.join(r, x) for x in sorted(fs) if x.endswith(SCRIPT_EXT)]
+        cache[key] = out
+    return cache[key]
 
 
-def _read(p, cache={}):
+def _read(p, cache):
     if p not in cache:
         try:
             cache[p] = open(p, encoding='utf8', errors='ignore').read() if os.path.getsize(p) <= 2000000 else ''
@@ -386,35 +597,19 @@ def _read(p, cache={}):
     return cache[p]
 
 
-def unique_owner(text, files):
-    """그 글이 켜 둔 플러그인·사용자 hook 스크립트 중 딱 한 곳에만 있으면 그 주인, 아니면 None"""
-    if not text or text.lower() in GENERIC or len(text) < 4:
+def auto_owner(text, plugins, hooks, cache):
+    """프로그램이 띄운 세션의 첫 글 앞부분이 켜 둔 플러그인·사용자 hook 중 딱 한 곳에만 있으면 그 주인"""
+    t = (text or '')[:30]
+    if len(t) < 10:
         return None
-    hits = {o for o, p in files if text in _read(p)}
-    return next(iter(hits)) if len(hits) == 1 else None
-
-
-def attribute_auto(auto_sessions, files):
-    """자동 실행 세션(같은 첫 글로 3번 넘게 시작)을 띄운 플러그인: 첫 글 앞부분이 한 곳에만 있을 때"""
-    return {t: unique_owner(t[:30], files) for t, n in auto_sessions.items() if n >= 3}
-
-
-def attribute_hooks(blocks, plugins, user_scripts):
-    """막힘마다 주인: 명령 경로가 있으면 경로로, 아니면 제목 글이 켜 둔 플러그인·사용자 hook 스크립트 중 한 곳에만 있을 때만.
-    흔한 낱말 제목·여러 곳에서 걸림·못 찾음은 주인 없음(None)"""
-    out, files = {}, plugin_files(plugins, user_scripts)
-    for b in blocks:
-        title, cmd = b[4], b[5]
-        if (title, cmd) in out:
-            continue
-        owner = None
-        if cmd:
-            m = re.search(r'/plugins/cache/[^/]+/([^/]+)/', cmd)
-            owner = ('plugin:' + norm_server(m.group(1))) if m else next((o for o, p in files if o.startswith('설정:') and p in os.path.expanduser(cmd)), None)
-        else:
-            owner = unique_owner(title, files)
-        out[(title, cmd)] = owner
-    return out
+    hit = set()
+    for name, P in plugins.items():
+        if P['enabled'] and any(t in _read(p, cache) for p in _plugin_scripts(P['paths'], cache)):
+            hit.add('plugin:' + name)
+    for h in hooks:
+        if h['owner'].startswith('설정:') and (t in h['text'] or any(t in _read(s, cache) for s in h['scripts'])):
+            hit.add(h['owner'])
+    return next(iter(hit)) if len(hit) == 1 else None
 
 
 # ---------------- 끈 효과 실측 ----------------
@@ -426,23 +621,31 @@ def first_usage(stdout):
         except ValueError:
             continue
         if isinstance(e, dict) and e.get('type') == 'assistant':
-            u = (e.get('message') or {}).get('usage') or {}
-            v = sum(int(u.get(k) or 0) for k in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
+            v = usage_total((e.get('message') or {}).get('usage'))
             if v > 0:
                 return v
     return None
 
 
+def safe_env():
+    """실측용 환경: 감싸는 앱(Orca 등)이 넘긴 변수를 뺀다 — 측정 실행이 그 앱의 이벤트로 섞이지 않게"""
+    return {k: v for k, v in os.environ.items() if not (k.startswith('ORCA_') or k.startswith('CLAUDECODE') or k == 'CLAUDE_CODE_ENTRYPOINT')}
+
+
 def claude_runner(settings):
+    exe = shutil.which('claude')
+    if not exe:
+        return ''
     cwd = tempfile.mkdtemp(prefix='ad-measure-')
-    cmd = ['claude', '-p', 'ok라고만 답해', '--output-format', 'stream-json', '--verbose', '--no-session-persistence']
-    if settings:
-        cmd += ['--settings', json.dumps(settings)]
+    st = dict(settings or {}, disableAllHooks=True)   # 측정 실행에서 사람의 hook(알림·비용 기록·자동 요약 등)이 돌지 않게
+    cmd = [exe, '-p', 'ok라고만 답해', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--settings', json.dumps(st)]
     try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300)
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300, env=safe_env())
+        return p.stdout if p.returncode == 0 else ''
     except (OSError, subprocess.TimeoutExpired):
         return ''
-    return p.stdout if p.returncode == 0 else ''
+    finally:
+        shutil.rmtree(cwd, ignore_errors=True)
 
 
 def off_settings(source, plugins, servers):
@@ -454,6 +657,10 @@ def off_settings(source, plugins, servers):
     if n in servers:
         return {'deniedMcpServers': [{'serverName': servers[n][0]}]}
     return None
+
+
+def measure_plan(sources, repeat=2):
+    return dict(runs=2 + repeat * len(sources), sources=list(sources))
 
 
 def measure(sources, plugins, servers, runner=claude_runner, tolerance=0.02, repeat=2):
@@ -472,98 +679,170 @@ def measure(sources, plugins, servers, runner=claude_runner, tolerance=0.02, rep
         good = ok and v and all(v) and (max(v) - min(v)) <= tolerance * base
         saved = (base - int(statistics.median(v))) if good else None
         r['saved'] = saved if (saved is not None and saved > tolerance * base) else None
+        r['why'] = None if r['saved'] is not None else ('측정 실행 실패(로그인·claude 명령 확인)' if not (base1 and base2) or (v and not all(v))
+                                                       else '끄는 설정을 만들 수 없음' if not v else '흔들림보다 작은 차이')
     return dict(base=base, base_runs=[base1, base2], stable=ok, rows=rows)
 
 
 # ---------------- 처방 ----------------
-def can_off(s, plugins, servers):
+def how_off(s, plugins, servers):
+    """끄는 곳과 되돌리는 법(사람 말)"""
     if s.startswith('plugin:'):
-        P = plugins.get(s[len('plugin:'):])
-        return bool(P and P['enabled'])
-    n = s[len('mcp:'):]
-    return n in servers or n.startswith('claude_ai_')
+        P = plugins.get(s[7:]) or {}
+        ids = ', '.join('"%s"' % i for i in P.get('ids', []))
+        return dict(off='Claude Code에서 /plugin → 설치된 플러그인에서 끄기(또는 설정 파일 enabledPlugins의 %s 를 false로)' % ids,
+                    undo='같은 곳에서 다시 켜기(true)')
+    n = s[4:]
+    orig = servers.get(n, (n, ''))[0]
+    if n.startswith('claude_ai_'):
+        return dict(off='claude.ai → 설정 → 커넥터에서 "%s" 끄기(이 계정의 모든 Claude에 적용)' % orig, undo='같은 곳에서 다시 켜기')
+    return dict(off='Claude Code에서 /mcp → "%s" 끄기(Disable)' % orig, undo='같은 곳에서 다시 켜기(Enable)')
 
 
-def prescriptions(S, owners, plugins, servers, ab=None):
-    """처방: 실제 기록에 근거가 있는 것만. 숫자마다 확실한 정도(실측·알 수 없음)"""
+def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None):
+    """처방: 실제 기록에 근거가 있는 것만. '끄기'는 확실할 때만, 나머지는 '확인'과 그 이유"""
+    cache = {} if cache is None else cache
     rx = []
     groups = defaultdict(list)
     for b in S['blocks']:
-        groups[(b[4], b[5])].append(b)
-    for (title, cmd), bs in groups.items():
-        rx.append(dict(kind='block', act='확인', title=title or '(이유 없이 막음)', command=cmd or None,
-                       owner=owners.get((title, cmd)), count=len(bs), conf='실측',
+        groups[(b[6], b[2], b[4], b[5])].append(b)
+    for (ev, tool, title, cmd), bs in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0])):
+        owners, likely, basis = hook_candidates(ev, tool, title, cmd, bs[-1][7], hooks, plugins, cache)
+        rx.append(dict(kind='block', act='확인', title=title or '(이유 없이 막음)', event=ev, tool=tool, command=cmd or None,
+                       candidates=owners, likely=likely, basis=basis, unread_settings=unread, count=len(bs), conf='실측',
                        by_project=sorted(Counter(b[1] for b in bs).items(), key=lambda x: (-x[1], x[0])),
-                       by_tool=sorted(Counter(b[2] for b in bs).items(), key=lambda x: (-x[1], x[0])),
-                       recent=[list(b[:4]) for b in bs[-3:]]))
+                       recent=[list(b[:4]) for b in bs[-3:]],
+                       how='막는 hook은 실수를 지키는 장치일 수 있습니다. 후보 hook이 무엇을 지키는지 보고, 필요 없을 때만 그 hook을 끄세요(플러그인 전체를 끄면 그 안의 다른 hook도 꺼집니다).'))
     ag = defaultdict(list)
     for b in S['answer_blocks']:
         ag[(b[2], b[3])].append(b)
-    for (ev, cmd), bs in ag.items():
-        rx.append(dict(kind='answer_block', act='확인', title=cmd or ev, event=ev, count=len(bs), conf='실측', sample=bs[-1][4]))
-    saved = {r['source']: r['saved'] for r in (ab or {}).get('rows', [])}
-    blocked_owner = {r['owner'] for r in rx if r.get('owner')}
+    for (ev, name), bs in sorted(ag.items(), key=lambda x: (-len(x[1]), x[0])):
+        cands = [h for h in hooks if h['event'] == ev]
+        hit = sorted({h['owner'] for h in cands if name and (name == h['status'] or name in h['text'])})
+        owners = sorted({h['owner'] for h in cands})
+        likely = hit[0] if len(hit) == 1 else (owners[0] if len(owners) == 1 else None)
+        rx.append(dict(kind='answer_block', act='확인', title=(name if len(name) <= 60 else '(%s hook)' % ev), event=ev, count=len(bs),
+                       candidates=owners, likely=likely, conf='실측', sample=bs[-1][4],
+                       how='Claude가 답을 끝내려 할 때 hook이 다시 쓰게 했습니다. 일부러 둔 검사라면 그대로 두세요.'))
+    saved = {r['source']: r for r in (ab or {}).get('rows', [])}
     for s, n in S['loaded'].items():
-        if S['uses'].get(s, 0) or S['invoked'].get(s, 0) or not can_off(s, plugins, servers):
+        if S['uses'].get(s, 0) or S['invoked'].get(s, 0):
             continue
-        P = plugins.get(s[len('plugin:'):]) if s.startswith('plugin:') else None
-        feats = list(P['features']) if P else []
+        P = plugins.get(s[7:]) if s.startswith('plugin:') else None
+        if s.startswith('plugin:') and not (P and P['enabled']):
+            continue                                  # 꺼 둔 플러그인·모르는 것
+        if s.startswith('mcp:') and s[4:] not in servers and not s[4:].startswith('claude_ai_'):
+            continue                                  # Claude 앱이 스스로 넣는 도구(사용자가 끌 수 없음)
+        why = []
+        if P:
+            why += ['%s 있음(부르지 않아도 돎, 끄면 함께 꺼짐)' % f for f in P['features']]
+            if len(P['ids']) > 1:
+                why.append('같은 이름 플러그인이 %d개(%s)' % (len(P['ids']), ', '.join(P['ids'])))
+            if any(sc != 'user' for sc in P['scopes']):
+                why.append('프로젝트 범위로 설치됨(그 프로젝트 설정에서 끔)')
         if S['injected'].get(s):
-            feats.append('시작 글 %d번' % S['injected'][s])
-        last = S['last_used'].get(s)
-        base = dict(source=s, sessions_loaded=n, uses=0, conf_uses='실측', last_used=last, also_blocks=s in blocked_owner)
-        if feats:
-            rx.append(dict(base, kind='works_quietly', act='확인', features=feats))
-        elif last:
-            rx.append(dict(base, kind='stale', act='확인'))
+            why.append('세션 시작 글 %d번 넣음' % S['injected'][s])
+        why += S['maybe'].get(s, [])
+        if S['last_used'].get(s):
+            why.append('기간 전에 쓴 기록 있음(마지막 %s)' % S['last_used'][s][:10])
+        h = hist_trace(s, hist)
+        if h:
+            why.append('입력 기록에 흔적(%s)' % h)
+        if s.startswith('mcp:'):
+            n_ = s[4:]
+            if n_ not in servers:
+                why.append('끌 때 쓸 원래 이름을 모름')
+            elif servers[n_][1] != 'user':
+                why.append('프로젝트에만 넣은 서버(그 프로젝트 설정에서 끔)')
+        if not S['coverage']['listings']:
+            why.append('시작 목록 기록이 없어 판단 못 함')
+        base = dict(source=s, sessions_loaded=n, sessions=S['sessions'], uses=0, conf_uses='실측', how=how_off(s, plugins, servers))
+        if why:
+            rx.append(dict(base, kind='check', act='확인', reasons=why))
         else:
-            v = saved.get(s)
-            rx.append(dict(base, kind='unused', act='끄기', saved=v, conf_saved='실측' if v is not None else '알 수 없음',
-                           scope=(servers.get(s[4:], ('', 'user'))[1] if s.startswith('mcp:') else 'user')))
-    order = {'block': 0, 'answer_block': 1, 'unused': 2, 'works_quietly': 3, 'stale': 4}
-    key = lambda r: (order[r['kind']], -(r.get('count') or 0), -(r.get('saved') or 0), -(r.get('sessions_loaded') or 0), r.get('source') or r.get('title') or '')
-    return sorted(rx, key=key)
+            m = saved.get(s) or {}
+            rx.append(dict(base, kind='unused', act='끄기', saved=m.get('saved'), conf_saved='실측' if m.get('saved') is not None else '알 수 없음',
+                           measure_note=m.get('why')))
+    return rx
 
 
-def run(projects_dir, plugins_json, settings_files, claude_json, days=30, until=None, do_measure=False, runner=claude_runner):
-    plugins = installed_plugins(plugins_json, settings_files)
-    servers = mcp_servers(claude_json)
-    S = scan(projects_dir, days, until, plugins.keys())
+def hist_trace(s, hist):
+    """입력 기록에서 그 출처를 쓴(또는 말한) 흔적: '/이름:'·'/mcp__서버__' 명령이나 이름 언급의 마지막 날짜"""
+    name = s.split(':', 1)[1]
+    pats = ['/%s:' % name, '/mcp__%s__' % name] if s.startswith('plugin:') or s.startswith('mcp:') else []
+    words = [name] if len(name) >= 3 and not name.startswith('claude_ai_') else [name.replace('claude_ai_', '').replace('_', ' ')]
+    last = None
+    for t, txt in hist:
+        low = txt.lower()
+        if any(p.lower() in low for p in pats) or any(re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(w.lower()), low) for w in words if len(w) >= 3):
+            if t and (last is None or t > last):
+                last = t
+    return last.date().isoformat() if last else None
+
+
+def settings_files_for(config, cwds):
+    """읽을 설정 파일: 사용자(설정·로컬), 기록에 나온 프로젝트들(설정·로컬), 관리자 설정"""
+    fs = [os.path.join(config, 'settings.json'), os.path.join(config, 'settings.local.json')]
+    for c in cwds:
+        fs += [os.path.join(c, '.claude', 'settings.json'), os.path.join(c, '.claude', 'settings.local.json')]
+    fs += ['/Library/Application Support/ClaudeCode/managed-settings.json', '/etc/claude-code/managed-settings.json']
+    return fs
+
+
+def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None):
+    """config: Claude 설정 폴더(기본 ~/.claude, CLAUDE_CONFIG_DIR). 결과 dict"""
+    pdir = os.path.join(config, 'projects')
+    plugins0 = installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), settings or [os.path.join(config, 'settings.json')])
+    cj = claude_json or os.path.join(os.path.dirname(config.rstrip('/')), '.claude.json')
+    S = scan(pdir, days, until, plugins0.keys(), mcp_servers(cj).keys())
+    sfiles = settings or settings_files_for(config, S['cwds'])
+    plugins = installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), sfiles)
+    servers = mcp_servers(cj, [os.path.join(c, '.mcp.json') for c in S['cwds']])
     for n, orig in S['server_names'].items():   # claude.ai 연결: 설정 파일에 없고 시작 목록에만 원래 이름이 있다
         if n.startswith('claude_ai_') and n not in servers:
             servers[n] = (orig, 'user')
-    owners = attribute_hooks(S['blocks'], plugins, user_hook_scripts(settings_files))
+    hooks, unread = registered_hooks(plugins, sfiles, S['cwds'])
+    hist = read_history(history or os.path.join(config, 'history.jsonl'))
+    cache = {}
+    rx = prescriptions(S, plugins, servers, hooks, unread, hist, None, cache)
     ab = None
     if do_measure:
-        cands = [r['source'] for r in prescriptions(S, owners, plugins, servers) if r['kind'] == 'unused' and r.get('scope') == 'user']
+        cands = [r['source'] for r in rx if r['kind'] == 'unused']
         ab = measure(cands, plugins, servers, runner)
-    rx = prescriptions(S, owners, plugins, servers, ab)
-    for t, o in sorted(attribute_auto(S['auto_sessions'], plugin_files(plugins)).items()):
-        rx.append(dict(kind='auto', act='확인', title=t, owner=o, count=S['auto_sessions'][t], conf='실측'))
-    owners_j = {('%s | %s' % k if k[1] else k[0]): v for k, v in sorted(owners.items())}
-    return dict(scan={k: v for k, v in S.items() if k != 'starts'}, owners=owners_j, measure=ab, rx=rx)
+        rx = prescriptions(S, plugins, servers, hooks, unread, hist, ab, cache)
+    for t, n in sorted(S['auto_sessions'].items()):
+        if n >= AUTO_REPEAT:
+            rx.append(dict(kind='auto', act='확인', title=t, owner=auto_owner(t, plugins, hooks, cache), count=n, conf='실측',
+                           how='프로그램이 Claude를 따로 실행한 횟수입니다. 이 실행에도 사용량이 듭니다. 띄운 곳의 설정을 보세요.'))
+    order = {'block': 0, 'answer_block': 1, 'unused': 2, 'check': 3, 'auto': 4}
+    rx.sort(key=lambda r: (order[r['kind']], -(r.get('count') or 0), -(r.get('saved') or 0), -(r.get('sessions_loaded') or 0), r.get('source') or r.get('title') or ''))
+    return dict(scan=S, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread)
 
 
 def main(argv=None):
-    H = os.path.expanduser('~')
+    config = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(os.path.expanduser('~'), '.claude')
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--projects-dir', default=os.path.join(H, '.claude', 'projects'))
-    ap.add_argument('--plugins-json', default=os.path.join(H, '.claude', 'plugins', 'installed_plugins.json'))
-    ap.add_argument('--settings', action='append', help='설정 파일(여러 번 가능). 기본 ~/.claude/settings.json')
-    ap.add_argument('--claude-json', default=os.path.join(H, '.claude.json'))
+    ap.add_argument('--config', default=config, help='Claude 설정 폴더(기본: CLAUDE_CONFIG_DIR 또는 ~/.claude)')
     ap.add_argument('--days', type=int, default=30)
     ap.add_argument('--until')
-    ap.add_argument('--measure', action='store_true', help='끈 효과를 claude -p로 실측(사용량이 조금 듦)')
+    ap.add_argument('--measure', action='store_true', help='끈 효과를 claude -p로 실측(기본 끔, 사용량이 듦)')
+    ap.add_argument('--yes', action='store_true', help='--measure에서 실행 계획을 보고 동의함')
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
     try:
-        res = run(a.projects_dir, a.plugins_json, a.settings or [os.path.join(H, '.claude', 'settings.json')], a.claude_json,
-                  a.days, a.until, a.measure)
+        if a.measure and not a.yes:
+            res = run(a.config, a.days, a.until)
+            cands = [r['source'] for r in res['rx'] if r['kind'] == 'unused']
+            plan = measure_plan(cands)
+            print('실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). hook은 끄고, 기록은 남기지 않습니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
+                  % (plan['runs'], len(cands), ', '.join(cands) or '없음'))
+            return
+        res = run(a.config, a.days, a.until, a.measure)
     except ValueError as ex:
         sys.exit(str(ex))
-    json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
+    json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1, default=str)
     s = res['scan']
-    print(json.dumps(dict(sessions=s['sessions'], auto=s['auto_sessions'], start_median=s['start_median'], blocks=len(s['blocks']), rx=len(res['rx'])), ensure_ascii=False))
+    print(json.dumps(dict(sessions=s['sessions'], auto=sum(s['auto_sessions'].values()), start_median=s['start_median'], blocks=len(s['blocks']), rx=len(res['rx'])), ensure_ascii=False))
 
 
 if __name__ == '__main__':
