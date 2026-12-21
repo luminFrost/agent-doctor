@@ -3,7 +3,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PLAN_FORMAT = 1;  // 엔진의 결과 형식 번호(agent_doctor.py PLAN_FORMAT)와 같아야 화면이 읽는다
-const OLD_MSG = '다른 판에서 만든 검사 결과라 보여 줄 수 없습니다. "지금 검사"로 다시 검사하세요.';
+const OLD_MSG = '다른 버전에서 만든 검사 결과라 보여 줄 수 없습니다. "지금 검사"로 다시 검사하세요.';
 const SEV = (g) => (g === 0 ? 'red' : g <= 2 ? 'yellow' : 'gray');
 const SEV_TXT = { red: ['r', '조치 필요'], yellow: ['y', '확인 권장'], gray: ['g', '참고'] };
 const fmtTok = (t) => (t >= 1e4 ? `약 ${Math.round(t / 1e4).toLocaleString()}만 토큰` : t ? `약 ${Math.round(t).toLocaleString()} 토큰` : '');
@@ -40,7 +40,7 @@ function toast(msg) {
 
 async function load() {
   S = await window.api.state();
-  if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 판 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
+  if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   $('#scan-btn').disabled = !S.python;
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
@@ -64,7 +64,7 @@ function renderHome() {
   }
   $('#see-btn').disabled = false;
   $('#h-oldver').hidden = p.version === S.version;  // 업데이트 전에 만든 결과면 다시 검사하라고
-  $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 판(${p.version})` : '예전 판'}에서 만든 것입니다. 지금 판(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
+  $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 버전(${p.version})` : '예전 버전'}에서 만든 것입니다. 지금 버전(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
   const c = counts(p.rows);
   $('#t-red').textContent = c.red; $('#t-yel').textContent = c.yellow; $('#t-gray').textContent = c.gray;
   $('#t-yel-sub').textContent = c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 ${fmtTok(c.save)} 절약(추정)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙';
@@ -228,17 +228,17 @@ $('#upd-btn').onclick = async () => {
   $('#upd-copy').hidden = !(r.state === 'new' && !r.self && installCmd);  // 못 하면(개발 중·설치 파일 안에서 연 앱) 설치 명령
   $('#upd-open').hidden = r.state === 'latest';
   $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})`
-    : r.state === 'new' && r.self ? `새 판 ${r.latest}이(가) 있습니다 — "지금 업데이트"를 누르면 받아서 바꾸고 다시 엽니다(검사 기록·설정은 그대로)`
-    : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — ${COPY_HOW}`
+    : r.state === 'new' && r.self ? `새 버전 ${r.latest}이(가) 있습니다 — "지금 업데이트"를 누르면 받아서 바꾸고 다시 엽니다(검사 기록·설정은 그대로)`
+    : r.state === 'new' ? `새 버전 ${r.latest}이(가) 있습니다 — ${COPY_HOW}`
     : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
 };
-const COPY_HOW = '"설치 명령 복사"를 누르고 터미널(Spotlight에서 "터미널")에 붙여 넣어 Enter를 누르세요. 앱이 닫히고 새 판으로 다시 열립니다';
+const COPY_HOW = '"설치 명령 복사"를 누르고 터미널(Spotlight에서 "터미널")에 붙여 넣어 Enter를 누르세요. 앱이 닫히고 새 버전으로 다시 열립니다';
 window.api.onUpdateProgress((m) => { $('#upd-msg').textContent = m; });
 $('#upd-now').onclick = async () => {
   $('#upd-now').disabled = true;
   $('#upd-btn').disabled = true;
   const r = await window.api.doUpdate();
-  if (r.ok) return;  // 곧 새 판으로 다시 열린다
+  if (r.ok) return;  // 곧 새 버전으로 다시 열린다
   $('#upd-now').disabled = false;
   $('#upd-btn').disabled = false;
   $('#upd-now').hidden = true;

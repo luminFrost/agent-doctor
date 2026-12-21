@@ -873,7 +873,7 @@ def check(files, hooks, plugins, G, langs, cfg):
             if re.search(COND_RE, ln):
                 continue  # "있으면 읽는다"처럼 없을 수도 있다고 쓴 줄은 없는 파일이 문제가 아니다
             tag = '기록 속 언급: ' if rec else ''
-            for m in re.finditer(r'\]\(([^)\s#]+)(?:#[^)]*)?\)', ln):
+            for m in re.finditer(r'\]\(([^)\s#]+)(?:#[^)]*)?\)', re.sub(r'`[^`]*`', '', ln)):  # 백틱 안의 링크 모양은 다른 문서에 넣을 예시
                 t = urllib.parse.unquote(m.group(1))  # 주소 인코딩(%20 등)을 풀어 실제 파일 이름으로
                 if not re.match(r'^[a-z]+:', t) and not t.startswith('/') and '...' not in t and not re.search(PLACEHOLDER_RE, t) and not exists(t):
                     find('inaccurate', f, i, ln.strip(), f'{tag}링크 대상 "{m.group(1)}"이 없음', rec)
@@ -1862,7 +1862,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.6.0'
+VERSION = '0.6.1'
 
 
 def fail(msg, code=2):
@@ -1926,7 +1926,7 @@ def _ai_only(a):
     except (ValueError, OSError) as e:
         fail(f'검사 결과 {pj}을(를) 읽지 못했습니다: {e}')
     if not isinstance(plan, dict) or plan.get('format') != PLAN_FORMAT:
-        fail(f'{a.ai_report}은(는) 다른 판에서 만든 검사 결과라 AI 보고서를 만들 수 없습니다. 다시 검사한 뒤 만드세요.')
+        fail(f'{a.ai_report}은(는) 다른 버전에서 만든 검사 결과라 AI 보고서를 만들 수 없습니다. 다시 검사한 뒤 만드세요.')
     ign = _read_ignore(a.ignore)
     rows = [r for r in plan.get('rows', []) if r.get('id') not in ign]
     dst = a.report_out or os.path.join(a.ai_report, f'ai-report-{a.scope}.md')
