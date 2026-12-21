@@ -141,6 +141,11 @@ def main():
     f3 = list(csv.DictReader(open(os.path.join(out3, 'details', 'files.csv'), encoding='utf-8-sig'))) if r3.returncode == 0 else []
     results.append(('M14', '설정', 'metric', 'targets_exclude로 뺀 beta는 대상 아님', r3.returncode == 0 and not [x for x in f3 if 'project/beta/' in x['파일']], ''))
     results.append(('M15', '설정', 'metric', 'targets_include로 넣은 깊은 폴더는 대상', bool([x for x in f3 if 'deep/CLAUDE.md' in x['파일']]), ''))
+    out3b = os.path.join(WORK, 'out3b')
+    r3b = run(out3b, H, {'targets_exclude': [os.path.join(H, 'project') + '/']})  # 앱의 "폴더 추가"로 고른 상위 폴더(와일드카드 없음, 끝 / 있어도)
+    f3b = rows(out3b, 'files')
+    results.append(('M22', '설정', 'metric', 'targets_exclude에 와일드카드 없는 상위 폴더를 주면 그 안의 프로젝트(alpha·beta·gamma)가 모두 빠지고, 다른 곳(작업 폴더 사본 wt/)은 남음',
+                    r3b.returncode == 0 and not [x for x in f3b if '/project/' in x['파일']] and any('/wt/' in x['파일'] for x in f3b), f"{r3b.returncode} 남은 project 파일 {len([x for x in f3b if '/project/' in x['파일']])}"))
     dd = [x for x in rows(out1, 'duplicate') if re.search(ALPHA + r'\.claude/rules/dev\.md$', rel(x['파일'])) and 'beta/CLAUDE.md' in x['왜']]
     results.append(('M17', '중복', 'metric', '한 줄이 같은 파일의 두 줄과 겹치면 둘 다(짝 키)', len({x['왜'] for x in dd}) >= 2, f'{len(dd)}건'))
     outu = os.path.join(WORK, 'out-until')
@@ -391,6 +396,124 @@ def main():
     tops = {os.path.relpath(t['top'], ph) for t in pt.get('targets', [])}
     results.append(('U67', '권한 창', 'metric', '홈 폴더 탐색은 문서·데스크톱·다운로드에 들어가지 않음(그 안의 저장소는 대상 아님), 그 안이라도 대화 기록의 작업 폴더는 대상, 다른 폴더의 저장소는 탐색으로 찾음',
                     rt.returncode == 0 and 'Documents/used' in tops and 'work/w' in tops and not tops & {'Documents/hidden', 'Desktop/d', 'Downloads/dl'}, f'{rt.returncode} {sorted(tops)} {rt.stderr.strip()[-80:]}'))
+    # ---- 보호 폴더에서 Claude Code를 쓴 프로젝트가 있으면, 대화 기록을 읽기 전에(허용 창이 뜨기 전에) 앱에 알린다
+    rp_ = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-tcc2'), '--progress-json'], env=dict(os.environ, HOME=ph), capture_output=True, text=True)
+    evs = [json.loads(l) for l in rp_.stdout.splitlines() if l.startswith('{')]
+    st_ = [e.get('stage') for e in evs]
+    pe_ = next((e for e in evs if e.get('stage') == 'protected'), {})
+    results.append(('U69', '권한 창', 'metric', '보호 폴더(문서)에서 쓴 프로젝트가 있으면 대화 기록을 읽기 전에 "protected" 알림(폴더 이름 "문서")을 한 번 낸다',
+                    rp_.returncode == 0 and st_.count('protected') == 1 and 'transcripts' in st_ and st_.index('protected') < st_.index('transcripts') and pe_.get('folders') == ['문서'],
+                    f"{rp_.returncode} {st_[:6]} {pe_}"))
+    # ---- 대화 기록에 보호 폴더 안 파일을 읽은 흔적(사진·문서)이 있어도, 엔진은 그 폴더 안을 건드리지 않는다(허용 창이 뜨지 않게)
+    ph2 = os.path.join(WORK, 'tcc-home2')
+    shutil.rmtree(ph2, ignore_errors=True)
+    w2 = os.path.join(ph2, 'work', 'w2')
+    os.makedirs(w2)
+    open(os.path.join(w2, 'CLAUDE.md'), 'w', encoding='utf8').write('# 규칙\n- 한 줄\n')
+    build_fixture.git(w2, 'init')
+    for rel in ('Downloads/shot.png', 'Documents/notes.md', 'Desktop/a.md'):
+        os.makedirs(os.path.dirname(os.path.join(ph2, rel)), exist_ok=True)
+        open(os.path.join(ph2, rel), 'w').write('x')
+    tu = lambda name, inp: {'type': 'tool_use', 'id': 't' + name, 'name': name, 'input': inp}
+    build_fixture.jsonl(os.path.join(ph2, '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', w2), 't.jsonl'), [
+        {'type': 'user', 'cwd': w2, 'timestamp': T0, 'message': {'role': 'user', 'content': '사진 봐 줘'}},
+        {'type': 'assistant', 'cwd': w2, 'timestamp': T0, 'message': {'id': 'm1', 'usage': {'input_tokens': 1, 'output_tokens': 1}, 'content': [
+            tu('Read', {'file_path': os.path.join(ph2, 'Downloads', 'shot.png')}), tu('Read', {'file_path': os.path.join(ph2, 'Desktop', 'a.md')}),
+            tu('Bash', {'command': f"cat {os.path.join(ph2, 'Documents', 'notes.md')} ~/Documents/x.md"})]}}])
+    spy_log = os.path.join(WORK, 'tcc-spy.txt')
+    rs_ = subprocess.run([sys.executable, os.path.join(HERE, 'tcc_spy.py'), spy_log, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-tcc3'), '--progress-json'],
+                         env=dict(os.environ, HOME=ph2), capture_output=True, text=True)
+    touched = open(spy_log, encoding='utf8').read().split('\n') if os.path.exists(spy_log) else []
+    inside = sorted({t for t in touched for d in ('Downloads', 'Documents', 'Desktop') if os.path.abspath(t).startswith(os.path.join(ph2, d) + '/')})
+    results.append(('U68', '권한 창', 'metric', '대화 기록에 다운로드·문서·데스크톱 안 파일을 읽은 흔적이 있어도 엔진은 그 폴더 안을 한 번도 건드리지 않음(파일 정보·목록·열기·git), 알림도 없음, 검사는 끝남',
+                    rs_.returncode == 0 and len(touched) > 20 and not inside and '"protected"' not in rs_.stdout and os.path.exists(os.path.join(WORK, 'out-tcc3', 'plan.json')),
+                    f"{rs_.returncode} 기록 {len(touched)}곳 안쪽 {inside[:3]} {rs_.stderr.strip()[-80:]}"))
+    # ---- 빨라진 계산이 예전 계산과 같은 결과: 문서 이름 찾기(나무 모양 정규식), 거의 같은 줄 찾기(드문 글자 묶음부터 후보)
+    sys.path.insert(0, ROOT)
+    import random, structure
+    from collections import Counter, defaultdict
+    rnd = random.Random(7)
+    same_re, cases_re = True, 0
+    for _ in range(40):
+        keys = {''.join(rnd.choice('ab-./1A ') for _ in range(rnd.randint(1, 7))) for _ in range(rnd.randint(1, 60))}
+        old = re.compile('(?:' + '|'.join(re.escape(k) for k in sorted(keys, key=len, reverse=True)) + r')(?![A-Za-z0-9_-])')
+        try:
+            new = structure.key_pattern(keys)
+        except Exception:
+            same_re = False
+            break
+        for _ in range(20):
+            t = ''.join(rnd.choice('ab-./1A x_') for _ in range(rnd.randint(0, 80)))
+            cases_re += 1
+            if [(m.start(), m.group(0)) for m in old.finditer(t)] != [(m.start(), m.group(0)) for m in new.finditer(t)]:
+                same_re = False
+    def old_dup(gs, T, cap):
+        idx = defaultdict(list)
+        for n, g in enumerate(gs):
+            for x in g:
+                idx[x].append(n)
+        out = []
+        for n, u in enumerate(gs):
+            cand = Counter(m for x in u if len(idx[x]) < cap for m in idx[x] if m > n)
+            for m, sh in sorted(cand.items()):
+                if sh < T * len(u) * 0.5:
+                    continue
+                j = len(u & gs[m]) / len(u | gs[m])
+                if j >= T:
+                    out.append((n, m, j))
+        return out
+    same_dup, npairs = True, 0
+    for cap in (2000, 40):  # 작은 cap으로 "너무 흔한 묶음은 세지 않음" 규칙도 맞대어 본다
+        vocab = [f'g{i}' for i in range(300)]
+        base_sets = [frozenset(rnd.sample(vocab[:60], 8) + rnd.sample(vocab, rnd.randint(2, 20))) for _ in range(150)]
+        gs = []
+        for b in base_sets:  # 비슷한 줄 묶음을 만든다(일부 묶음을 바꿔 끼움)
+            for _ in range(rnd.randint(1, 4)):
+                s = set(b)
+                for x in rnd.sample(sorted(s), rnd.randint(0, 3)):
+                    s.discard(x)
+                s |= set(rnd.sample(vocab, rnd.randint(0, 3)))
+                gs.append(frozenset(s))
+        rnd.shuffle(gs)
+        want = old_dup(gs, 0.6, cap)
+        try:
+            got = structure.dup_pairs(gs, 0.6, cap)
+        except Exception:
+            got = None
+        npairs += len(want)
+        same_dup = same_dup and got == want
+    results.append(('U70', '속도', 'metric', '빨라진 계산이 예전 계산과 결과가 같음: 문서 이름 찾기(무작위 이름 40벌 × 글 20개, 위치·이름), 거의 같은 줄 찾기(무작위 줄 묶음 2벌, 짝·순서·비율)',
+                    same_re and cases_re == 800 and same_dup and npairs > 50, f're {same_re} {cases_re} / dup {same_dup} 짝 {npairs}'))
+    # ---- 큰 PC(md 2000개·코드 파일 많음): 시간 안에 끝나고, 점검·계획 단계에서도 진행 상황이 계속 나온다
+    bh = os.path.join(WORK, 'big-home')
+    shutil.rmtree(bh, ignore_errors=True)
+    big = os.path.join(bh, 'work', 'big')
+    os.makedirs(os.path.join(big, 'docs'))
+    os.makedirs(os.path.join(big, 'src'))
+    rb = random.Random(11)
+    words = [f'낱말{i}' for i in range(400)] + [f'word{i}' for i in range(400)]
+    common = [' '.join(rb.sample(words, 12)) for _ in range(300)]
+    for i in range(2000):
+        lines = [f'# 문서 {i}'] + [f'- {rb.choice(common)} {rb.choice(words)}' if rb.random() < 0.5 else '- ' + ' '.join(rb.sample(words, 10)) for _ in range(30)]
+        lines += [f'- 참고: docs/doc-number-{rb.randrange(2000)}.md', f'- ADR-{rb.randrange(2000):04d}']
+        open(os.path.join(big, 'docs', f'doc-number-{i}.md'), 'w', encoding='utf8').write('\n'.join(lines) + '\n')
+    for i in range(300):
+        open(os.path.join(big, 'src', f'm{i}.ts'), 'w', encoding='utf8').write('\n'.join(f'// see docs/doc-number-{rb.randrange(2000)}.md and something-else-{j} {"x" * 60}' for j in range(200)) + '\n')
+    open(os.path.join(big, 'CLAUDE.md'), 'w', encoding='utf8').write('# 규칙\n- 한 줄\n')
+    build_fixture.git(big, 'init')
+    build_fixture.jsonl(os.path.join(bh, '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', big), 't.jsonl'), [
+        {'type': 'user', 'cwd': big, 'timestamp': T0, 'message': {'role': 'user', 'content': '문서 봐 줘'}},
+        {'type': 'assistant', 'cwd': big, 'timestamp': T0, 'message': {'id': 'm1', 'usage': {'input_tokens': 1, 'output_tokens': 1}, 'content': [
+            tu('Read', {'file_path': os.path.join(big, 'docs', f'doc-number-{i}.md')}) for i in range(0, 2000, 2)]}}])
+    import time
+    t0 = time.time()
+    rb_ = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-big'), '--progress-json'], env=dict(os.environ, HOME=bh), capture_output=True, text=True)
+    el = time.time() - t0
+    bev = [json.loads(l) for l in rb_.stdout.splitlines() if l.startswith('{')]
+    nchk = sum(1 for e in bev if e.get('stage') == 'check' and e.get('total'))
+    nren = sum(1 for e in bev if e.get('stage') == 'render' and e.get('total'))
+    results.append(('U71', '속도', 'metric', '큰 PC(md 2000개 · 코드 300개 × 200줄): 60초 안에 끝남, 점검 단계(같은 줄 찾기)와 계획 단계(링크 찾기)에서 진행 상황(n / 전체)을 5번 넘게씩 낸다',
+                    rb_.returncode == 0 and el < 60 and nchk > 5 and nren > 5, f'{rb_.returncode} {el:.1f}초 점검 {nchk}번 계획 {nren}번 {rb_.stderr.strip()[-80:]}'))
     # ---- 결과 형식 번호: 예전 판 결과로는 AI 보고서를 만들지 않고 다시 검사하라고 알림
     oldd = os.path.join(WORK, 'out-old-format')
     os.makedirs(oldd, exist_ok=True)

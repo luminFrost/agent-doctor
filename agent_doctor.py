@@ -136,7 +136,7 @@ def shell_reads(cmd, cwd):
                 if a.endswith('.md') and not a.startswith('-'):
                     q = os.path.expanduser(a)
                     q = q if os.path.isabs(q) else os.path.join(cur, q)
-                    out.append(os.path.realpath(q))  # 지금은 없는 파일이라도 그때 읽은 기록은 센다
+                    out.append(structure.real(q))  # 지금은 없는 파일이라도 그때 읽은 기록은 센다(보호 폴더 안이면 디스크를 건드리지 않음)
     return out
 CATS = {  # 점검 종류: 이름, 무엇을 보나, 권장, 참고 문서
     'unused': ('쓰지 않음', '대화 기록에서 한 번도 쓰이지 않은 skill·에이전트·플러그인, 한 번도 읽히지 않은 문서(폴더별). hook은 기록이 불완전해 판정하지 않음',
@@ -204,6 +204,21 @@ def project_root(cwd):
     if not cwd or is_temp(cwd) or cwd.rstrip('/') == HOME:
         return None
     return git_root(cwd) or (cwd if os.path.isdir(cwd) else None)
+
+
+PROTECTED_NAME = {'Documents': '문서', 'Desktop': '데스크톱', 'Downloads': '다운로드'}
+
+
+def protected_projects(pdir):
+    """Claude Code를 문서·데스크톱·다운로드 폴더 안에서 쓴 적이 있으면 그 폴더 이름들(대화 기록 폴더 이름으로만 본다 — 디스크를 건드리지 않음).
+    그런 프로젝트는 검사하므로 macOS가 앱에 접근 허용을 묻는다"""
+    enc = lambda p: re.sub(r'[^A-Za-z0-9]', '-', p)
+    try:
+        names = os.listdir(pdir)
+    except OSError:
+        return []
+    return [PROTECTED_NAME[d] for d in ('Documents', 'Desktop', 'Downloads')
+            if any(n == enc(os.path.join(HOME, d)) or n.startswith(enc(os.path.join(HOME, d)) + '-') for n in names)]
 
 
 def scan_transcripts(pdir, cpt, langs, extra_words=(), until=None, skip_audit=True):
@@ -279,7 +294,7 @@ def scan_transcripts(pdir, cpt, langs, extra_words=(), until=None, skip_audit=Tr
                                 audited = True  # 이 점검 도구를 쓰기 시작한 뒤의 읽기는 점검·검증 때문이라 세지 않는다
                                 G['audit_files'] += 1
                             if c.get('name') == 'Read' and inp.get('file_path') and not audited:
-                                G['read'][os.path.realpath(inp['file_path'])] += 1
+                                G['read'][structure.real(inp['file_path'])] += 1  # 보호 폴더 안 사진·문서를 읽은 기록도 허용 창 없이 센다
                             if c.get('name') == 'Bash' and not audited:  # 셸 읽기 명령(cat·sed·head·grep…)으로 읽은 md도 읽힘으로 센다
                                 for q in shell_reads(cmd_, cwd_now):
                                     G['read'][q] += 1
@@ -312,7 +327,7 @@ def scan_transcripts(pdir, cpt, langs, extra_words=(), until=None, skip_audit=Tr
                             G['instr_tops'].add(mytop)
                         for fi in a.get('files') or []:
                             inj += len(fi.get('content') or '')
-                            rp = os.path.realpath(fi.get('path', ''))
+                            rp = structure.real(fi.get('path', ''))
                             if not sub and rp not in loaded_here:  # 주 세션만(하위 에이전트 기록은 뺀다)
                                 loaded_here.add(rp)
                                 G['loaded'][rp] += 1
@@ -432,6 +447,15 @@ def worktrees(top):
         return [top]
 
 
+def excluded(pick, g):
+    """뺄 폴더 설정 한 줄과 맞나: 와일드카드(* ? [)가 있으면 그 모양과, 없으면 그 폴더와 그 안(앱에서 "폴더 추가"로 고른 상위 폴더)"""
+    g = os.path.expanduser(g)
+    if any(c in g for c in '*?['):
+        return fnmatch.fnmatch(pick, g)
+    g = os.path.normpath(g)
+    return pick == g or pick.startswith(g.rstrip('/') + '/')
+
+
 def discover_targets(G, cfg):
     """후보: ① 대화 기록의 작업 폴더 ② 메모리 폴더 이름 ③ 홈 아래 폴더 탐색(.git·.claude·CLAUDE.md, 깊이 4, 문서·데스크톱·다운로드 제외). 저장소 단위로 묶는다"""
     cand = defaultdict(set)
@@ -473,8 +497,11 @@ def discover_targets(G, cfg):
         inner = [r for r in repo_list if r != repo and r.startswith(repo.rstrip('/') + '/') and r not in forced]
         if inner and not has_claude:
             inc, why = False, f'다른 저장소 {len(inner)}개의 상위 묶음 폴더'
-        if any(fnmatch.fnmatch(pick, os.path.expanduser(g)) for g in cfg.get('targets_exclude', [])):
+        is_excl = lambda d: any(excluded(d, g) for g in cfg.get('targets_exclude', []))
+        if is_excl(pick):
             inc, why = False, '설정(제외)'
+        else:
+            ws = [w for w in ws if not is_excl(w)] or ws  # 뺄 폴더 안의 작업 폴더 사본은 함께 점검하지 않는다
         others = [w for w in ws if w != pick]
         targets.append(dict(top=pick, repo=repo, name=os.path.basename(repo), included=inc, reason=why, worktrees=ws,
                             note=(f'같은 저장소의 다른 작업 폴더 {len(others)}개: 읽힘·실림은 합치고, 그쪽에만 있는 파일도 함께 점검' if others else ''),
@@ -489,7 +516,8 @@ def discover_targets(G, cfg):
                         kids.add(kid)
             for kid in sorted(kids):
                 last = max((G['top_last'].get(x, '') for x in G['top_last'] if x == repo), default='')
-                targets.append(dict(top=kid, repo=kid, name=os.path.basename(kid), included=True, reason=f'묶음 폴더 {os.path.basename(repo)} 안 대화 기록', worktrees=[kid], note='', last=last, has_instr=repo in G['instr_tops'],
+                kin = not is_excl(kid)
+                targets.append(dict(top=kid, repo=kid, name=os.path.basename(kid), included=kin, reason=f'묶음 폴더 {os.path.basename(repo)} 안 대화 기록' if kin else '설정(제외)', worktrees=[kid], note='', last=last, has_instr=repo in G['instr_tops'],
                                     sess=G['top_sess'].get(repo, 0), rep=G['top_rep'].get(repo, 0)))
     return targets
 
@@ -773,31 +801,21 @@ def check(files, hooks, plugins, G, langs, cfg):
             s = ln.strip().lstrip('-*>#0123456789.) ').strip()
             if len(re.sub(r'\W', '', s)) >= C['duplicate']['min_chars'] and not s.startswith('http'):
                 units.append((f, i, s, grams(s)))
-    idx = defaultdict(list)  # 글자 3개 묶음 전부로 색인(일부만 쓰면 거의 같은 줄도 후보에서 빠진다)
-    for n, u in enumerate(units):
-        for g in u[3]:
-            idx[g].append(n)
     seen = set()
-    for n, u in enumerate(units):
-        cand = Counter(m for g in u[3] if len(idx[g]) < 2000 for m in idx[g] if m > n)
-        need = C['duplicate']['threshold'] * len(u[3])  # 같다고 볼 만큼 묶음을 나눠 가진 줄만
-        for m, shared in sorted(cand.items()):  # 순서를 고정(해시 순서에 따라 짝 순서가 바뀌지 않게)
-            if shared < need * 0.5:
-                continue
-            v = units[m]
-            if v[0]['real'] == u[0]['real']:
-                continue
-            key = (u[0]['real'], v[0]['real'], u[1], v[1])
-            if key in seen:
-                continue
-            j = len(u[3] & v[3]) / len(u[3] | v[3])
-            if j >= C['duplicate']['threshold']:  # 짝의 양쪽 줄 모두에 지적을 남긴다
-                seen.add(key)
-                find('duplicate', u[0], u[1], u[2], f"{v[0]['path'].replace(HOME, '~')}:{v[1]} 와 거의 같음({j:.0%})")
-                key2 = (v[0]['real'], u[0]['real'], v[1], u[1])
-                if key2 not in seen:
-                    seen.add(key2)
-                    find('duplicate', v[0], v[1], v[2], f"{u[0]['path'].replace(HOME, '~')}:{u[1]} 와 거의 같음({j:.0%})")
+    T = C['duplicate']['threshold']
+    for n, m, j in structure.dup_pairs([u[3] for u in units], T, 2000, lambda d, t: emit('check', step='같은 내용', done=d, total=t)):  # 예전과 같은 짝·순서(정답 시험 U70)
+        u, v = units[n], units[m]
+        if v[0]['real'] == u[0]['real']:
+            continue
+        key = (u[0]['real'], v[0]['real'], u[1], v[1])
+        if key in seen:
+            continue
+        seen.add(key)  # 짝의 양쪽 줄 모두에 지적을 남긴다
+        find('duplicate', u[0], u[1], u[2], f"{v[0]['path'].replace(HOME, '~')}:{v[1]} 와 거의 같음({j:.0%})")
+        key2 = (v[0]['real'], u[0]['real'], v[1], u[1])
+        if key2 not in seen:
+            seen.add(key2)
+            find('duplicate', v[0], v[1], v[2], f"{u[0]['path'].replace(HOME, '~')}:{u[1]} 와 거의 같음({j:.0%})")
     pkg = {}
     suffix_idx = {}
     names_idx = {}
@@ -1595,7 +1613,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     acc = G.get('accounting', [])
     write_csv(os.path.join(D, 'accounting.csv'), ['대상', '찾음', '점검', '건너뜀', '건너뛴 이유', '참고'],
               [[x['target'].replace(HOME, '~'), x['found'], x['checked'], x['skipped'], ', '.join(f'{k} {v}' for k, v in x['why'].items()), x.get('note', '')] for x in acc])
-    body = ('<h1>점검 대상</h1><p class="sub">자동으로 찾은 후보(대화 기록·메모리·폴더 탐색)와 포함·제외 이유. 같은 저장소의 작업 폴더는 가장 최근에 대화한 한 벌을 기준으로 보고, 다른 작업 폴더에만 있는 파일도 함께 점검한다. 읽힘·자동 실림은 모든 작업 폴더를 합친다. 바꾸려면 설정의 targets_include·targets_exclude.'
+    body = ('<h1>점검 대상</h1><p class="sub">자동으로 찾은 후보(대화 기록·메모리·폴더 탐색)와 포함·제외 이유. 같은 저장소의 작업 폴더는 가장 최근에 대화한 한 벌을 기준으로 보고, 다른 작업 폴더에만 있는 파일도 함께 점검한다. 읽힘·자동 실림은 모든 작업 폴더를 합친다. 바꾸려면 앱의 설정 → 고급 설정에서 폴더를 추가합니다(명령줄은 설정 파일의 targets_include·targets_exclude).'
             ' <a class="dl" href="targets.csv" download>대상 CSV</a><a class="dl" href="accounting.csv" download>회계 CSV</a></p>'
             + table(['포함', '프로젝트', '점검한 폴더', '이유·출처', '참고', '마지막 대화'], [[('포함' if x['included'] else '<b>제외</b>'), E(x['name']), f"<code>{E(x['top'].replace(HOME, '~'))}</code>", E(x['reason']), E(x['note']), E(x['last'][:10])] for x in tg])
             + '<h2>파일 회계 (찾음 = 점검 + 건너뜀)</h2>' + table(['대상', '찾음', '점검', '건너뜀', '건너뛴 이유', '참고', '맞음'], [[f"<code>{E(x['target'].replace(HOME, '~'))}</code>", x['found'], x['checked'], x['skipped'], E(', '.join(f'{k} {v}' for k, v in x['why'].items())), E(x.get('note', '')), '○' if x['found'] == x['checked'] + x['skipped'] else '<b>✕</b>'] for x in acc]))
@@ -1816,7 +1834,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.5.1'
+VERSION = '0.5.2'
 
 
 def fail(msg, code=2):
@@ -1930,6 +1948,9 @@ def _run(a):
     if not PROGRESS:
         print(f'점검 중… (대화 기록: {a.projects_dir})', flush=True)
     emit('targets')
+    prot = protected_projects(a.projects_dir)
+    if prot:
+        emit('protected', folders=prot)  # 허용 창이 뜨기 전에 앱이 이유를 보여 준다
     G, P, ntr = scan_transcripts(a.projects_dir, a.chars_per_token, langs, cfg['correction_words_add'], until, cfg.get('exclude_audit_reads', True))
     G['ntr_'] = ntr
     G['projects_dir'] = a.projects_dir
@@ -1937,7 +1958,7 @@ def _run(a):
     emit('check', files=len(files))
     F = check(files, hooks, plugins, G, langs, cfg)
     emit('render', findings=len(F))
-    structure.build_links(files)
+    structure.build_links(files, lambda step, d, t: emit('render', step=step, done=d, total=t))
     ids = structure.render_structure(out, files, plugins, F, page, G.get('settings_files', []))
     rerun = shlex.join(['agent-doctor', '--compare', '<이 결과 폴더>'] + (['--config', cfgp] if cfgp else []))
     tiles, by_cat = render(out, files, hooks, plugins, F, P, G, ntr, a.chars_per_token, a.samples, cfg, notes, ids, until, rerun, a.compare, ignore_ids)
