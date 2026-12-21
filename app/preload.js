@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('api', {
   aiReport: (dir, filter) => ipcRenderer.invoke('ai-report', { dir, filter }),
   reportProblem: (kind, item) => ipcRenderer.invoke('report-problem', { kind, item }),
   checkUpdate: () => ipcRenderer.invoke('check-update'),
+  doUpdate: () => ipcRenderer.invoke('do-update'),
+  onUpdateProgress: (fn) => ipcRenderer.on('update-progress', (_e, m) => fn(m)),
   openRelease: (page) => ipcRenderer.invoke('open-release', page),
   onProgress: (fn) => ipcRenderer.on('progress', (_e, p) => fn(p)),
 });

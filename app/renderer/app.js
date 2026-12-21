@@ -63,6 +63,8 @@ function renderHome() {
     return;
   }
   $('#see-btn').disabled = false;
+  $('#h-oldver').hidden = p.version === S.version;  // 업데이트 전에 만든 결과면 다시 검사하라고
+  $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 판(${p.version})` : '예전 판'}에서 만든 것입니다. 지금 판(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
   const c = counts(p.rows);
   $('#t-red').textContent = c.red; $('#t-yel').textContent = c.yellow; $('#t-gray').textContent = c.gray;
   $('#t-yel-sub').textContent = c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 ${fmtTok(c.save)} 절약(추정)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙';
@@ -222,9 +224,26 @@ $('#upd-btn').onclick = async () => {
   $('#upd-btn').disabled = false;
   releasePage = r.page;
   installCmd = r.cmd || '';
-  $('#upd-copy').hidden = !(r.state === 'new' && installCmd);
+  $('#upd-now').hidden = !(r.state === 'new' && r.self);  // 스스로 바꿀 수 있으면 버튼 하나로
+  $('#upd-copy').hidden = !(r.state === 'new' && !r.self && installCmd);  // 못 하면(개발 중·설치 파일 안에서 연 앱) 설치 명령
   $('#upd-open').hidden = r.state === 'latest';
-  $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})` : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — "설치 명령 복사"를 누르고 터미널(Spotlight에서 "터미널")에 붙여 넣어 Enter를 누르세요. 앱이 닫히고 새 판으로 다시 열립니다` : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
+  $('#upd-msg').textContent = r.state === 'latest' ? `최신입니다 (${r.cur})`
+    : r.state === 'new' && r.self ? `새 판 ${r.latest}이(가) 있습니다 — "지금 업데이트"를 누르면 받아서 바꾸고 다시 엽니다(검사 기록·설정은 그대로)`
+    : r.state === 'new' ? `새 판 ${r.latest}이(가) 있습니다 — ${COPY_HOW}`
+    : `확인하지 못했습니다(인터넷·회사망 문제일 수 있음: ${r.error}). Release 페이지에서 직접 확인할 수 있습니다`;
+};
+const COPY_HOW = '"설치 명령 복사"를 누르고 터미널(Spotlight에서 "터미널")에 붙여 넣어 Enter를 누르세요. 앱이 닫히고 새 판으로 다시 열립니다';
+window.api.onUpdateProgress((m) => { $('#upd-msg').textContent = m; });
+$('#upd-now').onclick = async () => {
+  $('#upd-now').disabled = true;
+  $('#upd-btn').disabled = true;
+  const r = await window.api.doUpdate();
+  if (r.ok) return;  // 곧 새 판으로 다시 열린다
+  $('#upd-now').disabled = false;
+  $('#upd-btn').disabled = false;
+  $('#upd-now').hidden = true;
+  $('#upd-copy').hidden = !installCmd;
+  $('#upd-msg').textContent = `업데이트하지 못했습니다: ${r.error}. 깔린 앱은 그대로입니다. 대신 ${COPY_HOW}`;
 };
 $('#report-problem').onclick = () => window.api.reportProblem('문제');
 $('#s-report').onclick = () => window.api.reportProblem('문제');
