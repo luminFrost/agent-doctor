@@ -13,7 +13,7 @@ const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agen
 let win = null;
 let child = null;
 let spawnCount = 0;  // 앱 시험: 엔진을 몇 번 띄웠는지
-// 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 판이면 설치 명령(터미널 한 줄, install-app.sh)을 복사하게 한다(앱이 직접 받거나 바꿔 깔지 않는다)
+// 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 버전이면 설치 명령(터미널 한 줄, install-app.sh)을 복사하게 한다(앱이 직접 받거나 바꿔 깔지 않는다)
 const REPO = String(require('./package.json').repository || '').replace(/^github:/, '');  // luminFrost/agent-doctor
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -94,13 +94,13 @@ ipcMain.handle('check-update', async () => {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json();
     const latest = String(j.tag_name || '').replace(/^v/, '');
-    if (!/^\d+\.\d+\.\d+/.test(latest)) throw new Error('판 번호를 읽지 못함');
+    if (!/^\d+\.\d+\.\d+/.test(latest)) throw new Error('버전 번호를 읽지 못함');
     return newer(latest, cur) ? { state: 'new', cur, latest, page: j.html_url, cmd: require('./package.json').installCommand, self: !!updateTarget() } : { state: 'latest', cur, latest, page: RELEASES };  // 페이지 주소는 열 때(open-release) 이 저장소 Release인지 본다
   } catch (e) {
     return { state: 'error', cur, error: String((e && e.message) || e), page: RELEASES };
   }
 });
-// 지금 업데이트: 최신 Release의 dmg를 받아 → Release에 적힌 sha256과 대조 → 옆에 새 판을 복사 → 옛 판과 바꿔치기 → 다시 연다.
+// 지금 업데이트: 최신 Release의 dmg를 받아 → Release에 적힌 sha256과 대조 → 옆에 새 버전을 복사 → 옛 버전과 바꿔치기 → 다시 연다.
 // 설치 명령(install-app.sh)과 같은 일을 앱 안에서 한다. 앱이 직접 받은 파일에는 "인터넷에서 받음" 표시가 붙지 않는다. 실패하면 깔린 앱은 그대로
 async function doUpdate() {
   const target = updateTarget();
@@ -118,7 +118,7 @@ async function doUpdate() {
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.mkdirSync(tmp, { recursive: true });
-    say('최신 판을 확인하는 중…');
+    say('최신 버전을 확인하는 중…');
     const r0 = await net.fetch(process.env.CA_UPDATE_URL || RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } });
     if (!r0.ok) throw new Error(`GitHub에 연결하지 못했습니다(HTTP ${r0.status})`);
     const j = await r0.json();
@@ -155,10 +155,10 @@ async function doUpdate() {
     sh('hdiutil', ['detach', '-quiet', mnt]);
     attached = false;
     fs.rmSync(old, { recursive: true, force: true });
-    fs.renameSync(target, old);  // 옛 판을 옆으로 → 새 판을 제자리로(실패하면 옛 판을 되돌린다)
+    fs.renameSync(target, old);  // 옛 버전을 옆으로 → 새 버전을 제자리로(실패하면 옛 버전을 되돌린다)
     try { fs.renameSync(nw, target); } catch (e) { fs.renameSync(old, target); throw e; }
     fs.rmSync(old, { recursive: true, force: true });
-    say('바꿨습니다. 새 판으로 다시 엽니다…');
+    say('바꿨습니다. 새 버전으로 다시 엽니다…');
     if (process.env.CA_NO_RELAUNCH) relaunchAsked = true;
     else setTimeout(() => { app.relaunch(); app.exit(0); }, 1200);
     return { ok: true };
@@ -189,7 +189,7 @@ function diagText(extra) {
   let err = '';
   try { const t = fs.readFileSync(ERR_FILE, 'utf8').split('\n'); err = (t.find((l) => l.startsWith('오류:')) || t[1] || '').slice(0, 300); } catch { /* 오류 기록 없음 */ }
   return scrub([
-    `판 ${app.getVersion()}`,
+    `버전 ${app.getVersion()}`,
     `macOS ${process.getSystemVersion()} · ${process.arch}`,
     `python ${st.python ? '있음' : '없음'}`,
     `마지막 검사 ${p.now || '없음'} · 대화 기록 ${p.ntr == null ? '-' : p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳 · 조치 필요 ${g[0]} · 확인 권장 ${g[1]} · 참고 ${g[2]}`,
@@ -384,7 +384,7 @@ async function selftest(outFile) {
     fs.writeFileSync(lastPlan, planTxt);
     await js('window.__r2 = 1; location.reload()');
     await wait('!window.__r2 && !!document.querySelector("#home.on") && document.querySelector("#t-red").textContent !== "–"', 10000);
-    ok('A45', '검사 결과에 만든 판 번호가 있고 지금 앱과 같으면 안내 없음, 업데이트 전(다른 판)에 만든 결과면 홈에 "예전 판(0.0.1)에서 만든 것 — 지금 검사" 안내',
+    ok('A45', '검사 결과에 만든 판 번호가 있고 지금 앱과 같으면 안내 없음, 업데이트 전(다른 버전)에 만든 결과면 홈에 "예전 버전(0.0.1)에서 만든 것 — 지금 검사" 안내',
       pj.version === app.getVersion() && noteNow === true && noteOld.includes('0.0.1') && noteOld.includes('지금 검사'), `${pj.version} ${noteNow} ${noteOld}`);
     await js('document.querySelector(".side a[data-s=result]").click()');
     const hookId = await js('(function(){var r=[...document.querySelectorAll("#rows .item")].find(t=>t.innerText.includes("자동 실행(hook)"));return r?r.dataset.id:""})()');
@@ -471,7 +471,7 @@ async function selftest(outFile) {
       return JSON.stringify({open:adv.open,top:top,inAdv:!!adv.querySelector("#set-vague")&&!!adv.querySelector("#inc-add")&&!!adv.querySelector("#exc-add"),ta:s.querySelectorAll("textarea").length,save:!!s.querySelector("#set-save"),vis:adv.querySelector("#inc-add").checkVisibility()})})()`);
     const lay = setLay.startsWith('{') ? JSON.parse(setLay) : {};
     ok('A38', '설정 첫 화면은 판·업데이트와 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
-      lay.open === false && JSON.stringify(lay.top) === JSON.stringify(['판', '문제·의견']) && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
+      lay.open === false && JSON.stringify(lay.top) === JSON.stringify(['버전', '문제·의견']) && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
     await js('document.querySelector("#set-adv").open = true; document.querySelector("#set-vague").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '고급의 "모호한 표현 점검"을 켜면 저장 버튼 없이 바로 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
@@ -563,7 +563,7 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 300));
     const q1 = params(lastExternal);
     const diag1 = q1.get(FB.entries.diag) || '';
-    ok('A28', '설정의 "문제 알리기" → 진단 정보(판·macOS·칩·마지막 검사 숫자·마지막 오류 줄)를 채운 의견 폼을 브라우저로, 진단 정보에 경로·사용자 이름 없음', lastExternal.startsWith(FB.form) && q1.get(FB.entries.kind) === '문제' && diag1.includes(app.getVersion()) && /macOS/.test(diag1) && diag1.includes('올바른 JSON') && !leaky(diag1), `${diag1.slice(0, 160)}`);
+    ok('A28', '설정의 "문제 알리기" → 진단 정보(버전·macOS·칩·마지막 검사 숫자·마지막 오류 줄)를 채운 의견 폼을 브라우저로, 진단 정보에 경로·사용자 이름 없음', lastExternal.startsWith(FB.form) && q1.get(FB.entries.kind) === '문제' && diag1.includes(app.getVersion()) && /macOS/.test(diag1) && diag1.includes('올바른 JSON') && !leaky(diag1), `${diag1.slice(0, 160)}`);
     lastExternal = '';
     await js('document.querySelector(".side a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
@@ -574,7 +574,7 @@ async function selftest(outFile) {
     const q2 = params(lastExternal);
     const diag2 = q2.get(FB.entries.diag) || '';
     ok('A29', '항목의 "이 항목이 틀렸어요" → 종류 "항목이 틀렸어요", 진단 정보에 그 항목 번호·제목(경로 없음)', lastExternal.startsWith(FB.form) && q2.get(FB.entries.kind) === '항목이 틀렸어요' && diag2.includes(firstId) && !leaky(diag2), diag2.slice(0, 160));
-    // 업데이트 확인: 가짜 GitHub 서버로 최신·새 판·연결 안 됨 세 경우
+    // 업데이트 확인: 가짜 GitHub 서버로 최신·새 버전·연결 안 됨 세 경우
     const http = require('http');
     let mode = 'latest';
     const NEW_PAGE = 'https://github.com/luminFrost/agent-doctor/releases/tag/v9.9.9';
@@ -592,16 +592,16 @@ async function selftest(outFile) {
     await new Promise((r) => srv.listen(0, '127.0.0.1', r));
     process.env.CA_UPDATE_URL = `http://127.0.0.1:${srv.address().port}/releases/latest`;
     await js('document.querySelector(".side a[data-s=settings]").click()');
-    const check = async () => { await js('document.querySelector("#upd-msg").textContent = ""; document.querySelector("#upd-btn").click()'); await wait('/최신|새 판|확인하지 못/.test(document.querySelector("#upd-msg").textContent)', 15000); return js('document.querySelector("#upd-msg").textContent'); };
+    const check = async () => { await js('document.querySelector("#upd-msg").textContent = ""; document.querySelector("#upd-btn").click()'); await wait('/최신|새 버전|확인하지 못/.test(document.querySelector("#upd-msg").textContent)', 15000); return js('document.querySelector("#upd-msg").textContent'); };
     const shownVer = await js('(document.querySelector("#upd-ver") || {}).textContent || ""');
     const m1 = await check();
-    ok('A24', '설정 화면에 지금 판 번호, "업데이트 확인" → 최신이면 "최신입니다"', shownVer.includes(app.getVersion()) && m1.includes('최신') && !!(await js('document.querySelector("#upd-copy") && document.querySelector("#upd-copy").hidden')), `${shownVer} | ${m1}`);
+    ok('A24', '설정 화면에 지금 버전 번호, "업데이트 확인" → 최신이면 "최신입니다"', shownVer.includes(app.getVersion()) && m1.includes('최신') && !!(await js('document.querySelector("#upd-copy") && document.querySelector("#upd-copy").hidden')), `${shownVer} | ${m1}`);
     mode = 'new';
     const m2 = await check();
     lastExternal = '';
     await js('document.querySelector("#upd-open").click()');
     await new Promise((r) => setTimeout(r, 300));
-    ok('A25', '새 판이 있으면 "새 판 9.9.9" 안내, "Release 페이지 열기"는 그 판의 GitHub 페이지를 기본 브라우저로', m2.includes('9.9.9') && lastExternal === NEW_PAGE, `${m2} | ${lastExternal}`);
+    ok('A25', '새 버전이 있으면 "새 버전 9.9.9" 안내, "Release 페이지 열기"는 그 판의 GitHub 페이지를 기본 브라우저로', m2.includes('9.9.9') && lastExternal === NEW_PAGE, `${m2} | ${lastExternal}`);
     // 지금 업데이트: 받기 → 지문 대조 → 바꿔 넣기 → 다시 열기(시험에서는 다시 열기 대신 기록)
     const TGT = process.env.CA_UPDATE_TARGET;
     const mark = () => { try { return fs.readFileSync(path.join(TGT, 'Contents', 'marker'), 'utf8'); } catch { return null; } };
@@ -612,11 +612,11 @@ async function selftest(outFile) {
     const um1 = await js('document.querySelector("#upd-msg").textContent');
     const mounted = () => require('child_process').spawnSync('hdiutil', ['info'], { encoding: 'utf8' }).stdout.includes(path.join(DATA, 'update'));
     const quar = require('child_process').spawnSync('xattr', ['-r', TGT], { encoding: 'utf8' }).stdout.includes('com.apple.quarantine');
-    ok('A43', '새 판이 있으면 "지금 업데이트"(설치 명령 복사는 숨김) → 받아서 지문 확인 뒤 깔린 앱을 새 판으로 바꾸고 다시 열기, 임시 파일·옆 사본·붙인 설치 파일 남지 않음, "인터넷에서 받음" 표시 없음',
+    ok('A43', '새 버전이 있으면 "지금 업데이트"(설치 명령 복사는 숨김) → 받아서 지문 확인 뒤 깔린 앱을 새 버전으로 바꾸고 다시 열기, 임시 파일·옆 사본·붙인 설치 파일 남지 않음, "인터넷에서 받음" 표시 없음',
       nowShown && mark() === 'new' && relaunchAsked && !fs.existsSync(TGT + '.new') && !fs.existsSync(TGT + '.old') && !fs.existsSync(path.join(DATA, 'update')) && !mounted() && !quar && um1.includes('다시 엽니다'),
       `${nowShown} ${mark()} 다시열기 ${relaunchAsked} ${um1}`);
     fs.writeFileSync(path.join(TGT, 'Contents', 'marker'), 'old');
-    await js('window.__r3 = 1; location.reload()');  // 실제로는 새 판으로 다시 열린다 — 화면을 다시 읽어 흉내 낸다
+    await js('window.__r3 = 1; location.reload()');  // 실제로는 새 버전으로 다시 열린다 — 화면을 다시 읽어 흉내 낸다
     await wait('!window.__r3 && !!document.querySelector("#home.on")', 10000);
     await js('document.querySelector(".side a[data-s=settings]").click()');
     mode = 'baddigest';
@@ -672,10 +672,10 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 500));
     const noHome = await js('document.querySelector("#home").innerText');
     ok('A33', '대화 기록을 하나도 찾지 못한 결과: 홈에 "기록을 찾지 못했습니다"와 찾아본 곳, "고칠 곳이 없습니다"는 아님', noHome.includes('기록을 찾지 못했습니다') && noHome.includes('~/.claude/projects') && !noHome.includes('고칠 곳이 없습니다'), noHome.slice(0, 160));
-    // 예전 판 결과: 가장 최근 결과가 형식 번호 없는 옛 결과여도 앱이 깨지지 않고 다시 검사하라고 알림, 기록 화면도 정상
+    // 예전 버전 결과: 가장 최근 결과가 형식 번호 없는 옛 결과여도 앱이 깨지지 않고 다시 검사하라고 알림, 기록 화면도 정상
     const oldDir = path.join(REPORTS, '9999-old-format');
     fs.mkdirSync(oldDir, { recursive: true });
-    fs.writeFileSync(path.join(oldDir, 'plan.json'), JSON.stringify({ now: '2026-01-01T00:00', ntr: 1, rows: [{ id: 'aaaaaaaaaaaa', g: 0, k: '~/x', name: 'x', todo: '옛 판' }] }));
+    fs.writeFileSync(path.join(oldDir, 'plan.json'), JSON.stringify({ now: '2026-01-01T00:00', ntr: 1, rows: [{ id: 'aaaaaaaaaaaa', g: 0, k: '~/x', name: 'x', todo: '옛 버전' }] }));
     await js('window.__beforeReload = 1; location.reload()');
     await wait('!window.__beforeReload && !!document.querySelector("#home.on") && document.querySelector("#h-title").textContent.length > 0', 10000);  // 다시 읽은 뒤의 화면을 본다
     await new Promise((r) => setTimeout(r, 500));
@@ -684,7 +684,7 @@ async function selftest(outFile) {
     const oldRows = await js('document.querySelector("#rows").innerText');
     await js('document.querySelector(".side a[data-s=history]").click()');
     const histN = await js('document.querySelectorAll("#hist tr.h").length');
-    ok('A23', '가장 최근 결과가 예전 판(형식 번호 없음)이면 홈·결과 화면에 "다시 검사" 안내, 오류·undefined 없음, 기록 화면은 정상', oldHome.includes('다시 검사') && oldRows.includes('다시 검사') && !/undefined/.test(oldHome + oldRows) && histN >= 3, `${oldHome.slice(0, 60)} | ${oldRows.slice(0, 40)} | 기록 ${histN}`);
+    ok('A23', '가장 최근 결과가 예전 버전(형식 번호 없음)이면 홈·결과 화면에 "다시 검사" 안내, 오류·undefined 없음, 기록 화면은 정상', oldHome.includes('다시 검사') && oldRows.includes('다시 검사') && !/undefined/.test(oldHome + oldRows) && histN >= 3, `${oldHome.slice(0, 60)} | ${oldRows.slice(0, 40)} | 기록 ${histN}`);
   } catch (e) {
     ok('A99', '시험 중 오류 없음', false, e && e.stack);
   }

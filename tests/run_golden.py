@@ -548,6 +548,7 @@ def main():
     wr('docs/layers/layer1.md', '# 1층\n')
     wr('docs/my design.md', '# 설계\n')
     wr('docs/guide.md', '# 안내\n- [설계](my%20design.md)\n- [없는 문서](no%20such%20file.md)\n')
+    wr('docs/prompt.md', '# 만들 문서\n1. 시스템 구성 — `![시스템 구성](그림/구성도.drawio.svg)` + 역할 3줄\n- 링크는 표준 마크다운만 (`[보기](참고/A1-목록.md)`, `![이름](그림/x.drawio.svg)`)\n- 지금 그림: ![현재](그림/now-missing.svg)\n')
     wr('docs/adr/0030-season-baseline.md', '# 결정\n- 그때 쓴 그림: `assets/old-shot.png`\n')
     wr('docs/STATUS.md', '# 상태\n- 지난 작업 보고: `reports/week-1.md`\n')
     wr('CLAUDE.md', '# 규칙\n- 지식 확인 기준: 2026-12-01\n- 사용자 결정(2026-09-05): 표는 3열로 쓴다\n'
@@ -560,7 +561,7 @@ def main():
         build_fixture.jsonl(os.path.join(qh, '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', cwd_), 't.jsonl'), [
             {'type': 'user', 'cwd': cwd_, 'timestamp': T1, 'message': {'role': 'user', 'content': '문서 봐 줘'}},
             {'type': 'assistant', 'cwd': cwd_, 'timestamp': T1, 'message': {'id': 'm' + str(len(cwd_)), 'usage': {'input_tokens': 1, 'output_tokens': 1}, 'content': [
-                tu('Read', {'file_path': os.path.join(cwd_, d)}) for d in ('docs/guide.md', 'docs/adr/0030-season-baseline.md', 'docs/STATUS.md')]}}])
+                tu('Read', {'file_path': os.path.join(cwd_, d)}) for d in ('docs/prompt.md', 'docs/guide.md', 'docs/adr/0030-season-baseline.md', 'docs/STATUS.md')]}}])
     rq = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-prec')], env=dict(os.environ, HOME=qh), capture_output=True, text=True)
     qi = rows(os.path.join(WORK, 'out-prec'), 'inaccurate')
     qu = rows(os.path.join(WORK, 'out-prec'), 'unneeded')
@@ -571,6 +572,8 @@ def main():
                     rq.returncode == 0 and not hit(qi, r'extensions\.yml|FEATURE_DIR|data-model|optional-notes|layerN') and hit(qi, r'real-missing'), qtxt(qi)[:300]))
     results.append(('U73', '헛지적', 'metric', '주소 인코딩(%20)된 링크는 풀어서 확인: 있는 파일("my design.md")은 잡지 않고, 없는 파일("no such file.md")은 잡음',
                     not hit(qi, r'my%20design') and hit(qi, r'no%20such'), qtxt(hit(qi, r'%20'))[:200]))
+    results.append(('U77', '헛지적', 'metric', '백틱(`) 안에 쓴 링크 모양("`![이름](그림/x.svg)`" — 다른 문서에 넣을 예시)은 확인하지 않고, 백틱 밖의 진짜 깨진 그림 링크는 그대로 잡음',
+                    not hit(qi, r'구성도\.drawio|A1-목록|x\.drawio') and hit(qi, r'now-missing'), qtxt([r for r in qi if 'prompt.md' in r['파일']])[:300]))
     recs = [r for r in qi if re.search(r'old-shot|week-1', r['내용'])]
     results.append(('U74', '헛지적', 'metric', '결정 기록(docs/adr/)·상태 기록(STATUS.md) 속 없는 경로는 "지난 일을 적은 문장"(기록 속 언급, 참고)으로만 — 조치 필요가 아님',
                     len(recs) == 2 and all('기록 속 언급' in r['왜'] for r in recs), qtxt(recs)[:200]))
