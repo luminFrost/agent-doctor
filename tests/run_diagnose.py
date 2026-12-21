@@ -98,7 +98,7 @@ def build(root):
         user(IN, '<command-name>/review</command-name>'),
         asst(IN, [('h1', 'Bash', {'command': 'tmux'}), ('h2', 'Bash', {'command': 'x'}), ('h3', 'Bash', {'command': 'git push'}),
                   ('h4', 'Bash', {'command': 'rm -rf a'}), ('h5', 'Bash', {'command': 'y'}), ('h6', 'Edit', {'file_path': '/a/z'}),
-                  ('h7', 'Bash', {'command': 'git push origin main'}), ('h8', 'Bash', {'command': 'w'}), ('h9', 'Bash', {'command': 'v'}),
+                  ('h7', 'Bash', {'command': 'cd /a && git push origin main'}), ('h8', 'Bash', {'command': 'w'}), ('h9', 'Bash', {'command': 'v'}),
                   ('h10', 'Bash', {'command': 'u'}), ('h11', 'Bash', {'command': 't'})], usage={'input_tokens': 'n/a'}),
         res(IN, ('h1', 'PreToolUse:Bash hook error: [Hook] tmux 안에서 실행하세요', True),
             ('h2', 'PreToolUse:Bash hook error: Blocked by hook', True),
@@ -118,7 +118,7 @@ def build(root):
     ]
     s1 = jl(f'{P}/-u-alpha/s1.jsonl', s1)
     # 이어 연 세션: 이름이 원본보다 앞에 정렬되고, 맨 앞에 새 안내 줄(isMeta)이 있음 — 그래도 복사본으로 알아봐야 한다
-    jl(f'{P}/-u-alpha/0fork.jsonl', [dict(user(IN2, '안내'), isMeta=True), s1[1], s1[5], s1[6]] +
+    jl(f'{P}/-u-0fork/0fork.jsonl', [dict(user(IN2, '안내'), isMeta=True), s1[1], s1[5], s1[6]] +
        [user(IN2, '<command-name>/watchx</command-name>'), asst(IN2, usage=U(50000))])
     # s2: 사람이 친 명령, 하위 에이전트 첫 응답·합성 응답(0)은 시작 아님 → 시작 3000
     jl(f'{P}/-u-alpha/s2.jsonl', [user(IN, '<command-message>typed:go</command-message>\n<command-name>/typed:go</command-name>')] + LISTS(IN)[:1] + [
@@ -129,12 +129,17 @@ def build(root):
     jl(f'{P}/-u-beta/s4.jsonl', [user(OLD, '오래 연 세션')] + LISTS(OLD) + [asst(OLD, usage=U(7000)), user(IN, '이어서'), asst(IN, usage=U(180000))])
     # s5: 새 세션, 시작 2000 + 시각 없는 응답(무시) + 하위 에이전트 기록(사용은 셈)
     jl(f'{P}/-u-beta/s5.jsonl', [user(EARLY, '베타'), dict(asst(EARLY, usage=U(4444)), timestamp=None), asst(EARLY, usage=U(2000))])
-    jl(f'{P}/-u-beta/s5/subagents/a1.jsonl', [asst(IN, [('c1', 'mcp__srvsub__q', {})], usage=U(7777))])
+    # 하위 에이전트 기록: 줄이 부모 세션 id(s5)를 지님 — 복사본이 아니다. 사용·막힘은 셈
+    jl(f'{P}/-u-beta/s5/subagents/a1.jsonl', [dict(asst(IN, [('c1', 'mcp__srvsub__q', {}), ('c2', 'Write', {})], usage=U(7777)), sessionId='s5'),
+                                             dict(res(IN, ('c2', GATE, True)), sessionId='s5')])
     jl(f'{P}/-u-beta/agent-old.jsonl', [asst(IN, usage=U(8888))])          # 옛 꼴 하위 에이전트 기록
     # 프로그램이 띄운 세션 ①: 요약 — sdk 2번 + 데스크톱 앱 1번, 첫 글이 같음(3번)
     for i, ent in enumerate(['sdk-cli', 'sdk-cli', 'claude-desktop']):
-        jl(f'{P}/-u-beta/auto{i}.jsonl', [user(IN, 'Summarize this conversation log <command-name>/plain:x</command-name>', entry=ent)] +
+        jl(f'{P}/-u-beta/auto{i}.jsonl', [dict(user(IN, 'Summarize this conversation log <command-name>/plain:x</command-name>', entry=ent), promptSource='sdk')] +
            [dict(x, entrypoint=ent) for x in LISTS(IN)] + [asst(IN, usage=U(64000), entry=ent)])
+    # 사람이 같은 요청을 세 번 직접 친 세션: 사람 세션(promptSource typed)
+    for i in range(3):
+        jl(f'{P}/-u-gamma/same{i}.jsonl', [dict(user(IN, '같은 요청을 다시'), promptSource='typed'), asst(IN, usage=U(4000 + i))])
     # 프로그램이 띄운 세션 ②: 사람이 맡긴 무인 작업 — 실제 사용·막힘은 센다
     jl(f'{P}/-u-beta/job.jsonl', [user(IN, '무인 실행: 대시보드 고쳐', entry='sdk-cli'), asst(IN, [('j1', 'mcp__srvauto__go', {}), ('j2', 'Write', {})], usage=U(30000), entry='sdk-cli'),
                                  res(IN, ('j2', GATE, True), entry='sdk-cli')])
@@ -145,7 +150,7 @@ def build(root):
     # 입력 기록: histp를 /명령으로 쓴 흔적, "mentioned" 서버 이름을 말한 흔적
     w(os.path.join(C, 'history.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in [
         {'display': '/histp:go 해 줘', 'timestamp': 1790000000000}, {'display': 'mentioned 를 써서 분석해', 'timestamp': 1791000000000},
-        {'display': '그냥 글', 'timestamp': 1792000000000}]) + '\n')
+        {'display': '그냥 글', 'timestamp': 1792000000000}, {'display': '/plugin install plain@mkt', 'timestamp': 1793000000000}]) + '\n')
     # 플러그인 설치
     pre = lambda m, extra=None: json.dumps({'hooks': {'PreToolUse': [dict({'matcher': m, 'hooks': [{'type': 'command', 'command': 'node ${CLAUDE_PLUGIN_ROOT}/h.js'}]}, **(extra or {}))]}})
     cache = os.path.join(C, 'plugins', 'cache')
@@ -228,11 +233,11 @@ def main():
     reasons = lambda s: ' '.join(rxs.get(('check', s), {}).get('reasons', []))
     cases = [
         # 막힘
-        ('B01', '한 줄의 동시 막힘을 모두 셈(Gate Keeper: 동시 2 + 무인 작업 1)', by_title.get('Gate Keeper') == 3),
-        ('B02', '명령 출력·Claude 글·사람 글 속 hook 글, 실행 뒤(PostToolUse) 알림은 막힘 아님', len(B) == 13 and 'Lint Note' not in by_title),
+        ('B01', '한 줄의 동시 막힘을 모두 셈(Gate Keeper: 동시 2 + 무인 작업 1 + 하위 에이전트 1)', by_title.get('Gate Keeper') == 4),
+        ('B02', '명령 출력·Claude 글·사람 글 속 hook 글, 실행 뒤(PostToolUse) 알림은 막힘 아님', len(B) == 14 and 'Lint Note' not in by_title),
         ('B03', 'API 요청 사본·같은 호출 id의 재기록·시각 없는 줄·이어 연 세션 복사본은 다시 세지 않음', sum(1 for b in B if b[4] == 'Gate Keeper' and b[1] == '-u-alpha') == 2),
         ('B04', '주인 후보: 등록된 hook만(꺼진 플러그인·hook 없는 플러그인의 같은 글·tests 폴더 무시)', 'plugin:offp' not in blk['Gate Keeper']['candidates'] and 'plugin:copyp' not in str(blk) and 'plugin:aaa' not in str(blk)),
-        ('B05', '유력: 막을 때 나온 글이 후보 하나에만 있을 때', blk['Gate Keeper']['likely'] == 'plugin:gp' and '이 후보에만' in blk['Gate Keeper']['basis']),
+        ('B05', '유력: 막을 때 나온 글이 후보 하나에만 있을 때(도구가 달라도 제목별 처방 하나)', blk['Gate Keeper']['likely'] == 'plugin:gp' and '이 후보에만' in blk['Gate Keeper']['basis'] and sum(1 for r in rx if r.get('title') == 'Gate Keeper') == 1 and dict(blk['Gate Keeper']['by_tool']).get('Write') == 3),
         ('B06', '흔한 제목([Hook]·Blocked by hook)·후보 여럿은 유력 없음(후보만)', blk['Hook']['likely'] is None and blk['Blocked by hook']['likely'] is None and len(blk['Hook']['candidates']) >= 2 and 'plugin:gp' not in blk['Hook']['candidates']),
         ('B07', '"[명령]: 글" 꼴은 그 명령을 둔 설정이 유력', str(blk['main으로 push 금지']['likely']).startswith('설정:') and blk['main으로 push 금지']['likely'].endswith('settings.json')),
         ('B08', '설정에 직접 쓴 hook 명령의 글로 그 설정이 유력(같은 글만 가진 플러그인은 후보 아님)', str(blk['No Main Push']['likely']).startswith('설정:')),
@@ -252,12 +257,13 @@ def main():
         ('U06', '불린 기록(invoked_skills)이 있으면 사용(이상한 모양 항목에도 멈추지 않음)', 'plugin:inv' not in kinds and S['invoked'].get('plugin:inv') == 1),
         ('U07', '접두 없이 친 /명령: 주인이 하나면 사용, 여럿이면 "사용됐을 수도"(끄기 아님)', S['uses'].get('plugin:watchx') == 1 and kinds.get('plugin:twa') == 'check' and '/review' in reasons('plugin:twa')),
         ('U08', 'MCP 명령(/mcp__서버__…, /서버:…)은 그 서버의 사용', S['uses'].get('mcp:notes') == 1 and S['uses'].get('mcp:srv2') == 1),
+        ('U11', '입력 기록의 설치·관리 명령(/plugin install)은 쓴 흔적 아님', kinds.get('plugin:plain') == 'unused'),
         ('U09', '목록·글에 이름만 나온 것은 사용 아님', all(k not in S['uses'] for k in ['plugin:gp', 'mcp:srv', 'plugin:plain'])),
         ('U10', '점(.) 든 플러그인 이름: 목록·설치가 같은 키', S['loaded'].get('plugin:my_tool') and kinds.get('plugin:my_tool') == 'unused'),
         # 세션
-        ('S01', '프로그램이 띄운 세션: sdk든 앱이든 같은 첫 글 3번이면 따로, 무인 작업의 실제 사용·막힘은 셈', sum(S['auto_sessions'].values()) == 4 and S['uses'].get('mcp:srvauto') == 1),
-        ('S02', '사람 세션 수(하위·옛 꼴 agent-*·프로그램 제외, 기간에 걸친 세션 포함, 이어 연 세션 포함)', S['sessions'] == 5),
-        ('S03', '시작 토큰: 기간 안에서 새로 시작한 세션의 첫 진짜 응답만(이어 연 세션은 이름 순서와 무관하게 제외)', S['starts'] == [1000, 3000, 2000] and S['start_median'] == 2000),
+        ('S01', '프로그램이 띄운 세션: sdk든 앱이든 같은 첫 글 3번이면 따로, 무인 작업의 실제 사용·막힘은 셈', sum(S['auto_sessions'].values()) == 4 and S['uses'].get('mcp:srvauto') == 1 and '같은 요청을 다시' not in S['auto_sessions']),
+        ('S02', '사람 세션 수(하위·옛 꼴 agent-*·프로그램 제외, 기간에 걸친 세션 포함, 이어 연 세션 포함)', S['sessions'] == 8),
+        ('S03', '시작 토큰: 기간 안에서 새로 시작한 세션의 첫 진짜 응답만(이어 연 세션은 이름 순서와 무관하게 제외)', sorted(S['starts']) == [1000, 2000, 3000, 4000, 4001, 4002] and S['start_median'] == 3500),
         ('S04', '실림: 사람 세션 수(기간 전에만 실린 목록도 그 세션이 기간 안이면 셈, 복사된 목록은 안 셈)', S['loaded'].get('plugin:gp') == 3 and S['loaded'].get('mcp:srv') == 2),
         ('S05', '같은 첫 글로 뜬 세션은 그 글을 가진 플러그인이 띄운 것으로', any(r['kind'] == 'auto' and r['owner'] == 'plugin:sumr' and r['count'] == 3 for r in rx)),
         ('S06', '읽을 수 없는 기록 파일은 건너뛰고 세어 알림, 이상한 줄은 건너뜀', (S['coverage']['files_failed'] >= 1 or os.geteuid() == 0) and S['coverage']['lines_skipped'] >= 1),
@@ -298,11 +304,12 @@ def main():
     stj = json.loads(seen['cmd'][seen['cmd'].index('--settings') + 1])
     cases.append(('M05', '실측 실행: hook 모두 끔·기록 안 남김·감싸는 앱 변수 없음·임시 폴더 지움', stj.get('disableAllHooks') is True and stj['enabledPlugins'] == {'plain@mkt': False}
                   and '--no-session-persistence' in seen['cmd'] and 'ORCA_PANE_KEY' not in seen['env'] and not os.path.exists(seen['cwd']) and D.first_usage(out) == 5000))
-    D.shutil.which = lambda n: None
+    called = []
+    D.shutil.which, D.subprocess.run = (lambda n: None), (lambda *a, **k: called.append(a))
     try:
-        cases.append(('M06', 'claude가 없으면 실측이 멈추지 않고 빈 결과', D.claude_runner({}) == ''))
+        cases.append(('M06', 'claude가 없으면 실행하지 않고 빈 결과', D.claude_runner({}) == '' and not called))
     finally:
-        D.shutil.which = real_which
+        D.shutil.which, D.subprocess.run = real_which, real_run
     env = dict(os.environ, CLAUDE_CONFIG_DIR=C)
     o = os.path.join(root, 'out.json')
     p = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'diagnose.py'), '--measure', '--until', UNTIL, '--out', o], capture_output=True, text=True, env=env)

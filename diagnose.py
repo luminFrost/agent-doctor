@@ -172,7 +172,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     files = sorted(glob.glob(os.path.join(pdir, '*', '*.jsonl')) + glob.glob(os.path.join(pdir, '*', '*', 'subagents', '*.jsonl')))
     cov = dict(files=0, files_failed=0, lines_skipped=0, attachments=Counter(), listings=0)
     # 1차: 같은 줄이 여러 파일에 있으면(이어 연 세션의 복사본) 가장 먼저 시작한 파일의 것으로 — 파일 이름 순서와 무관하게
-    first_ts_of, owner = {}, {}
+    first_ts_of, owner, holders, homes = {}, {}, defaultdict(list), {}
     stem = {os.path.splitext(os.path.basename(f))[0]: f for f in files if '/subagents/' not in f.replace(os.sep, '/')}
     for f in files:
         try:
@@ -197,10 +197,15 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         first_ts_of[f] = ft
         rank = (ft or end, f)
         for k, home in keys:
-            if home:                       # 줄이 원래 속한 세션 파일(sessionId)이 있으면 그 파일이 주인 — 이어 연 세션은 복사본
-                owner[k] = (datetime.min.replace(tzinfo=timezone.utc), home)
-            elif k not in owner or rank < owner[k]:
-                owner[k] = rank            # 없으면 먼저 시작한 파일(같으면 경로 순 — 알려진 한계)
+            holders[k].append(rank)
+            if home:
+                homes[k] = home
+    for k, ranks in holders.items():
+        files_with = {r[1] for r in ranks}
+        h = homes.get(k)
+        # 줄이 원래 속한 세션 파일(sessionId)이 그 줄을 가지면 그 파일이 주인 — 이어 연 세션의 것은 복사본.
+        # 없으면 먼저 시작한 파일(같으면 경로 순 — 알려진 한계)
+        owner[k] = (None, h) if h in files_with else min(ranks)
     blocks, answer_blocks = [], []
     uses, last_used, invoked, injected = Counter(), {}, Counter(), Counter()
     maybe = defaultdict(set)     # 사용됐을 수도 있음(이름이 모호한 /명령 등): 출처 → 이유
@@ -222,7 +227,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         rel = f.replace(os.sep, '/')
         sub = '/subagents/' in rel or os.path.basename(f).startswith('agent-')
         proj = rel.split('/')[-4] if '/subagents/' in rel else rel.split('/')[-2]
-        R = dict(sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
+        R = dict(source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
                  started=first_ts_of.get(f))
         tool_by_id = {}
         try:
@@ -256,6 +261,8 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                     side = bool(e.get('isSidechain')) or sub
                     if R['first_text'] is None and not side:
                         R['first_text'] = _first_user_text(e)
+                        if R['first_text'] is not None:
+                            R['source'] = e.get('promptSource')
                     a = e.get('attachment')
                     if isinstance(a, dict):
                         at = a.get('type')
@@ -367,7 +374,10 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         if R['sub'] or not R['inside']:
             continue
         ent = str(R['entry'] or R['entry_any'] or '')
-        if ent.startswith('sdk') or (R['first_text'] and firsts[R['first_text']] >= AUTO_REPEAT):
+        prog = ent.startswith('sdk') or R['source'] == 'sdk'
+        if not prog and R['source'] is None and R['first_text'] and firsts[R['first_text']] >= AUTO_REPEAT:
+            prog = True                    # 누가 쳤는지 기록이 없는 옛 꼴: 같은 첫 글로 여러 번 시작했으면 프로그램으로 본다
+        if prog:
             auto[R['first_text'] or '(첫 글 없음)'] += 1
             continue
         sessions += 1
@@ -544,7 +554,8 @@ def _matches(h, event, tool, command):
     cond = h.get('cond')
     if isinstance(cond, str):
         m = re.match(r'(\w+)\((.*)\)$', cond.strip())
-        if m and (m.group(1) != tool or (command and not fnmatch.fnmatchcase(command, m.group(2)))):
+        parts = [p.strip() for p in re.split(r'&&|\|\||;|\||\n', command or '') if p.strip()]   # "cd x && git push"도 그 부분으로
+        if m and (m.group(1) != tool or (command and not any(fnmatch.fnmatchcase(p, m.group(2)) for p in parts))):
             return False
     return True
 
@@ -705,10 +716,15 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None)
     rx = []
     groups = defaultdict(list)
     for b in S['blocks']:
-        groups[(b[6], b[2], b[4], b[5])].append(b)
-    for (ev, tool, title, cmd), bs in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0])):
-        owners, likely, basis = hook_candidates(ev, tool, title, cmd, bs[-1][7], hooks, plugins, cache)
-        rx.append(dict(kind='block', act='확인', title=title or '(이유 없이 막음)', event=ev, tool=tool, command=cmd or None,
+        groups[(b[6], b[4], b[5])].append(b)
+    for (ev, title, cmd), bs in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0])):
+        per = [hook_candidates(ev, tool, title, cmd, next(b[7] for b in bs if b[2] == tool), hooks, plugins, cache) for tool in sorted({b[2] for b in bs})]
+        owners = sorted({o for p in per for o in p[0]})
+        lk = {p[1] for p in per}
+        likely = next(iter(lk)) if len(lk) == 1 else None
+        basis = per[0][2] if likely else ('후보 %d개 — 어느 것인지 기록만으로는 알 수 없음' % len(owners) if owners else per[0][2])
+        rx.append(dict(kind='block', act='확인', title=title or '(이유 없이 막음)', event=ev,
+                       by_tool=sorted(Counter(b[2] for b in bs).items(), key=lambda x: (-x[1], x[0])), command=cmd or None,
                        candidates=owners, likely=likely, basis=basis, unread_settings=unread, count=len(bs), conf='실측',
                        by_project=sorted(Counter(b[1] for b in bs).items(), key=lambda x: (-x[1], x[0])),
                        recent=[list(b[:4]) for b in bs[-3:]],
@@ -774,6 +790,8 @@ def hist_trace(s, hist):
     last = None
     for t, txt in hist:
         low = txt.lower()
+        if re.match(r'\s*/(plugin|mcp|reload-plugins|config)\b', low):
+            continue                       # 설치·관리 명령은 쓴 흔적이 아니다
         if any(p.lower() in low for p in pats) or any(re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(w.lower()), low) for w in words if len(w) >= 3):
             if t and (last is None or t > last):
                 last = t
