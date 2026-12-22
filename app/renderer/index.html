@@ -11,6 +11,7 @@
   <nav class="side">
     <div class="logo">🛡 AI 설정 진단</div>
     <a data-s="home" class="on">홈</a>
+    <a data-s="diag">진단서</a>
     <a data-s="scan">검사</a>
     <a data-s="result">검사 결과</a>
     <a data-s="history">기록</a>
@@ -30,7 +31,7 @@
           <h2 id="h-title">아직 검사하지 않았습니다</h2>
           <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
           <div class="note" id="h-oldver" hidden></div>
-          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 업데이트 확인·문제 알리기를 누를 때만 인터넷을 씁니다</div>
+          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 업데이트 확인·문제 알리기를 누를 때만 인터넷을 씁니다 · 진단서의 내용 분석·실측은 동의할 때만 Claude로 보냅니다</div>
           <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">결과 보기</button></div>
         </div>
       </div>
@@ -40,6 +41,21 @@
         <div class="tile" data-filter="gray"><div class="l gray">● 참고</div><div class="n gray" id="t-gray">–</div><div class="muted">여러 곳에 같은 내용 · 직접 보고 정할 것</div></div>
       </div>
       <p class="muted" id="h-ign"></p>
+    </section>
+
+    <section class="scr" id="diag">
+      <h2>진단서</h2>
+      <div class="muted">세션마다 Claude가 먼저 읽는 양, 훅의 막힘, 켜 두고 안 쓰는 것을 이 PC의 대화 기록으로 세어 <b>결론·개선안·기대 효과</b>를 한 장으로 보여 줍니다. 파일은 바꾸지 않고, 진단서 만들기는 읽은 내용을 밖으로 보내지 않습니다. 보통 10~30초 걸리고, 다 되면 브라우저로 열립니다.</div>
+      <div class="muted small" id="dg-last">아직 만들지 않았습니다.</div>
+      <div class="row"><button class="btn" id="dg-make">진단서 만들기</button><button class="btn g" id="dg-open" hidden>진단서 열기</button><button class="btn g" id="dg-cancel" hidden>멈추기</button></div>
+      <div class="muted" id="dg-msg"></div>
+      <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
+      <h3>사용량이 드는 추가 분석 <span class="muted small">— 누를 때만, 계획을 보고 동의해야 실행합니다</span></h3>
+      <table>
+        <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정을 번갈아 <code>claude -p</code>로 돌려, 세션 시작 때 읽는 토큰이 실제로 얼마나 줄어드는지 잽니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
+        <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
+      </table>
+      <div class="note" id="dg-plan" hidden><div id="dg-plan-t"></div><div class="row"><button class="btn" id="dg-yes">동의하고 실행</button><button class="btn g" id="dg-no">취소</button></div></div>
     </section>
 
     <section class="scr" id="scan">

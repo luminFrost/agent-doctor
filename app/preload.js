@@ -19,4 +19,9 @@ contextBridge.exposeInMainWorld('api', {
   onUpdateProgress: (fn) => ipcRenderer.on('update-progress', (_e, m) => fn(m)),
   openRelease: (page) => ipcRenderer.invoke('open-release', page),
   onProgress: (fn) => ipcRenderer.on('progress', (_e, p) => fn(p)),
+  diagPlan: (kind) => ipcRenderer.invoke('diag-plan', kind),
+  diagRun: (kind) => ipcRenderer.invoke('diag-run', kind),
+  diagCancel: () => ipcRenderer.invoke('diag-cancel'),
+  diagOpen: () => ipcRenderer.invoke('diag-open'),
+  diagPlanClear: () => ipcRenderer.invoke('diag-plan-clear'),
 });

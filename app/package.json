@@ -33,6 +33,14 @@
       {
         "from": "../structure.py",
         "to": "engine/structure.py"
+      },
+      {
+        "from": "../diagnose.py",
+        "to": "engine/diagnose.py"
+      },
+      {
+        "from": "../report.py",
+        "to": "engine/report.py"
       }
     ],
     "mac": {

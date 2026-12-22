@@ -10,6 +10,9 @@ const REPORTS = path.join(DATA, 'reports');
 const IGNORE = path.join(DATA, 'ignore.json');
 const CONFIG = path.join(DATA, 'config.json');
 const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
+const DIAGS = path.join(DATA, 'diagnoses');  // 진단서: 폴더마다 result.json(엔진 결과)·index.html(진단서)·meta.json(화면에 보일 요약)
+const DIAG_ENGINE = path.join(path.dirname(ENGINE), 'diagnose.py');
+const DIAG_REPORT = path.join(path.dirname(ENGINE), 'report.py');
 let win = null;
 let child = null;
 let spawnCount = 0;  // 앱 시험: 엔진을 몇 번 띄웠는지
@@ -19,6 +22,7 @@ const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const isReleasePage = (u) => String(u || '').startsWith(`https://github.com/${REPO}/releases/`);
 const newer = (a, b) => { const x = a.split('.').map((n) => parseInt(n, 10) || 0); const y = b.split('.').map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i += 1) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let lastOpened = '';  // 앱 시험에서 무엇을 열려 했는지 확인용
 let lastReportOut = '';  // 앱 시험: 엔진에 넘긴 보고서 쓰기 자리
 let cancelled = false;  // 사람이 멈춘 검사는 오류가 아니다
 const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(문제 알리기에 씀)
@@ -70,8 +74,110 @@ function state() {
     ignore: readJSON(IGNORE, { ids: [], items: [] }),
     config: readJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] }),
     home: process.env.CA_ENGINE_HOME || app.getPath('home'),  // 화면에서 경로를 ~로 줄여 보이는 데만 쓴다
+    diag: lastDiag(),
   };
 }
+
+// ---------- 진단서
+function lastDiag() {
+  let ds = [];
+  try { ds = fs.readdirSync(DIAGS).filter((d) => fs.existsSync(path.join(DIAGS, d, 'meta.json')) && fs.existsSync(path.join(DIAGS, d, 'index.html'))).sort(); } catch { return null; }
+  if (!ds.length) return null;
+  const dir = path.join(DIAGS, ds[ds.length - 1]);
+  return { dir, ...(readJSON(path.join(dir, 'meta.json'), {}) || {}) };
+}
+function engineEnv() {
+  const env = { ...process.env };
+  if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
+  return env;
+}
+let diagCancelled = false;
+const planShown = {};  // 사람이 이번에 본 계획(measure·review) — 보지 않은 것은 실행하지 않는다(동의 없이 보내지 않음)
+// 엔진을 한 프로세스 묶음으로 띄운다: 멈추면 그 아래 claude -p까지 함께 끈다(사용량이 계속 들지 않게)
+function runPy(args) {
+  return new Promise((resolve) => {
+    const py = findPython();
+    if (!py) return resolve({ code: -1, out: '', err: '오류: python3를 찾지 못했습니다' });
+    let out = '';
+    let err = '';
+    child = spawn(py, args, { env: engineEnv(), detached: true });
+    child.diag = true;
+    spawnCount += 1;
+    child.stdout.on('data', (d) => { out += d.toString(); });
+    child.stderr.on('data', (d) => { err += d.toString(); });
+    child.on('error', (e) => { err += String(e); });
+    child.on('close', (code) => { child = null; resolve({ code, out, err }); });
+  });
+}
+const errLine = (err, code) => (err.split('\n').find((l) => l.startsWith('오류:')) || err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`).replace(/^오류:\s*/, '');
+const untilArgs = () => (process.env.CA_UNTIL ? ['--until', process.env.CA_UNTIL] : []);
+
+ipcMain.handle('diag-plan', async (_e, kind) => {
+  if (child) return { ok: false, busy: true };
+  if (!['measure', 'review'].includes(kind)) return { ok: false, error: '모르는 분석' };
+  const tmp = path.join(DATA, `plan-${process.pid}.json`);
+  fs.mkdirSync(DATA, { recursive: true });
+  diagCancelled = false;
+  const r = await runPy([DIAG_ENGINE, `--${kind}`, '--plan-json', '--out', tmp, ...untilArgs()]);
+  if (diagCancelled) return { ok: false, cancelled: true };
+  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  let p;
+  try { p = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  const empty = kind === 'measure' && !(p.targets || []).length;
+  planShown[kind] = !!p.claude && !empty;
+  return { ok: true, kind, text: p.text, claude: p.claude, claude_error: p.claude_error, canRun: planShown[kind], empty, runs: p.runs };
+});
+
+ipcMain.handle('diag-run', async (_e, kind) => {
+  if (child) return { ok: false, busy: true };
+  if (!['base', 'measure', 'review'].includes(kind)) return { ok: false, error: '모르는 분석' };
+  if (kind !== 'base' && !planShown[kind]) return { ok: false, error: '계획을 먼저 보고 동의해야 합니다' };
+  if (kind !== 'base') planShown[kind] = false;  // 동의 한 번에 실행 한 번
+  const prev = lastDiag();
+  const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+  const dir = path.join(DIAGS, stamp);
+  fs.mkdirSync(dir, { recursive: true });
+  const res = path.join(dir, 'result.json');
+  const html = path.join(dir, 'index.html');
+  const args = [DIAG_ENGINE, '--out', res, ...untilArgs()];
+  if (prev && fs.existsSync(path.join(prev.dir, 'result.json'))) args.push('--keep', path.join(prev.dir, 'result.json'));
+  if (kind !== 'base') args.push(`--${kind}`, '--yes');
+  diagCancelled = false;
+  const started = Date.now();
+  const fail = (r) => {
+    fs.rmSync(dir, { recursive: true, force: true });  // 반쯤 만든 진단서는 남기지 않는다
+    if (diagCancelled) return { ok: false, cancelled: true };
+    try { fs.writeFileSync(ERR_FILE, `${new Date().toISOString()} 진단 엔진 종료 코드 ${r.code}\n${r.err}`); } catch { /* 화면에는 보인다 */ }
+    return { ok: false, error: errLine(r.err, r.code), errFile: ERR_FILE };
+  };
+  const r1 = await runPy(args);
+  if (r1.code !== 0 || diagCancelled) return fail(r1);
+  const r2 = await runPy([DIAG_REPORT, res, html]);
+  if (r2.code !== 0 || diagCancelled) return fail(r2);
+  const R = readJSON(res, {}) || {};
+  const S = R.scan || {};
+  const meta = {
+    at: new Date().toISOString(), secs: Math.round((Date.now() - started) / 1000), sessions: S.sessions, days: S.days,
+    measure_at: (R.measure || {}).at || null, review_at: (R.review || {}).at || null, review_error: (R.review || {}).error || null,
+    review_n: R.review && Array.isArray(R.review.suggestions) ? R.review.suggestions.length : null,
+  };
+  writeJSON(path.join(dir, 'meta.json'), meta);
+  lastOpened = html;
+  if (!IS_TEST) shell.openPath(html);
+  return { ok: true, dir, ...meta };
+});
+ipcMain.handle('diag-cancel', () => {
+  if (child && child.diag) { diagCancelled = true; try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill(); } }
+  return true;
+});
+ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; return true; });  // 계획 창에서 취소하면 동의도 지운다
+ipcMain.handle('diag-open', () => {
+  const d = lastDiag();
+  if (!d) return false;
+  lastOpened = path.join(d.dir, 'index.html');
+  if (!IS_TEST) shell.openPath(lastOpened);
+  return true;
+});
 
 ipcMain.handle('state', () => state());
 // 스스로 바꿀 앱의 위치(…/Agent Doctor.app). 개발 중인 앱·설치 파일 안에서 연 앱·격리 위치(AppTranslocation)에서 연 앱은 바꾸지 않는다
@@ -290,7 +396,6 @@ ipcMain.handle('open-path', async (_e, p) => {
   const e = await shell.openPath(p);
   return { ok: !e, error: e };
 });
-let lastOpened = '';  // 앱 시험에서 무엇을 열려 했는지 확인용
 ipcMain.handle('open-report', (_e, { dir, page }) => {
   const p = path.join(dir, page || 'index.html');
   lastOpened = p;
@@ -685,6 +790,74 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=history]").click()');
     const histN = await js('document.querySelectorAll("#hist tr.h").length');
     ok('A23', '가장 최근 결과가 예전 버전(형식 번호 없음)이면 홈·결과 화면에 "다시 검사" 안내, 오류·undefined 없음, 기록 화면은 정상', oldHome.includes('다시 검사') && oldRows.includes('다시 검사') && !/undefined/.test(oldHome + oldRows) && histN >= 3, `${oldHome.slice(0, 60)} | ${oldRows.slice(0, 40)} | 기록 ${histN}`);
+    // ---------- 진단서(diagnose.py → report.py). 가짜 claude(FAKE_CLAUDE_LOG에 부른 줄을 남김)로 사용량 없이
+    const clog = process.env.FAKE_CLAUDE_LOG;
+    const calls = () => { try { return fs.readFileSync(clog, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
+    const nDiag = () => { try { return fs.readdirSync(path.join(DATA, 'diagnoses')).length; } catch { return 0; } };
+    const dtext = () => js('document.querySelector("#diag").innerText');
+    await js('document.querySelector(".side a[data-s=diag]").click()');
+    await wait('!!document.querySelector("#diag.on")', 3000);
+    ok('D01', '사이드 메뉴 "진단서": 처음엔 "아직 만들지 않았습니다"와 "진단서 만들기", 열기 버튼은 숨김', (await dtext()).includes('아직 만들지 않았습니다') && await js('!!document.querySelector("#dg-make") && document.querySelector("#dg-open").hidden'), (await dtext()).slice(0, 80));
+    lastOpened = '';
+    await js('document.querySelector("#dg-make").click()');
+    const lockedNow = await js('document.querySelector("#dg-make").disabled && document.querySelector("#scan-btn").disabled');
+    const busy2 = await js('window.api.diagRun("base")');
+    const made = await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);
+    const d1 = state().diag || {};
+    ok('D02', '"진단서 만들기": 결과·진단서를 앱 데이터 폴더(diagnoses)에 만들고 그 진단서를 브라우저로 엶, claude는 부르지 않음', made && !!d1.dir && d1.dir.startsWith(path.join(DATA, 'diagnoses') + path.sep) && fs.existsSync(path.join(d1.dir, 'result.json')) && lastOpened === path.join(d1.dir, 'index.html') && fs.existsSync(lastOpened) && calls().length === 0, `${lastOpened} | claude ${calls().length}`);
+    const h1 = fs.existsSync(path.join(d1.dir || '', 'index.html')) ? fs.readFileSync(path.join(d1.dir, 'index.html'), 'utf8') : '';
+    ok('D03', '만든 진단서는 이 가짜 홈의 것(사람 세션 8개, 한눈에)', h1.includes('사람 세션 8개') && h1.includes('한눈에'), h1.slice(0, 0));
+    ok('D04', '진단 중에는 진단서·검사 버튼이 잠기고, 또 요청하면 "이미 실행 중"(엔진 하나만)', lockedNow && busy2 && busy2.busy === true, JSON.stringify(busy2));
+    ok('D05', '만든 뒤 화면: 만든 시각과 "진단서 열기"', !(await js('document.querySelector("#dg-open").hidden')) && (await dtext()).includes('마지막 진단서'), (await dtext()).slice(0, 120));
+    await js('document.querySelector("#dg-r-plan").click()');
+    const planOk = await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.includes("내용 분석 계획")', 60000);
+    ok('D06', '내용 분석 "계획 보기": 보낼 문서 수·글자 수 계획과 "동의하고 실행", 아직 claude는 부르지 않음', planOk && !(await js('document.querySelector("#dg-yes").disabled')) && calls().length === 0, await js('document.querySelector("#dg-plan-t").textContent'));
+    await js('document.querySelector("#dg-no").click()');
+    ok('D07', '"취소"하면 계획이 닫히고 claude는 부르지 않음', (await js('document.querySelector("#dg-plan").hidden')) && calls().length === 0);
+    const refused = await js('window.api.diagRun("review")');
+    ok('D08', '계획을 보지 않은(취소한) 채 실행을 요청하면 거절(동의 없이 보내지 않음)', refused && refused.ok === false && !refused.busy && calls().length === 0, JSON.stringify(refused));
+    await js('document.querySelector("#dg-r-plan").click()');
+    await wait('!document.querySelector("#dg-plan").hidden && !document.querySelector("#dg-yes").disabled', 60000);
+    const before = nDiag();
+    await js('document.querySelector("#dg-yes").click()');
+    const rdone = await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);
+    const d2 = state().diag || {};
+    const r2 = d2.dir ? JSON.parse(fs.readFileSync(path.join(d2.dir, 'result.json'), 'utf8')) : {};
+    ok('D09', '동의하면 claude를 한 번 부르고, 받은 시각이 붙은 진단서를 새로 만들어 엶', rdone && calls().length === 1 && nDiag() === before + 1 && !!(r2.review || {}).at && lastOpened === path.join(d2.dir, 'index.html') && (await dtext()).includes('내용 분석: ' + r2.review.at), `claude ${calls().length} at ${(r2.review || {}).at}`);
+    await js('document.querySelector("#dg-make").click()');
+    await wait(`document.querySelector("#dg-msg").textContent.includes("만들었습니다") && document.querySelector("#dg-msg").dataset.dir !== ${JSON.stringify(path.basename(d2.dir || ''))}`, 120000);
+    const d3 = state().diag || {};
+    const r3 = d3.dir ? JSON.parse(fs.readFileSync(path.join(d3.dir, 'result.json'), 'utf8')) : {};
+    ok('D10', '다시 "진단서 만들기": claude는 더 부르지 않고 지난 내용 분석을 그 시각 그대로 이어 씀', d3.dir !== d2.dir && calls().length === 1 && (r3.review || {}).at === (r2.review || {}).at, `${(r3.review || {}).at}`);
+    await js('document.querySelector("#dg-m-plan").click()');
+    await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.length > 0', 60000);
+    ok('D11', '실측할 플러그인이 없으면(이 가짜 홈) 실측 계획에 그렇게 쓰고 "동의하고 실행"은 잠김', (await js('document.querySelector("#dg-plan-t").textContent')).includes('잴 플러그인이 없습니다') && await js('document.querySelector("#dg-yes").disabled'), await js('document.querySelector("#dg-plan-t").textContent'));
+    await js('document.querySelector("#dg-no").click()');
+    const keepC = process.env.AD_CLAUDE;
+    process.env.AD_CLAUDE = path.join(DATA, 'no-such-claude');
+    await js('document.querySelector("#dg-r-plan").click()');
+    await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.length > 0', 60000);
+    const noC = await js('document.querySelector("#dg-plan-t").textContent');
+    ok('D12', 'claude를 찾지 못하면 계획에 "claude 명령을 찾지 못했습니다"와 찾아본 곳, "동의하고 실행"은 잠김', noC.includes('claude 명령을 찾지 못했습니다') && noC.includes('.local/bin') && await js('document.querySelector("#dg-yes").disabled'), noC.slice(0, 120));
+    await js('document.querySelector("#dg-no").click()');
+    process.env.AD_CLAUDE = keepC;
+    fs.writeFileSync(process.env.FAKE_CLAUDE_SLOW, '1');
+    await js('document.querySelector("#dg-r-plan").click()');
+    await wait('!document.querySelector("#dg-plan").hidden && !document.querySelector("#dg-yes").disabled', 60000);
+    const n4 = nDiag();
+    await js('document.querySelector("#dg-yes").click()');
+    const t0 = Date.now();
+    while (calls().length < 2 && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 200));
+    const slowPid = parseInt((calls()[1] || '').split(' ')[0], 10);
+    await js('document.querySelector("#dg-cancel").click()');
+    const stopped = await wait('document.querySelector("#dg-msg").textContent.includes("멈췄습니다")', 20000);
+    await new Promise((r) => setTimeout(r, 800));
+    let alive = false;
+    try { process.kill(slowPid, 0); alive = true; } catch { alive = false; }
+    fs.unlinkSync(process.env.FAKE_CLAUDE_SLOW);
+    ok('D13', '실행 중 "멈추기": 엔진과 그 아래 claude까지 끄고(사용량이 계속 들지 않게), 반쯤 만든 진단서는 남기지 않음', stopped && slowPid > 0 && !alive && nDiag() === n4 && !(await js('document.querySelector("#dg-make").disabled')), `pid ${slowPid} 살아 있음 ${alive} 진단서 ${n4}→${nDiag()}`);
+    const wrap = await js('({ wb: getComputedStyle(document.body).wordBreak, ws: getComputedStyle(document.querySelector("#dg-m-plan")).whiteSpace, h: document.querySelector("#dg-m-plan").getBoundingClientRect().height, lh: parseFloat(getComputedStyle(document.querySelector("#dg-m-plan")).lineHeight) || 21 })');
+    ok('D14', '앱 글도 한글은 띄어쓰기에서만 줄을 넘기고(keep-all), 단추 글자는 한 줄', wrap.wb === 'keep-all' && wrap.ws === 'nowrap' && wrap.h < wrap.lh * 2 + 4, JSON.stringify(wrap));
   } catch (e) {
     ok('A99', '시험 중 오류 없음', false, e && e.stack);
   }
@@ -719,6 +892,14 @@ async function shots0(dir) {
   await snap('6-settings');
   await js('document.querySelector("#set-adv").open = true');
   await snap('7-settings-adv');
+  await js('document.querySelector(".side a[data-s=diag]").click()');
+  await snap('8-diag');
+  await js('document.querySelector("#dg-make").click()');
+  await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);
+  await snap('9-diag-made');
+  await js('document.querySelector("#dg-r-plan").click()');
+  await wait('!document.querySelector("#dg-plan").hidden', 60000);
+  await snap('10-diag-plan');
   app.exit(0);
 }
 

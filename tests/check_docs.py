@@ -12,13 +12,13 @@ def main():
     pkg = json.load(open(os.path.join(ROOT, 'app', 'package.json'), encoding='utf8'))
     repo = pkg['repository'].replace('github:', '')
     heads = re.findall(r'^## (.+)$', rm, re.M)
-    order = ['쓸 수 있는 PC', '받기와 설치', '검사', '결과 보기', '고치기', '업데이트', '문제 알리기', '지우기']
+    order = ['쓸 수 있는 PC', '받기와 설치', '검사', '결과 보기', '고치기', '진단서', '업데이트', '문제 알리기', '지우기']
     pos = [next((i for i, h in enumerate(heads) if h.startswith(o)), -1) for o in order]
     res = []
     res.append(('D1', 'README 절이 사용자 순서: ' + ' → '.join(order), all(p >= 0 for p in pos) and pos == sorted(pos), str(heads)))
     need = {'받는 곳': f'https://github.com/{repo}/releases/latest', '설치 파일 이름': 'agent-doctor-', 'Finder 이름': 'Agent Doctor',
             '화면 이름': 'AI 설정 진단', '처음 열기': '그래도 열기', '데이터 폴더': '~/Library/Application Support/Agent Doctor',
-            '밖으로 보내지 않음': '밖으로 보내지 않', '인터넷 쓰는 때': '업데이트 확인', '비공식': '공식 도구가 아닙니다', '개발자 문서': 'docs/DEVELOP.md'}
+            '밖으로 보내지 않음': '밖으로 보내지 않', '동의할 때만 Claude로 보냄(진단서 내용 분석·실측)': '동의해야 Claude로 보냅니다', '인터넷 쓰는 때': '업데이트 확인', '비공식': '공식 도구가 아닙니다', '개발자 문서': 'docs/DEVELOP.md'}
     cmd = pkg.get('installCommand', '')
     need['설치 명령(app/package.json installCommand)'] = cmd or '설치 명령이 package.json에 없음'
     script = re.search(r'/main/([\w.-]+\.sh)', cmd)

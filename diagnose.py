@@ -1809,7 +1809,7 @@ def main(argv=None):
         a.yes = False
     if (a.measure or a.review) and a.yes and not find_claude():
         sys.exit('오류: ' + NO_CLAUDE)
-    say = (lambda kind, text, **k: print(json.dumps(dict(kind=kind, text=text, claude=find_claude(), **k), ensure_ascii=False))) if a.plan_json else (lambda kind, text, **k: print(text))
+    say = (lambda kind, text, **k: print(json.dumps(dict(kind=kind, text=text, claude=find_claude(), claude_error=None if find_claude() else NO_CLAUDE, **k), ensure_ascii=False))) if a.plan_json else (lambda kind, text, **k: print(text))
     try:
         if a.measure and not a.yes:
             res = run(a.config, a.days, a.until)

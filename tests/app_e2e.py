@@ -23,6 +23,21 @@ for d, mark in ((os.path.join(upd, 'src'), 'new'), (os.path.join(upd, 'apps'), '
     os.makedirs(os.path.join(d, 'Agent Doctor.app', 'Contents'))
     open(os.path.join(d, 'Agent Doctor.app', 'Contents', 'marker'), 'w').write(mark)
 subprocess.run(['hdiutil', 'create', '-quiet', '-fs', 'HFS+', '-volname', 'Agent Doctor', '-srcfolder', os.path.join(upd, 'src'), '-format', 'UDZO', os.path.join(upd, 'new.dmg')], check=True)
+# 진단서의 실측·내용 분석 시험: 진짜 claude 대신 부른 횟수·프로세스 번호를 남기는 가짜(사용량이 들지 않음). 표시 파일이 있으면 오래 걸리는 척(멈추기 시험)
+fake = os.path.join(WORK, 'fakeclaude')
+open(fake, 'w').write(f"""#!{sys.executable}
+import json, os, sys, time
+open(os.environ['FAKE_CLAUDE_LOG'], 'a').write('%d %s\\n' % (os.getpid(), ' '.join(sys.argv[1:4])))
+if os.path.exists(os.environ['FAKE_CLAUDE_SLOW']):
+    time.sleep(60)
+if 'stream-json' in sys.argv:
+    print(json.dumps(dict(type='assistant', message=dict(usage=dict(input_tokens=5000)))))
+else:
+    sys.stdin.read()
+    print(json.dumps(dict(result=json.dumps(dict(suggestions=[])))))
+""")
+os.chmod(fake, 0o755)
+env.update(AD_CLAUDE=fake, FAKE_CLAUDE_LOG=os.path.join(WORK, 'claude-calls.log'), FAKE_CLAUDE_SLOW=os.path.join(WORK, 'claude-slow'))
 env.update(CA_TEST_DMG=os.path.join(upd, 'new.dmg'), CA_UPDATE_TARGET=os.path.join(upd, 'apps', 'Agent Doctor.app'), CA_NO_RELAUNCH='1')
 if packaged:
     exe = os.path.join(ROOT, 'app', 'release.noindex', 'mac-arm64', 'Agent Doctor.app', 'Contents', 'MacOS', 'Agent Doctor')
