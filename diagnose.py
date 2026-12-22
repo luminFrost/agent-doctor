@@ -958,6 +958,9 @@ def review_prompt(R):
             '- 근거는 파일에 있는 문장을 그대로 인용하세요(quotes의 text는 원문 일부를 그대로). 인용 없는 제안은 버려집니다.\n'
             '- 같은 저장소의 다른 작업 폴더(worktree)에 있는 같은 파일은 사본이니 합치라고 하지 마세요.\n'
             '- 계정 지시 문서(~/.claude/CLAUDE.md)는 모든 프로젝트의 모든 세션에 실립니다. 그리로 옮기면 매번 실리는 글이 늘 수 있으니 effect에 늘고 주는 양을 함께 적으세요.\n'
+            '- 실리는 규칙: CLAUDE.md·CLAUDE.local.md·.claude/rules는 세션을 연 폴더와 그 위 폴더의 것이 매번 실림(paths 앞머리가 있으면 그 경로를 다룰 때만). '
+            '기억(~/.claude/projects/<폴더>/memory)은 세션을 연 폴더의 git 최상위 폴더를 기준으로 정해지고 그 MEMORY.md 색인만 매번 실림 — 기억을 옮기는 제안은 이 규칙으로 실제로 실리는지 확인하세요. '
+            'skill·agent·명령은 이름·설명만 매번 실리고 본문은 부를 때 읽힘. HTML 주석은 실리지 않음.\n'
             '- lose에는 바꾸면 잃을 수 있는 것, undo에는 되돌리는 방법을 쉬운 말로 적으세요.\n'
             '- 한국어로, JSON 하나만 답하세요: {"suggestions":[{"type":"…","title":"한 줄","why":"근거 설명","change":"무엇을 어떻게","effect":"기대 효과(줄어드는 글자·파일 수 등)","lose":"잃을 수 있는 것","undo":"되돌리는 법","quotes":[{"file":"전체 경로","text":"원문 그대로"}]}]}\n\n')
     return head + '\n\n'.join(parts), skipped
@@ -1667,6 +1670,11 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         head.append('읽지 못한 설정 파일: %s' % ', '.join(unread))
     ftrace, bash = file_trace(pdir)
     structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks, ftrace, S['cwds'], bash, S['hook_runs'])
+    if any(f in unread for f in USER_FILES):          # 사용자 설정을 읽지 못함: 기록에 실린 플러그인을 "꺼짐"이라 단정하지 않는다
+        seen_src = set(S['loaded']) | set((S['start_size'].get('per_source') or {}).keys())
+        for pl in structure['plugins']:
+            if not pl['on'] and 'plugin:' + norm_server(pl['name']) in seen_src:
+                pl['on'], pl['on_note'] = None, '설정 파일을 읽지 못해 켜짐을 알 수 없음(기록에는 실림)'
     content = doc_facts(structure['files'])
     review = content_review(content, reviewer) if do_review else None
     return dict(scan=S, structure=structure, content=content, review=review, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,

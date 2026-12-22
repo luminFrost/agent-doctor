@@ -123,6 +123,27 @@ def main():
     cases.append(('C18', 'Claude 제안의 잃는 것·되돌리기 칸을 받고, 보내는 글에서 그 칸과 "계정 지시 문서는 모든 세션에 실림"을 요구',
                   sug and sug[0].get('lose') == '프로젝트마다 다른 말투' and sug[0].get('undo') == '지운 기억을 다시 만듦' and sug[1].get('lose') == ''
                   and '"lose"' in seen.get('p', '') and '"undo"' in seen.get('p', '') and '모든 세션에 실' in seen.get('p', '')))
+    # 깨진 settings.json: 기록에 실린 플러그인은 "꺼짐"이 아니라 "알 수 없음"
+    HB = os.path.join(root, 'hb')
+    CB = os.path.join(HB, '.claude')
+    MP = os.path.join(CB, 'plugins', 'cache', 'm', 'myp', '1')
+    w(os.path.join(MP, 'skills', 'a', 'SKILL.md'), 'a')
+    w(os.path.join(CB, 'plugins', 'installed_plugins.json'), json.dumps({'plugins': {'myp@m': [{'scope': 'user', 'installPath': MP}]}}))
+    w(os.path.join(CB, 'settings.json'), '{ 깨진 json')
+    w(os.path.join(HB, '.claude.json'), '{}')
+    w(os.path.join(CB, 'projects', '-w', 's.jsonl'), '\n'.join(json.dumps(x) for x in [
+        {'type': 'user', 'timestamp': '2026-12-20T10:00:00Z', 'sessionId': 's', 'uuid': 'b1', 'cwd': HB, 'message': {'role': 'user', 'content': '안녕'}},
+        {'type': 'attachment', 'timestamp': '2026-12-20T10:00:00Z', 'sessionId': 's', 'uuid': 'b2', 'cwd': HB, 'attachment': {'type': 'skill_listing', 'content': '- myp:a: 설명'}},
+        {'type': 'assistant', 'timestamp': '2026-12-20T10:00:01Z', 'sessionId': 's', 'uuid': 'b3', 'cwd': HB, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': '네'}], 'usage': {'input_tokens': 5}}}]) + '\n')
+    oh = os.environ.get('HOME')
+    os.environ['HOME'] = HB
+    try:
+        RBk = D.run(CB, 30, '2026-12-21T12:00:00Z', claude_json=os.path.join(HB, '.claude.json'))
+    finally:
+        os.environ['HOME'] = oh
+    myp = next((x for x in RBk['structure']['plugins'] if x['name'] == 'myp'), {})
+    cases.append(('C19', '사용자 설정을 읽지 못하면 기록에 실린 플러그인의 켜짐은 "알 수 없음"(꺼짐이라 단정 안 함)', myp.get('on') is None and bool(myp.get('on_note'))))
+    cases.append(('C20', 'Claude에게 보내는 글에 문서가 실리는 규칙(기억 폴더는 git 최상위 기준, 계정 지시 문서는 모든 세션)', 'git 최상위' in seen.get('p', '') and '모든 세션에 실' in seen.get('p', '')))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:
