@@ -324,6 +324,12 @@ def main():
         ('M02', '실측: 기준 앞뒤 + 출처마다 2번, 0인 응답 건너뜀', calls[0] == {} and calls[-1] == {} and calls.count({'enabledPlugins': {'plain@mkt': False}}) == 2 and rxs[('idle', 'plugin:plain')]['saved'] == 3000 and rxs[('idle', 'plugin:plain')]['conf_saved'] == '실측'),
         ('M03', '흔들림(2%) 안의 차이는 "알 수 없음"과 이유', rxs[('idle', 'mcp:srv')]['saved'] is None and rxs[('idle', 'mcp:srv')]['measure_note'] == '흔들림보다 작은 차이'),
     ]
+    PSx = {'per_source': {'plugin:mid': dict(chars=500), 'plugin:big': dict(chars=900), 'plugin:proj': dict(chars=5000), 'plugin:man': dict(chars=8000), '(접두 없음)': dict(chars=9999), 'mcp:x': dict(chars=0, tools=99)}}
+    PLx = {'big': dict(ids=['big@m'], user_on=True, enabled_by=['/u/settings.json']), 'mid': dict(ids=['mid@m'], user_on=True, enabled_by=['/u/settings.json']),
+           'proj': dict(ids=['proj@m'], user_on=False, enabled_by=['/p/.claude/settings.json']), 'man': dict(ids=['man@m'], user_on=True, enabled_by=[D.MANAGED[0]] if D.MANAGED else [])}
+    tops = D.measure_top(dict(start_size=PSx), PLx)
+    cases.append(('M08', '실측 대상(기준 Q3): 사용자 범위로 켠 플러그인 중 세션마다 목록 글자가 가장 큰 것 하나(프로젝트·관리자 범위·접두 없는 것 제외)',
+                  tops == (['plugin:big'] if D.MANAGED else ['plugin:man'])))
     U2 = lambda v: json.dumps({'type': 'assistant', 'message': {'usage': U(v)}})
     pl = {'plain': {'ids': ['plain@mkt']}}
     s1, s2, s3 = iter([10000, 7000, 7000, 11000]), iter([10000, 7000, 9000, 10000]), iter([10000, 10500, 10500, 10000])

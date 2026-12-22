@@ -283,7 +283,8 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     big_paths = next((p['paths'] for p in T['plugins'] if p['name'] == big_name), [])
     gate = next((b for b in blocks if big and any(_under(f, big_paths) for f in b.get('found_in') or [])), None)
     gate_hook = next((os.path.basename(f).rsplit('.', 1)[0] for f in (gate or {}).get('found_in') or []), '')
-    MEAS = [m for m in (r.get('measure') or {}).get('results') or [] if isinstance(m, dict)] if isinstance(r.get('measure'), dict) else []
+    MS = r.get('measure') if isinstance(r.get('measure'), dict) else {}
+    MEAS = [m for m in MS.get('rows') or [] if isinstance(m, dict)]
     w('<div class="why"><b>이 진단서를 쓰는 이유</b> — Claude Code는 세션마다 켜 둔 플러그인·skill·MCP·훅·지시 문서를 먼저 읽고 시작합니다. 쌓일수록 ① 매번 읽는 양이 늘고 ② 훅이 일을 막거나 다시 하게 하며 ③ 무엇이 왜 도는지 알기 어려워집니다. '
       '이 진단서는 이 PC의 대화 기록으로 그것을 세어 <b>줄일 곳과 줄였을 때의 효과</b>를 보여 줍니다. 파일은 바꾸지 않습니다 — 바꾸는 것은 당신입니다.</div>')
 
@@ -321,8 +322,11 @@ def render(r, report_path='(이 진단서 파일 경로)'):
         w('<div class="legend">%s<span><i style="background:#6a4ce2"></i>실리지만 %d일 동안 안 부른 다른 것</span><span><i style="background:#257de0"></i>쓰는 것·내 skill</span><span>· 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값)</span></div>'
           % (('<span><i style="background:#f47230"></i>%s</span>' % E(big_name)) if big else '', S['days']))
     for m in MEAS:
-        w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 Claude를 %d번 돌림: 첫 답 전 토큰 %s → %s (%s)</div>' % (
-            E(str(m.get('source'))), m.get('runs', 0), num(m.get('base')), num(m.get('off')), ('−%s' % num(m['base'] - m['off'])) if isinstance(m.get('base'), int) and isinstance(m.get('off'), int) else '차이를 재지 못함'))
+        if m.get('saved') is not None and MS.get('base'):
+            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 Claude를 %d번 돌려 첫 답 전 토큰을 잼: <b>%s → %s</b> (−%s, %d%%)</div>' % (
+                E(src_label(str(m.get('source')))), len(m.get('runs') or []), num(MS['base']), num(MS['base'] - m['saved']), num(m['saved']), round(100 * m['saved'] / MS['base'])))
+        else:
+            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 잼: 줄어든 양을 알 수 없음(%s)</div>' % (E(src_label(str(m.get('source')))), E(m.get('why') or '이유 없음')))
 
     # 개선안 카드
     def card(no, title, facts, effects, lose, how, alt=''):

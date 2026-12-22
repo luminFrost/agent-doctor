@@ -1595,13 +1595,27 @@ def measure_candidates(rx, servers, plugins=None):
     return out
 
 
+def measure_top(S, plugins):
+    """실측 대상(기준 Q3): 사용자 범위로 켠 플러그인 중 세션마다 Claude 목록에 실리는 글자가 가장 큰 것 하나. 관리자·프로젝트 범위는 재지 않음"""
+    best = None
+    for k, v in ((S.get('start_size') or {}).get('per_source') or {}).items():
+        if not k.startswith('plugin:'):
+            continue
+        P = plugins.get(k[len('plugin:'):]) or {}
+        if not P.get('ids') or not P.get('user_on') or any(f in MANAGED for f in P.get('enabled_by', [])):
+            continue
+        if (v.get('chars') or 0) > 0 and (best is None or v['chars'] > best[1]):
+            best = (k, v['chars'])
+    return [best[0]] if best else []
+
+
 def find_claude_json(config):
     """설정 폴더에 맞는 .claude.json: 그 폴더 안에 있으면 그것(CLAUDE_CONFIG_DIR·--config), 없으면 그 상위(기본 ~/.claude → ~/.claude.json)"""
     inner = os.path.join(config, '.claude.json')
     return inner if os.path.isfile(inner) else os.path.join(os.path.dirname(os.path.normpath(config)), '.claude.json')
 
 
-def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner):
+def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner, measure_targets=None):
     """config: Claude 설정 폴더(기본 ~/.claude, CLAUDE_CONFIG_DIR). 결과 dict"""
     pdir = os.path.join(config, 'projects')
     if not glob.glob(os.path.join(pdir, '*', '*.jsonl')):
@@ -1632,7 +1646,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     rx = prescriptions(S, plugins, servers, hooks, unread, hist, None, cache, au, synced)
     ab = None
     if do_measure:
-        ab = measure(measure_candidates(rx, servers, plugins), plugins, servers, runner)
+        ab = measure(measure_targets(S, plugins) if measure_targets else measure_candidates(rx, servers, plugins), plugins, servers, runner)
         rx = prescriptions(S, plugins, servers, hooks, unread, hist, ab, cache, au, synced)
     for t, n in sorted(S['auto_sessions'].items()):
         if n >= AUTO_REPEAT:
@@ -1681,7 +1695,7 @@ def main(argv=None):
             for n, orig in res['scan']['server_names'].items():
                 if n.startswith('claude_ai_') and n not in servers:
                     servers[n] = (orig, 'user')
-            cands = measure_candidates(res['rx'], servers, P)
+            cands = measure_top(res['scan'], P)        # 기준 Q3: 목록 글자가 가장 큰 켠 플러그인 하나만
             plan = measure_plan(cands)
             print('실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 hook은 끄고(관리자 설정의 hook은 꺼지지 않을 수 있음), '
                   '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
@@ -1693,7 +1707,7 @@ def main(argv=None):
             print('내용 분석 계획: 내 문서 %d개(약 %s자)를 claude -p로 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
                   % (len(res['content']['docs']) - len(sk), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''))
             return
-        res = run(a.config, a.days, a.until, a.measure, do_review=a.review)
+        res = run(a.config, a.days, a.until, a.measure, do_review=a.review, measure_targets=measure_top)
     except ValueError as ex:
         sys.exit(str(ex))
     json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1, default=str)

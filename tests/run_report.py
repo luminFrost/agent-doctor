@@ -71,6 +71,13 @@ def main():
     R4['review'] = dict(suggestions=[dict(type='merge', title='<script>alert(1)</script>', why='x', change='y', effect='z', quotes=[dict(file=s1, text='<b>굵게</b>')])], dropped=0, dropped_quotes=0, skipped=[])
     h4 = report.render(R4, out)
     cases.append(('R10', 'Claude 제안의 글은 이스케이프(진단서에 스크립트가 들어가지 않음)', '<script>alert' not in h4 and '&lt;script&gt;' in h4))
+    R5 = copy.deepcopy(R)
+    R5['measure'] = dict(base=10000, base_runs=[10000, 10000], stable=True, rows=[dict(source='plugin:pl', runs=[7000, 7000], saved=3000, why=None)])
+    h5 = report.render(R5, out)
+    R5['measure']['rows'][0].update(saved=None, why='흔들림보다 작은 차이')
+    h5b = report.render(R5, out)
+    cases.append(('R11', '실측 결과(기준 Q3): 끈 설정의 첫 답 전 토큰 10,000 → 7,000(−3,000)을 실측으로 보이고, 못 잰 것은 이유를 보임',
+                  '10,000' in h5 and '7,000' in h5 and '−3,000' in h5 and '실측' in h5 and '흔들림보다 작은 차이' in h5b and '−3,000' not in h5b))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)
