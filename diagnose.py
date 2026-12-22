@@ -785,6 +785,8 @@ def _writes_to(c, forms):
     q = r'["\']?'
     end = r'["\']?(?=$|[\s;|&)])'
     for f in forms:
+        if f not in c:                   # 빠른 거르기: 경로가 명령에 없으면 볼 것 없음
+            continue
         e = re.escape(f)
         pats = [r'(?<![0-9&>])>>?\s*' + q + e + end,
                 r'\btee\s+(?:-a\s+)?' + q + e + end,
