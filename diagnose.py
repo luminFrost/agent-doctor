@@ -697,7 +697,7 @@ def file_trace(pdir):
     """모든 대화 기록(기간과 무관)에서 Claude가 파일 도구로 쓴 기록: 경로 → {created, edited, sub, first, last, prompt, texts}.
     오류(훅이 막음 등)로 끝난 쓰기는 세지 않는다. 같은 도구 호출(복사본)은 한 번"""
     files = sorted(glob.glob(os.path.join(pdir, '*', '*.jsonl')) + glob.glob(os.path.join(pdir, '*', '*', 'subagents', '*.jsonl')))
-    calls, done, out, results = {}, set(), {}, []
+    calls, done, out, results, bash = {}, set(), {}, [], {}
     for f in files:
         sub = '/subagents/' in f.replace(os.sep, '/')
         prompt = None
@@ -727,6 +727,12 @@ def file_trace(pdir):
                     if b.get('type') == 'tool_use' and b.get('name') in WRITE_TOOLS and b.get('id') in calls:
                         if calls[b['id']][5] is None and not side and prompt:     # 복사본을 먼저 읽어 요청을 몰랐으면 원래 것에서 채움
                             calls[b['id']] = calls[b['id']][:5] + (prompt,)
+                    elif b.get('type') == 'tool_use' and b.get('name') == 'Bash' and b.get('id') and b['id'] not in bash:
+                        cmd = str((b.get('input') or {}).get('command') or '') if isinstance(b.get('input'), dict) else ''
+                        if WRITE_CMD.search(cmd):
+                            bash[b['id']] = [cmd, str(e.get('timestamp') or '')[:10] or None, None if side else prompt, None]
+                    elif b.get('type') == 'tool_result' and b.get('tool_use_id') in bash and bash[b['tool_use_id']][3] is None:
+                        bash[b['tool_use_id']][3] = not b.get('is_error')
                     elif b.get('type') == 'tool_use' and b.get('name') in WRITE_TOOLS and b.get('id'):
                         inp = b.get('input') if isinstance(b.get('input'), dict) else {}
                         fp = inp.get('file_path') or inp.get('notebook_path')
@@ -749,7 +755,29 @@ def file_trace(pdir):
         if day and (x['last'] is None or day > x['last']):
             x['last'] = day
         x['texts'].append((day, txt, pr))
+    return out, [(c, d, pr) for c, d, pr, ok in bash.values() if ok]
+
+
+WRITE_CMD = re.compile(r'(?<![0-9&>])>>?(?!&)(?!\s*/dev/null)|\btee\b|\bcp\b|\bmv\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\binstall\b|\bln\b|\btouch\b|open\([^)]*[\'"][wa]|write_text|\.write\(|json\.dump\(')
+
+
+def _path_forms(p):
+    home = os.path.expanduser('~')
+    out = [p]
+    if _in_dir(p, home):
+        rest = p[len(home):]
+        out += ['~' + rest, '$HOME' + rest, '${HOME}' + rest]
     return out
+
+
+def shell_trace(p, bash):
+    """셸 명령에 그 파일 경로가 쓰기 꼴(>·tee·cp·sed -i·open(..'w') 등)과 함께 나온 흔적(성공한 명령만): {count, first, prompt} 또는 None"""
+    forms = _path_forms(p)
+    hits = [(d, pr) for c, d, pr in bash if any(f in c for f in forms)]
+    if not hits:
+        return None
+    first = min(hits, key=lambda h: h[0] or '9')
+    return dict(count=len(hits), first=first[0], prompt=first[1])
 
 
 def git_info(path, cache):
@@ -774,7 +802,7 @@ def git_info(path, cache):
     return r
 
 
-def _file_info(p, trace, gcache, use_git):
+def _file_info(p, trace, gcache, use_git, bash=()):
     try:
         st = os.stat(p)
         size, mday = st.st_size, datetime.fromtimestamp(st.st_mtime, timezone.utc).date().isoformat()
@@ -782,10 +810,22 @@ def _file_info(p, trace, gcache, use_git):
         size, mday = None, None
     t = trace.get(os.path.normpath(p))
     ai = {k: v for k, v in t.items() if k != 'texts'} if t else None
-    return dict(size=size, modified=mday, ai=ai, git=git_info(p, gcache) if use_git else None)
+    return dict(size=size, modified=mday, ai=ai, shell=shell_trace(p, bash), git=git_info(p, gcache) if use_git else None)
 
 
-def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_cwds=()):
+def _hook_shell(h, raw, bash):
+    """훅을 셸 명령으로 넣은 흔적: 한 명령에 그 설정 파일 경로와 훅 명령 글이 함께 있음(성공한 것만)"""
+    if h.get('plugin') or not raw:
+        return None
+    forms = _path_forms(h['file'])
+    hits = [(d, pr) for c, d, pr in bash if raw in c.replace('\\"', '"') and any(f in c for f in forms)]
+    if not hits:
+        return None
+    first = min(hits, key=lambda x: x[0] or '9')
+    return dict(count=len(hits), first=first[0], prompt=first[1])
+
+
+def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_cwds=(), bash=()):
     """디스크에 있는 것: 계정·사람 세션을 연 폴더·플러그인별 문서 종류와 개수. 실렸는지는 기록(scan의 start_docs·start_size)으로 따로 본다"""
     acc = _claude_dir_kinds(config)
     if os.path.isfile(os.path.join(config, 'CLAUDE.md')):
@@ -844,9 +884,9 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
     for k, v in mine:
         for p in v:
             if p not in files:
-                files[p] = dict(_file_info(p, trace, gcache, True), kind=k)
+                files[p] = dict(_file_info(p, trace, gcache, True, bash), kind=k)
     for p in _files(os.path.join(config, 'projects'), '*/memory/*.md'):
-        files[p] = dict(_file_info(p, trace, gcache, True), kind='기억')
+        files[p] = dict(_file_info(p, trace, gcache, True, bash), kind='기억')
     hook_list = []
     for h in hooks:
         cmd = h['text']
@@ -858,7 +898,8 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
                     ai = dict(first=day, prompt=pr)
         hook_list.append(dict(owner=h['owner'], file=h['file'], event=h['event'], matcher=h.get('matcher'), cond=h.get('cond'), status=h.get('status'),
                               command=raw, plugin=h.get('plugin'), ai=ai,
-                              scripts=[dict(path=sp, ai=_file_info(sp, trace, gcache, False)['ai']) for sp in h.get('scripts') or []]))
+                              shell=_hook_shell(h, raw, bash),
+                              scripts=[dict(path=sp, ai=_file_info(sp, trace, gcache, False)['ai'], shell=shell_trace(sp, bash)) for sp in h.get('scripts') or []]))
     for pl in plist:
         names = defaultdict(set)
         for path in pl['paths']:
@@ -1338,7 +1379,8 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         head.append('읽지 못한 기록 파일 %d개, 건너뛴 줄 %d개가 있습니다.' % (cov.get('files_failed', 0), cov.get('lines_skipped', 0)))
     if unread:
         head.append('읽지 못한 설정 파일: %s' % ', '.join(unread))
-    structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks, file_trace(pdir), S['cwds'])
+    ftrace, bash = file_trace(pdir)
+    structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks, ftrace, S['cwds'], bash)
     return dict(scan=S, structure=structure, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 

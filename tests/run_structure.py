@@ -138,6 +138,11 @@ def main():
          L({'type': 'user', 'timestamp': OLD, 'message': {'role': 'user', 'content': '옆 갈래의 글(사람 요청 아님)'}}, PROJ, side=True),
          tu('w4', 'Edit', {'file_path': os.path.join(C, 'settings.json'), 'old_string': '{', 'new_string': '"command": "echo Stop"'}), tr('w4', 'The file has been updated successfully.'),
          tu('w7', 'Write', {'file_path': SCR, 'content': 'print(1)'}), tr('w7', 'File created successfully'),
+         tu('b1', 'Bash', {'command': "cat > %s/CLAUDE.md <<'E'\n계정 지시\nE" % C}), tr('b1', ''),
+         tu('b2', 'Bash', {'command': 'cat %s 2>/dev/null; ls >&2' % os.path.join(C, 'rules', 'a.md')}), tr('b2', '늘 실림'),
+         tu('b3', 'Bash', {'command': 'echo x >> %s' % os.path.join(C, 'agents', 'ag.md')}), tr('b3', 'Permission denied', err=True),
+         tu('b4', 'Bash', {'command': "python3 - <<'E'\nimport json;p='$HOME/.claude/settings.json';d=json.load(open(p));d['hooks']['PreToolUse']=[{'hooks':[{'command':'echo PreToolUse'}]}];json.dump(d,open(p,'w'))\nE"}), tr('b4', ''),
+         tu('b5', 'Bash', {'command': 'sed -i "" s/a/b/ ~/.claude/commands/c.md'}), tr('b5', ''),
          tu('w5', 'Write', {'file_path': os.path.join(C, 'rules', 'a.md'), 'content': 'x'}), tr('w5', 'File created successfully at: a.md')]
     jl(os.path.join(P, '-g', 'g.jsonl'), G)
     jl(os.path.join(P, '-g', 'h.jsonl'), G[:3])                                          # 이어 연 세션의 복사본
@@ -159,7 +164,12 @@ def main():
     ga('add', 'skills/s1/SKILL.md')
     ga('commit', '-q', '-m', '계정 skill')
 
-    R = D.run(C, 30, UNTIL, claude_json=os.path.join(H, '.claude.json'))
+    old_home = os.environ.get('HOME')
+    os.environ['HOME'] = H
+    try:
+        R = D.run(C, 30, UNTIL, claude_json=os.path.join(H, '.claude.json'))
+    finally:
+        os.environ['HOME'] = old_home
     S = R['scan']
     T = R['structure']
     cases = []
@@ -215,6 +225,12 @@ def main():
                   and not any(p['program_only'] for p in T['projects'] if p['cwd'] != PROJ3)))
     h3 = [h for h in T['hook_list'] if h['file'] == os.path.join(PROJ3, '.claude', 'settings.json')]
     cases.append(('O10', '훅이 실행하는 스크립트 파일과 그 파일을 AI가 만든 기록', len(h3) == 1 and [(x['path'], (x['ai'] or {}).get('created')) for x in h3[0]['scripts']] == [(SCR, 1)]))
+    sh = lambda p: F.get(p, {}).get('shell') or {}
+    cases.append(('O11', '셸 명령으로 쓴 흔적은 따로(절대 경로·~·$HOME 꼴), 읽기만 한 명령·실패한 명령은 아님',
+                  sh(os.path.join(C, 'CLAUDE.md')).get('count') == 1 and sh(os.path.join(C, 'CLAUDE.md')).get('prompt') == '설정에 훅 넣어 줘'
+                  and sh(os.path.join(C, 'commands', 'c.md')).get('count') == 1 and not sh(os.path.join(C, 'rules', 'a.md')) and not sh(os.path.join(C, 'agents', 'ag.md'))
+                  and not t(os.path.join(C, 'CLAUDE.md'))))
+    cases.append(('O12', '훅을 셸 명령으로 넣은 흔적(설정 파일 이름과 그 훅 명령이 한 명령에)', (hp.get('shell') or {}).get('first') == '2026-10-01' and not hs.get('shell')))
     pn = {p['name']: p for p in T['plugins']}['pl']
     cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0
