@@ -166,7 +166,8 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     answers = [x for x in r['rx'] if x['kind'] == 'answer_block']
     idle = [x for x in r['rx'] if x['kind'] == 'idle']
     auto = [x for x in r['rx'] if x['kind'] == 'auto']
-    _tops = sorted(((k[len('plugin:'):], v) for k, v in PS.items() if k.startswith('plugin:') and (v.get('chars') or 0) > 0), key=lambda kv: (-kv[1]['chars'], kv[0]))
+    _tops = sorted(((k[len('plugin:'):], v) for k, v in PS.items() if k.startswith('plugin:') and (v.get('chars_all', v.get('chars')) or 0) > 0),
+                   key=lambda kv: (-kv[1].get('chars_all', kv[1].get('chars', 0)), kv[0]))          # 결론과 같은 기준(모든 목록 세션)
     top_name, top_list = (_tops[0][0], _tops[0][1].get('skills', 0)) if _tops else (None, 0)
 
     o = []
@@ -406,7 +407,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         no += 1
         rows2 = ''.join('<tr data-src="%s"><td><b>%s</b></td><td class="n">%s</td><td class="n">%s</td><td class="n">부른 기록 0</td><td class="n">%s</td><td class="dim">%d/%d 세션에 실림</td></tr>' % (
             E(x['source']), E(src_label(x['source'])), ('−%s자' % num(c)) if c else '–', ('−%d개' % t) if t else '–',
-            ' · '.join(y for y in (('훅 실행 %s번' % num(sr[0])) if sr[0] else '', ('시작 글 넣음 %s번' % num(sr[1])) if sr[1] else '') if y) or '–',
+            ' · '.join(y for y in (('훅 실행 %s번' % num(sr[0])) if sr[0] else '', ('시작 글 넣음 %s번(플러그인 이름이 적힌 기록만)' % num(sr[1])) if sr[1] else '') if y) or '–',
             x['sessions_loaded'], x['sessions']) for (x, c, t), sr in sorted(((e, self_runs(e[0]['source'])) for e in ie), key=lambda r: (-r[0][1], -r[0][2], r[0][0]['source'])))
         w(card(str(no), '실리지만 %d일 동안 안 부른 것 %d개 정리%s' % (S['days'], len(ie), (' (%s은 위 개선안에)' % E(big_name)) if big and len(ie) != len(idle) else ''),
                '3절 표 — 세션마다 실리지만 Claude가 부르거나 사람이 /명령으로 친 기록 0번. 부르지 않아도 저절로 돈 기록(훅 실행·시작 글 넣음)은 따로 적음',
@@ -530,6 +531,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('<h3 style="margin-top:16px">매번 실리는 문서 %d개 — 합 %s자 <small class="dim">(여러 폴더의 합 — 한 세션은 그 폴더의 것만 읽음, 세션당 중앙값 %s자)</small></h3>' % (
         len(alw), num(sum(d['chars'] - d.get('comment_chars', 0) for d in alw)), num(Z.get('doc_chars_median') or 0)))
     w('<table><tr><th>문서</th><th><span style="color:#257de0">■</span> 실리는 글 <span style="color:#f47230">■</span> 그중 "~할 때" 규칙</th><th class="n">실리는 글</th><th class="n">"~할 때" 규칙</th><th></th></tr>%s</table>' % ''.join(rows))
+    nl = sorted(d['path'] for d in DOCS if d['load'] == 'not_loaded')
+    if nl:
+        w('<div class="dim" style="margin:4px 0">이 기간 실린 세션이 없는 기억 색인 %d개(그 폴더에서 세션을 열지 않음 — "매번 실림"에서 뺌): %s</div>' % (len(nl), ', '.join(E(plabel(p)) for p in nl)))
     w('<div class="dim">"~할 때" 규칙은 특정 작업 때만 필요한 규칙일 수 있습니다 — 많으면 skill이나 경로 조건부 규칙(paths)으로 옮길 후보입니다. HTML 주석은 Claude에게 실리지 않습니다(기록에서 확인).</div>')
 
     # 기계 분석: 같은 내용 여러 곳
@@ -843,6 +847,10 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
             for h in sorted(hs, key=lambda h: (-h['runs']['ms'], -h['runs']['runs'])))
         w('<details class="grp"><summary><b>%s</b> %s %s %s</summary><table class="ht"><tr><th>이름</th><th>언제</th><th>할 수 있는 일</th><th class="n">실행</th><th>시간</th><th>기록에 남은 결과</th>%s</tr>%s</table></details>'
           % (E(gname), chip('%d개' % len(hs)), chip('실행 남음 %d' % g_ran), chip('시간 %s' % dur(g_ms)) if g_ms else '', '' if hs[0]['plugin'] else '<th>누가 넣었나</th>', rows))
+    UNM = T.get('hook_unmatched') or {}
+    if UNM:
+        w('<div class="dim" style="margin:6px 0">지금 설정에 없는 명령의 실행(명령 글이 바뀌기 전 판 등 — 어느 훅인지 확정할 수 없어 위 표에 넣지 않음): %s</div>'
+          % ' · '.join('%s %s번' % (E(EVK.get(k, k)), num(v)) for k, v in sorted(UNM.items(), key=lambda x: -x[1])))
     w('<details class="more"><summary>명령 원문 보기</summary><table>%s</table></details></details>' % ''.join(
         '<tr><td>%s</td><td class="mono dim">%s</td></tr>' % (E(nm), E(cm[:300])) for cm, nm in {h['command']: hname(h) for h in HL}.items()))
 
@@ -856,50 +864,86 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                + ''.join(inspect.getsource(f) for f in (_D.parse_ts, _D._text, _D._first_sentence, _D.parse_block, _D._line_key, _D._list_items))
                + ("P=%r;B=parse_ts(%r);N=parse_ts(%r)\n"
                   "def lines():\n  fs=glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))+glob.glob(os.path.join(glob.escape(P),'*','*','subagents','*.jsonl'))\n"
-                  "  for f in sorted(fs):\n    for l in open(f,encoding='utf8',errors='replace'):\n      try: e=json.loads(l)\n      except ValueError: continue\n"
-                  "      if not isinstance(e,dict): continue\n      t=parse_ts(e.get('timestamp'))\n      if t and B<=t<=N: yield e, str(_line_key(e) or l)\n") % (PROJ_DIR, S['begin'], S['end']))
-    BLK = ("ids=set()\nfor e,k in lines():\n  if e.get('type')!='user': continue\n  for i,b in enumerate((e.get('message') or {}).get('content') or []):\n"
-           "    if isinstance(b,dict) and b.get('type')=='tool_result' and b.get('is_error'):\n      pb=parse_block(_text(b.get('content')))\n"
+                  "  for f in sorted(fs):\n    try: fh=open(f,encoding='utf8',errors='replace')\n    except OSError: continue\n    with fh:\n     for l in fh:\n      try: e=json.loads(l)\n      except ValueError: continue\n"
+                  "      if not isinstance(e,dict): continue\n      t=parse_ts(e.get('timestamp'))\n      try: k=str(_line_key(e) or l)\n      except (TypeError, AttributeError): continue\n      if t and B<=t<=N: yield e, k\n"
+                  "def D(x): return x if isinstance(x,dict) else {}\ndef L(x): return x if isinstance(x,list) else []\n") % (PROJ_DIR, S['begin'], S['end']))
+    BLK = ("ids=set()\nfor e,k in lines():\n  if e.get('type')!='user': continue\n  for i,b in enumerate(L(D(e.get('message')).get('content'))):\n"
+           "    if isinstance(b,dict) and b.get('type')=='tool_result' and b.get('is_error') and isinstance(b.get('tool_use_id',''),str):\n      pb=parse_block(_text(b.get('content')))\n"
            "      if pb and pb[0] in BLOCKING and %s: ids.add(b.get('tool_use_id') or (k,i))\nprint(len(ids))")
     RC = []
     PSS = S.get('person_sessions') or []
     if PSS:
-        SESS = ("K=set(%r)\nfs={os.path.splitext(os.path.basename(f))[0]:f for f in glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))}\n" % sorted(PSS))
-        RC.append(('사람 세션 수(엔진이 사람 세션으로 본 파일이 기간 안 기록을 가졌는지)', S['sessions'], RC_HEAD + SESS +
-                   "n=0\nfor k in K:\n  f=fs.get(k)\n  if not f: continue\n  for l in open(f,encoding='utf8',errors='replace'):\n    try: e=json.loads(l)\n    except ValueError: continue\n"
-                   "    t=parse_ts(e.get('timestamp')) if isinstance(e,dict) else None\n    if t and B<=t<=N: n+=1; break\nprint(n)"))
+        SESS = ("K=set(%r)\n" % sorted(PSS)) + '''fs={}
+for f in glob.glob(os.path.join(glob.escape(P),'*','*.jsonl')):
+  if os.path.isfile(f): fs[os.path.splitext(os.path.basename(f))[0]]=f
+def rows(f):
+  try: fh=open(f,encoding='utf8',errors='replace')
+  except OSError: return
+  with fh:
+    for l in fh:
+      try: e=json.loads(l)
+      except ValueError: continue
+      if isinstance(e,dict): yield e
+'''
+        RC.append(('사람 세션 수 — 엔진이 사람 세션으로 고른 파일이 기간 안 기록을 가졌는지 확인(분류는 확인 안 함)', S['sessions'], RC_HEAD + SESS + '''n=0
+for k in K:
+  f=fs.get(k)
+  if f and any((lambda t: t and B<=t<=N)(parse_ts(e.get('timestamp'))) for e in rows(f)): n+=1
+print(n)'''))
         if Z.get('skills_median') is not None:
-            RC.append(('세션마다 뜨는 skill·명령 목록 개수(사람 세션 중앙값)', Z['skills_median'], RC_HEAD + SESS +
-                       "cnt=[]\nfor k in K:\n  f=fs.get(k)\n  if not f: continue\n  sk=set();has=False\n  for l in open(f,encoding='utf8',errors='replace'):\n"
-                       "    try: e=json.loads(l)\n    except ValueError: continue\n    if not isinstance(e,dict) or e.get('isSidechain'): continue\n"
-                       "    if e.get('sessionId') and e['sessionId']!=k and e['sessionId'] in fs: continue\n"
-                       "    a=e.get('attachment') if isinstance(e.get('attachment'),dict) else {}\n"
-                       "    if a.get('type') in ('skill_listing','agent_listing_delta','deferred_tools_delta'): has=True\n"
-                       "    if a.get('type')=='skill_listing': sk.update(_list_items(str(a.get('content') or '')))\n"
-                       "  if has: cnt.append(len(sk))\nprint(int(round(statistics.median(cnt))) if cnt else 0)"))
+            RC.append(('세션마다 뜨는 skill·명령 목록 개수(사람 세션 중앙값, 엔진이 고른 사람 세션 기준)', Z['skills_median'], RC_HEAD + SESS + '''cnt=[]
+for k in K:
+  f=fs.get(k)
+  if not f: continue
+  sk=set();has=False
+  for e in rows(f):
+    if e.get('isSidechain'): continue
+    sid=e.get('sessionId')
+    if isinstance(sid,str) and sid and sid!=k and sid in fs: continue
+    a=D(e.get('attachment'))
+    if a.get('type') in ('skill_listing','agent_listing_delta','deferred_tools_delta') and parse_ts(e.get('timestamp')): has=True
+    if a.get('type')=='skill_listing' and parse_ts(e.get('timestamp')): sk.update(_list_items(str(a.get('content') or '')))
+  if has: cnt.append(len(sk))
+print(int(round(statistics.median(cnt))) if cnt else 0)'''))
     if blocks:
-        RC.append(('훅이 도구를 막은 횟수(전체)', sum(b['count'] for b in blocks), RC_HEAD + BLK % 'True'))
+        RC.append(('훅이 도구를 막은 횟수(전체, 모든 기록)', sum(b['count'] for b in blocks), RC_HEAD + BLK % 'True'))
         b0 = max(blocks, key=lambda b: b['count'])
         if b0.get('key'):
             RC.append(('막힘 “%s” 횟수' % b0['title'][:40], b0['count'], RC_HEAD + BLK % ('(pb[0],pb[2],pb[3] or %r)==%r' % ('', tuple(b0['key'][:2] + [b0['key'][2] or ''])))))
     if answers:
         a0 = max(answers, key=lambda a: a['count'])
-        RC.append(('훅이 답을 다시 쓰게 한 횟수(“%s”)' % a0['title'][:40], a0['count'], RC_HEAD +
-                   "seen=set()\nfor e,k in lines():\n  a=e.get('attachment') or {}\n  if a.get('type')=='hook_blocking_error' and str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])==%r and str((a.get('blockingError') or {}).get('command') or '')==%r: seen.add(k)\nprint(len(seen))"
-                   % (a0.get('event'), a0.get('command') or '')))
+        RC.append(('훅이 답을 다시 쓰게 한 횟수(“%s”, 모든 기록)' % a0['title'][:40], a0['count'], RC_HEAD + ('''seen=set()
+for e,k in lines():
+  a=D(e.get('attachment'))
+  if a.get('type')=='hook_blocking_error' and str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])==%r and str(D(a.get('blockingError')).get('command') or '')==%r: seen.add(k)
+print(len(seen))''' % (a0.get('event'), a0.get('command') or ''))))
     if big:
         hk = [(h['event'], h['command'], h.get('status') or '') for h in big['hook_list']]
-        RC.append(('%s 플러그인 훅 실행 횟수' % big_name, big['hook_runs'], RC_HEAD +
-                   "H=%r\nruns={}\nsumm={}\nfor e,k in lines():\n  a=e.get('attachment') or {}\n"
-                   "  if a.get('type')=='hook_success':\n    ev=str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])\n    if ev!='Stop': runs[k]=(ev,str(a.get('command') or ''))\n"
-                   "  if e.get('subtype')=='stop_hook_summary':\n    summ[k]=[(str(e.get('hookEvent') or 'Stop'),str(i.get('command') or '')) for i in e.get('hookInfos') or [] if isinstance(i,dict)]\n"
-                   "from collections import Counter\nc=Counter(runs.values())\nfor v in summ.values(): c.update(v)\n"
-                   "print(sum(c[(ev,raw)]+(c[(ev,st)] if st and st!=raw else 0) for ev,raw,st in H))" % hk))
+        RC.append(('%s 플러그인 훅 실행 횟수(모든 기록)' % big_name, big['hook_runs'], RC_HEAD + ('''H=%r
+runs={}
+summ={}
+for e,k in lines():
+  a=D(e.get('attachment'))
+  if a.get('type')=='hook_success':
+    ev=str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])
+    if ev!='Stop': runs[k]=(ev,str(a.get('command') or ''))
+  if e.get('subtype')=='stop_hook_summary':
+    summ[k]=[(str(e.get('hookEvent') or 'Stop'),str(i.get('command') or '')) for i in L(e.get('hookInfos')) if isinstance(i,dict)]
+from collections import Counter
+c=Counter(runs.values())
+for v in summ.values(): c.update(v)
+print(sum(c[(ev,raw)]+(c[(ev,st)] if st and st!=raw else 0) for ev,raw,st in H))''' % hk)))
         keys = (S.get('use_keys') or {}).get('plugin:' + big_name) or []
-        if len(keys) <= 300 and len(keys) == big['uses']:        # 열쇠가 모자라면(옛 꼴 기록 등) 명령을 내지 않음
-            RC.append(('%s 플러그인을 부른 기록' % big_name, big['uses'], RC_HEAD +
-                       "K=set(%r)\nfound=set()\nfor e,k in lines():\n  if e.get('type')=='user': found.add(e.get('uuid'))\n  for b in (e.get('message') or {}).get('content') or [] if isinstance(e.get('message'),dict) and isinstance(e['message'].get('content'),list) else []:\n"
-                       "    if isinstance(b,dict) and b.get('type')=='tool_use':\n      found.add(b.get('id') or e.get('uuid'))\nprint(len(K & found))" % sorted(keys)))
+        if keys and len(keys) <= 300 and len(keys) == big['uses']:        # 열쇠가 비거나 모자라면 명령을 내지 않음(항상 0이 나오는 명령 없음)
+            RC.append(('%s 플러그인을 부른 기록 — 엔진이 센 호출이 기록에 있는지 확인(분류는 확인 안 함)' % big_name, big['uses'], RC_HEAD + ('''K=set(%r)
+found=set()
+for e,k in lines():
+  if e.get('type')=='user' and isinstance(e.get('uuid'),str): found.add(e['uuid'])
+  for b in L(D(e.get('message')).get('content')):
+    if isinstance(b,dict) and b.get('type')=='tool_use':
+      i=b.get('id') or e.get('uuid')
+      if isinstance(i,str): found.add(i)
+print(len(K & found))''' % sorted(keys))))
     w('</div>')
     w('\x00SEC:trust')
     w('<h2 id="trust">믿을 근거 <small>어떻게 셌고, 무엇을 못 보나</small></h2><div class="foot">')

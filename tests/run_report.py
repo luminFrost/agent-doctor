@@ -232,6 +232,49 @@ def main():
     o1 = re.search(r'id="opt1".*?</div></div></div>', h, re.S)
     cases.append(('R37', '개선안 1의 효과 칩: 막힘은 "막힘 글이 이 플러그인에 있는 것", 훅 시간은 "실제 기다린 시간보다 큼"', bool(o1) and ('훅 실행 시간' not in o1.group(0) or '기다린 시간보다 큼' in o1.group(0))
                   and ('막힘 <b>' not in o1.group(0) or '막힘 글이 있는' in o1.group(0))))
+    # ── 검증 4회차 지적
+    R38 = copy.deepcopy(R)
+    R38['structure']['plugins'].append(dict(name='zz', on=True, ids=['zz@m'], paths=['/없는/zz'], kinds={'skill': 9}, mcp=0, hooks=0, files={}, mcp_names=[]))
+    R38['scan']['start_size']['per_source']['plugin:zz'] = dict(skills=9, agents=0, chars=30, chars_all=1, tools=0, sessions=1)   # 한 세션에만 크게
+    h38 = report.render(R38, out)
+    tile2 = re.findall(r'<div class="tile[^"]*"><b>[^<]*</b><span>([^<]*)</span>', h38)[1]
+    cases.append(('R38', '맨 위 타일과 결론의 1위는 같은 기준(모든 목록 세션 기준)', '(pl ' in tile2 and 'zz' not in tile2 and '가 pl 플러그인' in h38))
+    PJD = os.path.join(P['C'], 'projects')
+    os.makedirs(os.path.join(PJD, 'dir.jsonl', 'x'), exist_ok=True)                     # .jsonl 이름의 폴더
+    LK = os.path.join(PJD, '-lock', 'locked.jsonl')
+    os.makedirs(os.path.dirname(LK), exist_ok=True)
+    open(LK, 'w').write('{}\n')
+    os.chmod(LK, 0)                                                                    # 읽을 수 없는 파일
+    WD = os.path.join(PJD, '-weird', 'w.jsonl')
+    os.makedirs(os.path.dirname(WD), exist_ok=True)
+    TS = '2026-12-20T10:00:00.000Z'
+    open(WD, 'w', encoding='utf8').write('\n'.join(json.dumps(x) for x in [
+        {'type': 'attachment', 'timestamp': TS, 'attachment': '글자'}, {'type': 'user', 'timestamp': TS, 'message': '글자'},
+        {'type': 'user', 'timestamp': TS, 'uuid': ['x'], 'message': {'content': [{'type': 'tool_result', 'tool_use_id': ['a'], 'is_error': True, 'content': 'PreToolUse:Bash hook error: 이상'}]}},
+        {'type': 'attachment', 'timestamp': TS, 'attachment': {'type': 'hook_blocking_error', 'hookEvent': 'Stop', 'blockingError': '글자'}},
+        {'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': TS, 'hookInfos': '글자'}]) + '\n')
+    got39 = []
+    for want, cmd in re.findall(r'<pre class="recount" data-want="(\d+)">(.*?)</pre>', h, re.S):
+        q = subprocess.run(['/bin/sh', '-c', H_.unescape(cmd)], capture_output=True, text=True, timeout=60)
+        got39.append((want, q.stdout.strip(), q.returncode))
+    os.chmod(LK, 0o644)
+    cases.append(('R39', '직접 세어 보기 명령은 읽을 수 없는 파일·.jsonl 폴더·이상한 꼴 줄에서도 멈추지 않고 같은 숫자', got39 and all(a == b and rc == 0 for a, b, rc in got39)))
+    if not all(a == b and rc == 0 for a, b, rc in got39):
+        print('  이상한 꼴 세어 보기:', got39)
+    R40 = copy.deepcopy(R)
+    R40['scan']['use_keys']['plugin:pl'] = []
+    R40['scan']['uses']['plugin:pl'] = 0
+    h40 = report.render(R40, out)
+    cases.append(('R40', '부른 기록 열쇠가 비면(0번) 그 세어 보기 명령을 내지 않음(항상 0이 나오는 명령 없음)', 'K=set([])' not in h40 and 'K=set(' in h))
+    trust = h.split('id="trust"')[1]
+    cases.append(('R41', '사람 세션 수·부른 기록 세어 보기는 "엔진이 고른 것이 기록에 있는지 확인(분류는 확인 안 함)"이라고 밝힘', trust.count('분류는 확인 안 함') >= 2))
+    R42 = copy.deepcopy(R6)
+    R42['scan']['injected'] = {'plugin:pl': 5}
+    m42 = re.search(r'<tr data-src="plugin:pl">(.*?)</tr>', report.render(R42, out))
+    cases.append(('R42', '시작 글 넣은 횟수는 "플러그인 이름이 적힌 기록만" 센 값이라고 밝힘', bool(m42) and '시작 글 넣음 5번' in m42.group(1) and '이름이 적힌 기록만' in m42.group(1)))
+    cases.append(('R43', '지금 설정에 없는 옛 명령의 훅 실행은 때별로 따로 보임', ('지금 설정에 없는 명령' in h) and ('도구 쓰기 직전 1번' in h.split('지금 설정에 없는 명령')[1][:200])))
+    alw_tbl = h.split('매번 실리는 문서')[1].split('</table>')[0] if '매번 실리는 문서' in h else ''
+    cases.append(('R44', '이 기간 실리지 않은 기억 색인은 "매번 실리는 문서" 표에 없고 따로 표시', '-y' not in alw_tbl and '실린 세션이 없는' in h))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)
