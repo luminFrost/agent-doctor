@@ -230,7 +230,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         sub = '/subagents/' in rel or os.path.basename(f).startswith('agent-')
         proj = rel.split('/')[-4] if '/subagents/' in rel else rel.split('/')[-2]
         R = dict(cwd=None, talk=False, source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
-                 started=first_ts_of.get(f), docs={}, sk=set(), ag=set(), tl=set())
+                 started=first_ts_of.get(f), docs={}, sk=set(), skn=set(), ag=set(), tl=set())
         tool_by_id = {}
         try:
             fh = open(f, encoding='utf8', errors='replace')
@@ -285,6 +285,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                             names = [LIST_RE.match(ln).group(1).rstrip(':') for ln in lines]
                             names += [str(x) for x in (a.get('names') or [])]
                             R['sk'].update(lines)
+                            R['skn'].update(names)
                         elif at == 'agent_listing_delta' and not side:
                             names = [str(x) for x in (a.get('addedTypes') or [])]
                             R['ag'].update(names)
@@ -394,7 +395,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     # 사람 세션 / 프로그램이 띄운 세션
     firsts = Counter(R['first_text'] for R in recs if not R['sub'] and R['inside'] and R['first_text'])
     sessions, auto, starts, loaded, empty = 0, Counter(), [], Counter(), 0
-    start_docs, cwd_sessions, per = {}, Counter(), defaultdict(list)
+    start_docs, cwd_sessions, per, per_src = {}, Counter(), defaultdict(list), defaultdict(lambda: defaultdict(list))
     for R in recs:
         if R['sub'] or not R['inside']:
             continue
@@ -424,6 +425,13 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
             per['skill_chars'].append(sum(len(x) + 1 for x in R['sk']))
             per['agents'].append(len(R['ag']))
             per['tools'].append(len(R['tl']))
+            got = defaultdict(Counter)       # 플러그인별로 Claude 목록에 뜬 수(이름 접두가 플러그인 이름)
+            for kind, ns in (('skills', R['skn']), ('agents', R['ag'])):
+                for nm in ns:
+                    got['plugin:' + norm_server(nm.split(':', 1)[0]) if ':' in nm else '(접두 없음)'][kind] += 1
+            for k, c in got.items():
+                for kind in ('skills', 'agents'):
+                    per_src[k][kind].append(c[kind])
         if R['first'] and R['copied_start'] is not True and R['started'] is not None and R['started'] >= begin:
             starts.append(R['first'])      # 기간 안에서 시작한(이어 연 것이 아닌) 세션의 진짜 시작만
     cov['attachments'] = dict(sorted(cov['attachments'].items()))
@@ -440,6 +448,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov,
                 start_docs=dict(sorted(start_docs.items())), cwd_sessions=dict(sorted(cwd_sessions.items())),
                 start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']),
+                                per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), sessions=len(v['skills'])) for k, v in sorted(per_src.items())},
                                 **{k + '_median': _med(per[k]) for k in ('docs', 'doc_chars', 'skills', 'skill_chars', 'agents', 'tools')}))
 
 

@@ -133,6 +133,9 @@ def main():
     cases.append(('S06', '세션당 지시 문서 수·글자 수 중앙값(3개·100자, 1개·40자)', z['docs_median'] == 2 and z['doc_chars_median'] == 70))
     cases.append(('S07', '세션당 skill·agent·도구 이름 수 중앙값(다시 보낸 목록은 한 번, 목록에서 뺀 것은 뺌)', (z['skills_median'], z['agents_median'], z['tools_median']) == (2, 1, 3) and z['list_sessions'] == 2))
     cases.append(('S08', '폴더별 사람 세션 수', S['cwd_sessions'] == {PROJ: 1, SUB: 1, WORK: 1, H: 1}))
+    ps = z['per_source']
+    cases.append(('S09', '플러그인별로 Claude 목록에 실제로 뜬 skill·명령·agent 수(실렸을 때 중앙값), 접두 없는 것은 따로',
+                  ps.get('plugin:pl') == {'skills': 2, 'agents': 1, 'sessions': 1} and ps.get('(접두 없음)', {}).get('skills') == 1 and ps.get('(접두 없음)', {}).get('sessions') == 2))
     acc = T['account']
     cases.append(('T01', '계정: 늘 실리는 지시 문서 2, 조건부(paths) 1', len(acc['kinds'].get('지시 문서', [])) == 2 and len(acc['kinds'].get('조건부 지시 문서', [])) == 1))
     cases.append(('T02', '계정: skill 2(숨은 휴지통 제외, claude.ai에서 받은 것 포함), agent 1, 명령 2(하위 폴더 포함)',
