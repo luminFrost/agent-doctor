@@ -844,13 +844,13 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     import inspect
     import diagnose as _D
     PROJ_DIR = os.path.join(os.path.normpath(r['read']['config']), 'projects')
-    RC_HEAD = ('import glob,json,os,re\nfrom datetime import datetime\nTS_RE=re.compile(%r)\nHOOK_RE=re.compile(%r, re.S)\nDENY_RE=re.compile(%r)\nBLOCKING=%r\n'
+    RC_HEAD = ('import glob,hashlib,json,os,re\nfrom datetime import datetime\nTS_RE=re.compile(%r)\nHOOK_RE=re.compile(%r, re.S)\nDENY_RE=re.compile(%r)\nBLOCKING=%r\n'
                % (_D.TS_RE.pattern, _D.HOOK_RE.pattern, _D.DENY_RE.pattern, tuple(_D.BLOCKING))
-               + ''.join(inspect.getsource(f) for f in (_D.parse_ts, _D._text, _D._first_sentence, _D.parse_block))
+               + ''.join(inspect.getsource(f) for f in (_D.parse_ts, _D._text, _D._first_sentence, _D.parse_block, _D._line_key))
                + ("P=%r;B=parse_ts(%r);N=parse_ts(%r)\n"
                   "def lines():\n  fs=glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))+glob.glob(os.path.join(glob.escape(P),'*','*','subagents','*.jsonl'))\n"
                   "  for f in sorted(fs):\n    for l in open(f,encoding='utf8',errors='replace'):\n      try: e=json.loads(l)\n      except ValueError: continue\n"
-                  "      if not isinstance(e,dict): continue\n      t=parse_ts(e.get('timestamp'))\n      if t and B<=t<=N: yield e, e.get('uuid') or l\n") % (PROJ_DIR, S['begin'], S['end']))
+                  "      if not isinstance(e,dict): continue\n      t=parse_ts(e.get('timestamp'))\n      if t and B<=t<=N: yield e, str(_line_key(e) or l)\n") % (PROJ_DIR, S['begin'], S['end']))
     BLK = ("ids=set()\nfor e,k in lines():\n  if e.get('type')!='user': continue\n  for i,b in enumerate((e.get('message') or {}).get('content') or []):\n"
            "    if isinstance(b,dict) and b.get('type')=='tool_result' and b.get('is_error'):\n      pb=parse_block(_text(b.get('content')))\n"
            "      if pb and pb[0] in BLOCKING and %s: ids.add(b.get('tool_use_id') or (k,i))\nprint(len(ids))")

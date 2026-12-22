@@ -62,7 +62,7 @@ def att(ts, a, **k):
 
 U = lambda n: {'input_tokens': 3, 'cache_creation_input_tokens': n - 3, 'cache_read_input_tokens': 0}
 SKILLS = ['gp:helper', 'used:thing', 'plain:x', 'inv:r', 'watchx:watchx', 'quiet:q', 'oldp:o', 'offp:z', 'histp:go',
-          'twa:review', 'twb:review', 'my.tool:t', 'docsp:d', 'typed:go']
+          'twa:review', 'twb:review', 'my.tool:t', 'docsp:d', 'typed:go', 'syncp:s']
 LISTS = lambda ts, **k: [
     att(ts, {'type': 'skill_listing', 'content': '\n'.join('- %s: 설명' % s for s in SKILLS) + '\n- mine: 내 skill\n- review2: 내 명령'}, **k),
     att(ts, {'type': 'agent_listing_delta', 'addedTypes': ['ag:planner', 'Explore']}, **k),
@@ -226,6 +226,7 @@ def build(root):
     w(os.path.join(PROJ2, '.claude', 'settings.json'), json.dumps({'enabledPlugins': {'projoff@mkt': False},
         'hooks': {'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': 'echo p2'}]}]}}))
     w(os.path.join(C, 'plugins', 'synced', 'acct', 'x1', '.claude-plugin', 'plugin.json'), json.dumps({'name': 'histp'}))
+    w(os.path.join(C, 'plugins', 'synced', 'acct', 'x2', '.claude-plugin', 'plugin.json'), json.dumps({'name': 'syncp'}))   # 설치 기록에 없는 claude.ai 플러그인
     w(os.path.join(root, '.claude.json'), json.dumps({'pluginUsage': {'quiet@mkt': {'usageCount': 5, 'lastUsedAt': 1796000000000}, 'quiet@inline': {'usageCount': 2, 'lastUsedAt': 1e20}},
                                                       'mcpServers': {'srv': {}, 'usedsrv': {}, 'docs': {}, 'notes': {}, 'srv2': {}, 'mentioned': {}},
                                                       'projects': {'/a': {'mcpServers': {'my-srv': {}, 'projsrv': {}}}}}))
@@ -316,6 +317,7 @@ def main():
         ('N08', '입력 기록: /명령 흔적과 이름 언급을 나눔', '/명령' in facts('plugin:histp') and '이름이 나옴' not in facts('plugin:histp') and '이름이 나옴' in facts('mcp:mentioned')),
         ('N09', '답 막힘에 등록된 hook·명령 이름', 'plugin:sumr' in rxs[('answer_block', '한국어 답인지 확인')]['registered'] and rxs[('answer_block', '한국어 답인지 확인')]['command'] == '한국어 답인지 확인'),
         ('N10', '알려진 한계·읽은 파일을 결과에 밝힘', R['known_limits'] and R['read']['claude_json'].endswith('.claude.json')),
+        ('R09', 'claude.ai에서 받은 플러그인(설치 기록 밖)도 실리는데 부른 기록 0이면 안 부른 것으로, 끄는 곳이 claude.ai라는 주의', kinds.get('plugin:syncp') == 'idle' and 'claude.ai에서 받은 플러그인' in notes('plugin:syncp')),
         ('R03', '끌 수 없는 것(앱 도구·꺼 둔 플러그인)은 처방 없음', 'mcp:ccd_app' in S['loaded'] and 'mcp:ccd_app' not in kinds and 'plugin:offp' not in kinds),
         ('R04', '기간 전에 쓴 것·입력 기록 흔적은 사실로 날짜와 함께', '2026-10-01' in facts('plugin:oldp') and '입력 기록' in facts('plugin:histp') and '입력 기록' in facts('mcp:mentioned')),
         ('R05', 'claude.ai 연결은 웹 사용을 모른다는 주의, 프로젝트 MCP는 그 사실', 'claude.ai 계정' in notes('mcp:claude_ai_Drive') and '프로젝트에만' in notes('mcp:projsrv')),

@@ -46,7 +46,7 @@ def main():
         R6['rx'].append(tmpl)
     m = re.search(r'<tr data-src="plugin:pl">(.*?)</tr>', report.render(R6, out))
     want6 = sum(h['runs']['runs'] for h in R['structure']['hook_list'] if h['plugin'] == 'pl' and h['runs'].get('shared', 1) == 1)
-    cases.append(('R06', '안 쓰는 항목: 부른 기록 0 · 저절로 돈 기록(훅 실행, 같은 명령이 여러 곳인 실행은 뺌) %d번' % want6, want6 == 3 and bool(m) and ('훅 실행 %d번' % want6) in m.group(1)
+    cases.append(('R06', '안 쓰는 항목: 부른 기록 0 · 저절로 돈 기록(훅 실행, 같은 명령이 여러 곳인 실행은 뺌) %d번' % want6, want6 == 4 and bool(m) and ('훅 실행 %d번' % want6) in m.group(1)
                   and ('−%s자' % format(R['scan']['start_size']['per_source']['plugin:pl']['chars_all'], ',')) in m.group(1)))
     # B7: 사분면은 매번 실리는 문서와 기억만 — 계정 곳의 문서 수 = 계정의 매번 실리는 문서 수
     C = P['C']

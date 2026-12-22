@@ -130,12 +130,23 @@ def parse_block(txt):
     return None
 
 
+def _list_items(content):
+    """skill 목록 글 → 항목들. "- 이름: 설명"으로 시작하는 줄이 새 항목이고, 이어지는 줄은 앞 항목에 붙는다(설명이 여러 줄인 skill)"""
+    items = []
+    for ln in content.splitlines():
+        if LIST_RE.match(ln):
+            items.append(ln)
+        elif items:
+            items[-1] += '\n' + ln
+    return items
+
+
 def _line_key(e):
     """줄을 알아보는 열쇠: uuid, 없으면 (종류·시각·내용) 지문(옛 기록)"""
     if e.get('uuid'):
         return ('u', str(e['uuid']))
-    if e.get('type') in ('user', 'assistant', 'attachment'):
-        body = json.dumps([e.get('type'), e.get('timestamp'), e.get('message'), e.get('attachment')], sort_keys=True, ensure_ascii=False, default=str)
+    if e.get('type') in ('user', 'assistant', 'attachment', 'system'):
+        body = json.dumps([e.get('type'), e.get('timestamp'), e.get('message'), e.get('attachment'), e.get('subtype'), e.get('hookInfos')], sort_keys=True, ensure_ascii=False, default=str)
         return ('h', hashlib.sha1(body.encode('utf8')).hexdigest())
     return None
 
@@ -287,7 +298,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                     old = R['docs'].get(str(x['path']), ('', 0))
                                     R['docs'][str(x['path'])] = (str(x.get('type') or ''), max(old[1], len(str(x.get('content') or ''))))
                         if at == 'skill_listing' and not side:
-                            lines = [ln for ln in str(a.get('content') or '').splitlines() if LIST_RE.match(ln)]
+                            lines = _list_items(str(a.get('content') or ''))     # 설명이 여러 줄인 항목도 한 항목으로
                             names = [LIST_RE.match(ln).group(1).rstrip(':') for ln in lines]
                             names += [str(x) for x in (a.get('names') or [])]
                             R['sk'].update(lines)
@@ -728,6 +739,12 @@ def _prompt_text(e):
     return re.sub(r'\s+', ' ', t).strip()[:80] or None
 
 
+def _ts_day(ts):
+    """기록 시각 → 'YYYY-MM-DD'(읽을 수 있는 시각일 때만, 아니면 None)"""
+    t = parse_ts(ts)
+    return t.date().isoformat() if t else None
+
+
 def file_trace(pdir):
     """모든 대화 기록(기간과 무관)에서 Claude가 파일 도구로 쓴 기록: 경로 → {created, edited, sub, first, last, prompt, texts}.
     오류(훅이 막음 등)로 끝난 쓰기는 세지 않는다. 같은 도구 호출(복사본)은 한 번"""
@@ -757,15 +774,15 @@ def file_trace(pdir):
                         prompt = pt
                 c = e['message'].get('content')
                 for b in c if isinstance(c, list) else []:
-                    if not isinstance(b, dict):
-                        continue
+                    if not isinstance(b, dict) or not isinstance(b.get('id', ''), str) or not isinstance(b.get('tool_use_id', ''), str):
+                        continue                                  # 이상한 꼴(남이 만든 기록 등): 건너뜀
                     if b.get('type') == 'tool_use' and b.get('name') in WRITE_TOOLS and b.get('id') in calls:
                         if calls[b['id']][5] is None and not side and prompt:     # 복사본을 먼저 읽어 요청을 몰랐으면 원래 것에서 채움
                             calls[b['id']] = calls[b['id']][:5] + (prompt,)
                     elif b.get('type') == 'tool_use' and b.get('name') == 'Bash' and b.get('id') and b['id'] not in bash:
                         cmd = str((b.get('input') or {}).get('command') or '') if isinstance(b.get('input'), dict) else ''
                         if WRITE_CMD.search(cmd):
-                            bash[b['id']] = [cmd, str(e.get('timestamp') or '')[:10] or None, None if side else prompt, None]
+                            bash[b['id']] = [cmd, _ts_day(e.get('timestamp')), None if side else prompt, None]
                     elif b.get('type') == 'tool_result' and b.get('tool_use_id') in bash and bash[b['tool_use_id']][3] is None:
                         bash[b['tool_use_id']][3] = not b.get('is_error')
                     elif b.get('type') == 'tool_use' and b.get('name') in WRITE_TOOLS and b.get('id'):
@@ -773,7 +790,7 @@ def file_trace(pdir):
                         fp = inp.get('file_path') or inp.get('notebook_path')
                         if fp:
                             txt = str(inp.get('content') or inp.get('new_string') or '') + ''.join(str(x.get('new_string') or '') for x in (inp.get('edits') or []) if isinstance(x, dict))
-                            calls[b['id']] = (os.path.normpath(str(fp)), str(e.get('timestamp') or ''), b['name'], txt, side, None if side else prompt)
+                            calls[b['id']] = (os.path.normpath(str(fp)), _ts_day(e.get('timestamp')) or '', b['name'], txt, side, None if side else prompt)
                     elif b.get('type') == 'tool_result' and b.get('tool_use_id') in calls and b['tool_use_id'] not in done:
                         done.add(b['tool_use_id'])
                         results.append((b['tool_use_id'], bool(b.get('is_error')), _text(b.get('content'))))
@@ -1004,9 +1021,9 @@ def content_review(R, runner=review_runner):
             dropped += 1
             continue
         good = []
-        for q in sg.get('quotes') or []:
+        for q in sg.get('quotes') if isinstance(sg.get('quotes'), list) else []:
             f, t = (q.get('file'), q.get('text')) if isinstance(q, dict) else (None, None)
-            if f in paths and isinstance(t, str) and len(_norm_unit(t)) >= 8:
+            if isinstance(f, str) and f in paths and isinstance(t, str) and len(_norm_unit(t)) >= 8:
                 if f not in texts:
                     texts[f] = _norm_unit(open(f, encoding='utf8', errors='replace').read())
                 if _norm_unit(t) in texts[f]:
@@ -1470,8 +1487,8 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
         if S['uses'].get(s, 0) or S['invoked'].get(s, 0):
             continue
         P = plugins.get(s[7:]) if s.startswith('plugin:') else None
-        if s.startswith('plugin:') and not (P and P['enabled']):
-            continue
+        if s.startswith('plugin:') and not (P and P['enabled']) and not (not P and s[7:] in synced):
+            continue                                  # 꺼 둔 플러그인은 빼되, 설치 기록 밖의 claude.ai 플러그인은 본다
         if s.startswith('mcp:') and s[4:] not in servers and not s[4:].startswith('claude_ai_'):
             continue                                  # Claude 앱이 스스로 넣는 도구
         facts, notes = [], []
@@ -1497,6 +1514,8 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
                 notes.append('켠 설정: %s' % ', '.join(sorted(set(P['enabled_by']))))
             if s[7:] in synced:
                 notes.append('claude.ai에서 받은 같은 이름 플러그인도 있음(하나를 꺼도 같은 기능이 남을 수 있음)')
+        if s.startswith('plugin:') and not P and s[7:] in synced:
+            notes.append('claude.ai에서 받은 플러그인(설치 기록 밖) — 끄는 곳은 claude.ai 설정')
         if s.split(':', 1)[1] in names:
             notes.append('같은 이름의 플러그인과 MCP 서버가 함께 있음(명령이 어느 쪽 것인지 섞일 수 있음)')
         if S['injected'].get(s):
@@ -1699,7 +1718,13 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         for pl in structure['plugins']:
             if not pl['on'] and 'plugin:' + norm_server(pl['name']) in seen_src:
                 pl['on'], pl['on_note'] = None, '설정 파일을 읽지 못해 켜짐을 알 수 없음(기록에는 실림)'
-    content = doc_facts(structure['files'])
+    prj = sorted(((q['cwd'].rstrip('/'), q['program_only']) for q in structure['projects']), key=lambda x: -len(x[0]))
+
+    def _prog_only(p):           # 가장 깊이 맞는 프로젝트 폴더가 프로그램만 연 곳이면 뺌(A6). 계정·기억 문서는 그대로
+        if p.startswith(os.path.normpath(config) + os.sep):
+            return False
+        return next((po for c, po in prj if p.startswith(c + os.sep)), False)
+    content = doc_facts({p: x for p, x in structure['files'].items() if not _prog_only(p)})
     review = content_review(content, reviewer) if do_review else None
     return dict(scan=S, structure=structure, content=content, review=review, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))

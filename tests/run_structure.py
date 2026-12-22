@@ -132,6 +132,7 @@ def main():
     PROJ3 = os.path.join(WORK, 'proj3')
     SCR = os.path.join(PROJ3, 'hooks', 'guard.py')
     w(SCR, 'print(1)')
+    w(os.path.join(PROJ3, 'CLAUDE.md'), '프로그램만 여는 폴더의 지시 문서입니다')          # 사람 세션이 연 적 없는 폴더(A6)
     w(os.path.join(PROJ3, '.claude', 'settings.json'), json.dumps({'hooks': {'Stop': [{'hooks': [{'type': 'command', 'statusMessage': '가드', 'command': '/bin/sh -c "python3 ' + SCR + '"'}]}]}}))
     jl(os.path.join(P, '-p3', 'p.jsonl'), [user(IN, '자동 실행', PROJ3, entry='sdk-ts'), asst(IN, PROJ3, entry='sdk-ts'),
                                           L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'hookInfos': [{'command': '가드', 'durationMs': 7}]}, PROJ3, entry='sdk-ts')])
@@ -145,8 +146,10 @@ def main():
          att(IN, {'type': 'async_hook_response', 'hookName': 'PreToolUse:Bash', 'hookEvent': 'PreToolUse', 'stdout': ''}, PROJ),
          L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'hookInfos': [{'command': '플러그인 검사', 'durationMs': 3}]}, PROJ),
          hsucc('Stop', 'echo plstop', 3)]                                                                   # 같은 실행이 hook_success로도 적힘(세지 않음)
+    OLDSUM = {'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'cwd': PROJ, 'hookInfos': [{'command': '플러그인 검사', 'durationMs': 4}]}   # uuid 없는 옛 꼴
+    K.append(OLDSUM)
     jl(os.path.join(P, '-hk', 'k.jsonl'), K)
-    jl(os.path.join(P, '-hk', 'k2.jsonl'), [user(IN, '이어 연 세션', PROJ, entry='sdk-ts')] + K[1:4] + [STOPSUM, K[9]])    # 이어 연 세션의 복사본(답 다시 쓰기 줄 포함)
+    jl(os.path.join(P, '-hk', 'k2.jsonl'), [user(IN, '이어 연 세션', PROJ, entry='sdk-ts')] + K[1:4] + [STOPSUM, K[9], OLDSUM])    # 이어 연 세션의 복사본(답 다시 쓰기 줄·uuid 없는 요약 줄 포함)
     # 누가 만들었나: 기간 밖(옛) 기록도 본다. 막힌 쓰기는 세지 않고, 복사본은 한 번, 하위 에이전트 쓰기도 AI
     def tu(i, name, inp, ts=OLD, cwd=PROJ, side=False):
         return L({'type': 'assistant', 'timestamp': ts, 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': i, 'name': name, 'input': inp}]}}, cwd, side=side)
@@ -170,7 +173,9 @@ def main():
          tu('b8', 'Bash', {'command': "B=$HOME/.claude/rules/deep/b.md; cp $B $B.bak && sed 's/a/b/' $B > $B.tmp && mv $B.tmp $B"}), tr('b8', ''),
          tu('b9', 'Bash', {'command': "K=~/.claude/skills/s1/SKILL.md; cp $K /tmp/k.bak; cat $K > /tmp/o"}), tr('b9', ''),
          tu('b5', 'Bash', {'command': 'sed -i "" s/a/b/ ~/.claude/commands/c.md'}), tr('b5', ''),
-         tu('w5', 'Write', {'file_path': os.path.join(C, 'rules', 'a.md'), 'content': 'x'}), tr('w5', 'File created successfully at: a.md')]
+         tu('w5', 'Write', {'file_path': os.path.join(C, 'rules', 'a.md'), 'content': 'x'}), tr('w5', 'File created successfully at: a.md'),
+         L({'type': 'assistant', 'timestamp': OLD, 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': ['이상한', 'id'], 'name': 'Write', 'input': {'file_path': 7}}]}}, PROJ),
+         L({'type': 'user', 'timestamp': OLD, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': {'x': 1}, 'content': 3}]}}, PROJ)]   # 이상한 꼴 줄: 멈추지 않음
     jl(os.path.join(P, '-g', 'g.jsonl'), G)
     # 막힘·답 다시 쓰기 기록 꼴(직접 세어 보기가 진단서와 같은 숫자를 내야 함): 경로가 든 막힘 글, "denied this tool" 꼴, 시간대 없는 시각,
     # 긴 훅 명령의 답 다시 쓰기, 이어 연 세션의 복사본. 프로그램 세션이라 사람 세션 수에는 안 듦
@@ -301,6 +306,10 @@ def main():
     bk = {tuple(x.get('key') or []): x['count'] for x in R['rx'] if x['kind'] == 'block'}
     cases.append(('H06', '막힘 묶음마다 열쇠(때·제목·명령) — 경로가 든 글은 한 묶음(시간대 없는 시각 포함 3), denied 꼴 따로, 복사본 한 번',
                   bk.get(('PreToolUse', 'Before creating <경로>, present facts', '')) == 3 and bk.get(('PreToolUse', '위험한 명령', '')) == 1))
+    pst = next((h['runs']['runs'] for h in T['hook_list'] if h['plugin'] == 'pl' and h['event'] == 'Stop'), None)
+    cases.append(('H07', 'uuid 없는 옛 꼴 요약 줄이 이어 연 세션에 복사돼 있어도 한 번(상태 글 Stop 훅 실행 2 = uuid 줄 1 + 옛 꼴 1)', pst == 2))
+    cases.append(('H08', '프로그램만 연 폴더의 문서는 구조에는 있되 내 문서 분석에서는 뺌(A6)', os.path.join(PROJ3, 'CLAUDE.md') in T['files']
+                  and not any(d['path'].startswith(PROJ3 + '/') for d in R['content']['docs']) and any(d['path'] == os.path.join(PROJ, 'CLAUDE.md') for d in R['content']['docs'])))
     pn = {p['name']: p for p in T['plugins']}['pl']
     cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0
