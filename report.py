@@ -211,6 +211,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     .meas{background:#eef7f1;border-radius:8px;padding:6px 10px;margin:6px 0;font-size:13px}.fx .chip{margin:0 4px 4px 0;display:inline-block}.how{border-top:1px solid var(--line);padding-top:10px;margin-top:6px;font-size:13px}.how button{font:inherit;padding:3px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
     .notice{background:#fff4e5;border:1px solid #f0c27a;border-radius:10px;padding:8px 12px;margin:6px 0;font-size:13px}
 details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;font-size:12px}
+.gl{margin:-4px 0 12px;font-size:13px}.gl summary{cursor:pointer;color:#2563eb}.gl ul{margin:6px 0;padding-left:20px}
 .foot details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:8px 0}.foot summary{cursor:pointer;font-weight:600}
     .foot details details{border:0;padding:0;margin:4px 0;background:none}.foot details.grp{border-top:1px solid var(--line);border-radius:0;padding-top:6px}
     .foot summary .chip{font-weight:500;margin-left:4px}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}.warn{color:#c2410c}
@@ -296,7 +297,17 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     MS = r.get('measure') if isinstance(r.get('measure'), dict) else {}
     MEAS = [m for m in MS.get('rows') or [] if isinstance(m, dict)]
     w('<div class="why"><b>이 진단서를 쓰는 이유</b> — Claude Code는 세션마다 켜 둔 플러그인·skill·MCP·훅·지시 문서를 먼저 읽고 시작합니다. 쌓일수록 ① 매번 읽는 양이 늘고 ② 훅이 일을 막거나 다시 하게 하며 ③ 무엇이 왜 도는지 알기 어려워집니다. '
-      '이 진단서는 이 PC의 대화 기록으로 그것을 세어 <b>줄일 곳과 줄였을 때의 효과</b>를 보여 줍니다. 파일은 바꾸지 않습니다 — 바꾸는 것은 당신입니다.</div>')
+      '이 진단서는 이 PC의 대화 기록으로 그것을 세어 <b>줄일 곳과 줄였을 때의 효과</b>를 보여 줍니다. 파일은 바꾸지 않습니다 — 바꾸는 것은 당신입니다.<br>'
+      '<b>줄이면 무엇이 좋아지나</b> — 첫 답 전에 읽는 양이 줄면 그만큼 대화 공간(한 세션이 담을 수 있는 글의 양)이 남고, 막힘·다시 쓰기·따로 실행이 줄면 기다림과 사용량이 줄어듭니다. 얼마나 줄었는지는 끈 설정으로 실측해야 정확합니다.</div>')
+    w('<details class="gl"><summary>낱말 풀이</summary><ul>'
+      '<li><b>세션</b> — Claude Code를 한 번 열어 나눈 대화 하나. 사람이 연 것과 프로그램이 띄운 것을 나눠 셉니다</li>'
+      '<li><b>토큰</b> — Claude가 글을 읽는 단위. 첫 답 전 토큰은 첫 답을 하기 전에 읽은 양(기록에 남은 실제 값)</li>'
+      '<li><b>플러그인</b> — skill·명령·agent·훅·MCP 서버를 묶어 한 번에 켜고 끄는 꾸러미</li>'
+      '<li><b>skill·명령·agent</b> — Claude가 부를 수 있는 작업 안내. 이름과 설명은 세션마다 목록으로 실리고, 부를 때 본문을 읽습니다</li>'
+      '<li><b>훅</b> — 정해진 때(도구 쓰기 직전, 답 끝날 때 등) 자동으로 도는 명령. 도구를 막거나 답을 다시 쓰게 할 수 있습니다</li>'
+      '<li><b>MCP 서버</b> — Claude에게 바깥 도구(브라우저·문서·앱)를 붙여 주는 프로그램. 붙어 있으면 도구 이름이 세션마다 실립니다</li>'
+      '<li><b>지시 문서</b> — CLAUDE.md·규칙 파일. 그 폴더에서 연 세션마다 내용 전체가 실립니다. <b>기억</b>은 Claude가 남긴 메모(색인만 매번 실림)</li>'
+      '</ul></details>')
 
     w('<h2>결론 <small>최근 %d일 기록 기준</small></h2><div class="card concl">' % S['days'])
     if big:
@@ -334,10 +345,10 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
           % (('<span><i style="background:#f47230"></i>%s</span>' % E(big_name)) if big else '', S['days']))
     for m in MEAS:
         if m.get('saved') is not None and MS.get('base'):
-            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 Claude를 %d번 돌려 첫 답 전 토큰을 잼: <b>%s → %s</b> (−%s, %d%%)</div>' % (
+            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 Claude를 %d번 돌려 첫 답 전 토큰을 잼: <b>%s → %s</b> (−%s, %d%%) — 빈 폴더에서 잰 값이라 위 기록 중앙값과는 다름</div>' % (
                 E(src_label(str(m.get('source')))), len(m.get('runs') or []), num(MS['base']), num(MS['base'] - m['saved']), num(m['saved']), round(100 * m['saved'] / MS['base'])))
         else:
-            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 잼: 줄어든 양을 확정하지 못함(%s). 잰 값 — 지금 설정 %s · 끈 설정 %s (첫 답 전 토큰)</div>' % (
+            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 잼: 줄어든 양을 확정하지 못함(%s). 잰 값 — 지금 설정 %s · 끈 설정 %s (첫 답 전 토큰, 빈 폴더에서 잰 값이라 기록 중앙값과 다름)</div>' % (
                 E(src_label(str(m.get('source')))), E(m.get('why') or '이유 없음'), ' · '.join(num(x) for x in MS.get('base_runs') or [] if x) or '–',
                 ' · '.join(num(x) for x in m.get('runs') or [] if x) or '–'))
 
@@ -376,7 +387,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
             E(x['source']), E(src_label(x['source'])), ('−%s자' % num(c)) if c else '–', ('−%d개' % t) if t else '–',
             ' · '.join(y for y in (('훅 실행 %s번' % num(sr[0])) if sr[0] else '', ('시작 글 넣음 %s번' % num(sr[1])) if sr[1] else '') if y) or '–',
             x['sessions_loaded'], x['sessions']) for (x, c, t), sr in sorted(((e, self_runs(e[0]['source'])) for e in ie), key=lambda r: -(r[0][1] + r[0][2] * 30)))
-        w(card(str(no), '실리지만 %d일 동안 안 부른 것 %d개 정리' % (S['days'], len(ie)),
+        w(card(str(no), '실리지만 %d일 동안 안 부른 것 %d개 정리%s' % (S['days'], len(ie), (' (%s은 위 개선안에)' % E(big_name)) if big and len(ie) != len(idle) else ''),
                '3절 표 — 세션마다 실리지만 Claude가 부르거나 사람이 /명령으로 친 기록 0번. 부르지 않아도 저절로 돈 기록(훅 실행·시작 글 넣음)은 따로 적음',
                fx([('세션마다 목록', '−%s자' % num(idle_chars)), ('MCP 도구 이름', '−%d개' % idle_tools)]) + '<table class="mini"><tr><th></th><th class="n">목록 글자</th><th class="n">도구 이름</th><th class="n">부른 기록</th><th class="n">저절로 돈 기록</th><th></th></tr>%s</table>' % rows2,
                '그 기능. 저절로 돈 기록이 있는 것은 끄면 그 일도 멈춤. 다른 기기·웹에서 쓰는 것은 기록에 없음',
@@ -399,6 +410,18 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     PRJ = sorted((q['cwd'] for q in T['projects']), key=len, reverse=True)
     CFG = os.path.normpath(r['read']['config'])       # 진단한 설정 폴더(--config로 바뀔 수 있음)
 
+
+    def plabel(p):
+        """같은 이름 파일을 구별하는 짧은 이름: 프로젝트 폴더 이름 + 그 안 경로, 기억은 기억·프로젝트, 계정은 설정 폴더 기준"""
+        m = re.match(re.escape(CFG) + r'/projects/([^/]+)/memory/(.+)', p)
+        if m:
+            return '기억·%s/%s' % (m.group(1).split('-')[-1] or m.group(1), m.group(2))
+        if p.startswith(CFG + '/'):
+            return short(CFG) + '/' + os.path.relpath(p, CFG)
+        for c in PRJ:
+            if p.startswith(c.rstrip('/') + '/'):
+                return os.path.basename(c.rstrip('/')) + '/' + os.path.relpath(p, c)
+        return tail(p, 3)
 
     def area_of(p):
         m = re.match(re.escape(CFG) + r'/projects/([^/]+)/memory/', p)
@@ -466,7 +489,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         for nm, a in sorted(AREAS.items(), key=lambda kv: (-kv[1]['always'], -kv[1]['n']))))
     if ONDEM:
         orow = ''.join('<tr data-doc="%s"><td class="mono" title="%s">%s</td><td>%s</td><td class="n">%s자</td><td>%s</td></tr>' % (
-            E(d['path']), E(d['path']), E(tail(d['path'], 3)), E(d['kind'] or ''), num(d['chars']), tag(origin(d['path'])) if d['path'] in F else tag('none'))
+            E(d['path']), E(d['path']), E(plabel(d['path'])), E(d['kind'] or ''), num(d['chars']), tag(origin(d['path'])) if d['path'] in F else tag('none'))
             for d in sorted(ONDEM, key=lambda d: -d['chars']))
         DEFER.append('<details class="more"><summary>부를 때 읽는 skill·agent·명령 %d개 — 사분면에서 뺀 것(부를 때만 본문을 읽음)</summary><table><tr><th>문서</th><th>종류</th><th class="n">크기</th><th>누가 만들었나</th></tr>%s</table></details>' % (len(ONDEM), orow))
     w('<div class="dim">네 칸 읽는 법 — <b>많고 짧다</b>: 잘게 나뉨(색인이 길어지고 같은 말이 흩어지기 쉬움) · <b>적고 길다</b>: 한 파일에 몰림(특정 작업용 절차가 매번 실리기 쉬움) · <b>많고 길다</b>: 둘 다 살펴볼 곳 · <b>적고 짧다</b>: 가벼움. 점선은 이 PC의 중앙값, 세로축은 로그 눈금. 이름이 겹치는 점은 마우스를 올리면 보입니다.</div></div></div>')
@@ -480,9 +503,10 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     for d in alw:
         body = d['chars'] - d.get('comment_chars', 0)
         rows.append('<tr><td class="mono" title="%s">%s</td><td style="white-space:nowrap"><svg width="200" height="12"><rect width="%.1f" height="12" rx="3" fill="#257de0"><title>실리는 글</title></rect><rect width="%.1f" height="12" rx="3" fill="#f47230"><title>"~할 때" 조건부 규칙</title></rect></svg></td><td class="n">%s자</td><td class="n">%s</td><td class="dim">%s</td></tr>' % (
-            E(d['path']), E(tail(d['path'], 3)), 200 * body / mxc, 200 * d['cond_chars'] / mxc, num(body),
+            E(d['path']), E(plabel(d['path'])), 200 * body / mxc, 200 * d['cond_chars'] / mxc, num(body),
             ('%d줄 · %s자' % (d['cond_units'], num(d['cond_chars']))) if d['cond_units'] else '–', ('주석 %s자는 안 실림' % num(d['comment_chars'])) if d.get('comment_chars') else ''))
-    w('<h3 style="margin-top:16px">매번 실리는 문서 %d개 — 합 %s자</h3>' % (len(alw), num(sum(d['chars'] - d.get('comment_chars', 0) for d in alw))))
+    w('<h3 style="margin-top:16px">매번 실리는 문서 %d개 — 합 %s자 <small class="dim">(여러 폴더의 합 — 한 세션은 그 폴더의 것만 읽음, 세션당 중앙값 %s자)</small></h3>' % (
+        len(alw), num(sum(d['chars'] - d.get('comment_chars', 0) for d in alw)), num(Z.get('doc_chars_median') or 0)))
     w('<table><tr><th>문서</th><th><span style="color:#257de0">■</span> 실리는 글 <span style="color:#f47230">■</span> 그중 "~할 때" 규칙</th><th class="n">실리는 글</th><th class="n">"~할 때" 규칙</th><th></th></tr>%s</table>' % ''.join(rows))
     w('<div class="dim">"~할 때" 규칙은 특정 작업 때만 필요한 규칙일 수 있습니다 — 많으면 skill이나 경로 조건부 규칙(paths)으로 옮길 후보입니다. HTML 주석은 Claude에게 실리지 않습니다(기록에서 확인).</div>')
 
@@ -515,8 +539,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         for s in sorted(sg, key=lambda s: order.index(s['type']) if s['type'] in order else 9):
             lab, col = TYPEK.get(s['type'], TYPEK['other'])
             fs = sorted({q['file'] for q in s['quotes']})
-            facts = ' · '.join('%s %s자(%s)' % (E(tail(f, 2)), num(DM[f]['chars']), {'always': '매번 실림', 'on_demand': '필요할 때', 'conditional': '조건부'}.get(DM[f]['load'], '')) for f in fs if f in DM)
-            quotes = ''.join('<li><span class="mono dim">%s</span> “%s” <span style="color:#1a7f37">✓</span></li>' % (E(tail(q['file'], 2)), E(q['text'][:90] + ('…' if len(q['text']) > 90 else ''))) for q in s['quotes'][:4])
+            facts = ' · '.join('%s %s자(%s)' % (E(plabel(f)), num(DM[f]['chars']), {'always': '매번 실림', 'on_demand': '필요할 때', 'conditional': '조건부'}.get(DM[f]['load'], '')) for f in fs if f in DM)
+            quotes = ''.join('<li><span class="mono dim">%s</span> “%s” <span style="color:#1a7f37">✓</span></li>' % (E(plabel(q['file'])), E(q['text'][:90] + ('…' if len(q['text']) > 90 else ''))) for q in s['quotes'][:4])
             w('<details class="sg"><summary>%s <b>%s</b></summary><div class="row"><span class="k">왜</span><div>%s</div></div><div class="row"><span class="k">어떻게</span><div>%s</div></div>'
               '<div class="row"><span class="k">기대 효과</span><div>%s <span class="dim">(Claude 어림)</span>%s</div></div>'
               '<div class="row"><span class="k">잃는 것</span><div>%s</div></div><div class="row"><span class="k">되돌리기</span><div>%s</div></div>'

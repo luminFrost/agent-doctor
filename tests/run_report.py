@@ -135,6 +135,11 @@ def main():
     cases.append(('R19', '"계정 공통으로" 제안에는 모든 세션에 실려 늘 수 있다는 주의, 잃는 것·되돌리기 칸(비면 "적지 않음")',
                   '모든 세션에 실' in h19 and '잃는 것' in h19.split('계정으로')[1] and '적지 않음' in h19.split('계정으로')[1] and '>u<' in h19.split('계정으로')[1]))
     cases.append(('R20', '머리말이 숫자 성격을 사실대로: 기록·디스크에서 셈 / 계산 / 실측 / Claude 어림', '모든 숫자는' not in h and all(x in h.split('결론')[0] for x in ('계산', '실측', 'Claude 어림'))))
+    cases.append(('R21', '읽는 사람: 낱말 풀이(토큰·세션·플러그인·skill·훅·MCP), 효과가 무엇으로 이어지나, "매번 실리는 문서" 합은 여러 곳의 합이라는 설명',
+                  all(x in h for x in ('낱말 풀이', '토큰', '훅', 'MCP')) and '대화 공간' in h and '여러 폴더' in h))
+    R22 = copy.deepcopy(R5)
+    h22 = report.render(R22, out)
+    cases.append(('R22', '실측 값과 기록 중앙값이 다른 까닭을 적음(빈 폴더에서 잼)', '빈 폴더' in h22))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)
