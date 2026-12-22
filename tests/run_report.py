@@ -40,6 +40,10 @@ def main():
     R6 = copy.deepcopy(R)                             # pl보다 목록이 큰 플러그인이 있어 pl이 "안 쓰는 것" 카드로 감
     R6['structure']['plugins'].append(dict(name='big2', on=True, ids=['big2@m'], paths=['/없는/big2'], kinds={'skill': 9}, mcp=0, hooks=0, files={}, mcp_names=[]))
     R6['scan']['start_size']['per_source']['plugin:big2'] = dict(skills=9, agents=0, chars=1000, tools=0, sessions=1)
+    if not any(x.get('source') == 'plugin:pl' for x in R6['rx'] if x['kind'] == 'idle'):   # 가짜 PC에서 pl을 부른 기록이 있으면 그리는 것만 보려고 안 쓰는 항목으로 넣음
+        tmpl = copy.deepcopy(next(x for x in R6['rx'] if x['kind'] == 'idle'))
+        tmpl['source'] = 'plugin:pl'
+        R6['rx'].append(tmpl)
     m = re.search(r'<tr data-src="plugin:pl">(.*?)</tr>', report.render(R6, out))
     cases.append(('R06', '안 쓰는 항목: 부른 기록 0 · 저절로 돈 기록(훅 실행) 2번', bool(m) and '훅 실행 2번' in m.group(1)))
     # B7: 사분면은 매번 실리는 문서와 기억만 — 계정 곳의 문서 수 = 계정의 매번 실리는 문서 수
@@ -80,6 +84,57 @@ def main():
     cases.append(('R11', '실측 결과(기준 Q3): 끈 설정의 첫 답 전 토큰 10,000 → 7,000(−3,000)을 실측으로 보이고, 못 잰 것은 이유와 잰 값을 그대로 보임',
                   '10,000' in h5 and '7,000' in h5 and '−3,000' in h5 and '실측' in h5 and '기준 실행 두 번이 2% 넘게 다름' in h5b and '−3,000' not in h5b
                   and all(x in h5b for x in ('41,155', '47,652', '36,997', '36,999'))))
+    # ── 검증 1회차 지적
+    R12 = copy.deepcopy(R)
+    R12['scan']['start_median'] = None
+    for k in ('skills_median', 'docs_median', 'doc_chars_median', 'skill_chars_median', 'agents_median', 'tools_median'):
+        R12['scan']['start_size'][k] = None
+    try:
+        h12 = report.render(R12, out)
+        ok12 = '<h1>' in h12
+    except Exception as ex:
+        ok12 = False
+        print('값 없는 기록 그리기 오류:', repr(ex))
+    cases.append(('R12', '기록에 첫 답 전 토큰·목록 중앙값이 없어도(옛 기록·모두 프로그램 세션) 그려짐', ok12))
+    R13 = copy.deepcopy(R)
+    R13['structure']['hook_list'][0]['event'] = '<img src=x onerror=alert(1)>'
+    R13['scan']['hook_async'] = {'<svg onload=alert(4)>': 1}
+    h13 = report.render(R13, out)
+    cases.append(('R13', '설정·기록에서 온 훅 때 이름도 이스케이프', '<img src=x' not in h13 and '<svg onload' not in h13))
+    R14 = copy.deepcopy(R)
+    R14['notices'] = ['읽지 못한 설정 파일: /x/settings.json']
+    h14 = report.render(R14, out)
+    cases.append(('R14', '엔진 알림(읽지 못한 설정 등)을 진단서 맨 위에 보임', '읽지 못한 설정 파일: /x/settings.json' in h14.split('결론')[0]))
+    R15 = copy.deepcopy(R)
+    R15['scan']['days'] = 7
+    h15 = report.render(R15, out)
+    cases.append(('R15', '이 PC 전용 문구 없음: Fact-Forcing·"이 PC 결과"·(ecc …)·30일 고정·계정(~/.claude) 고정',
+                  all(x not in h15 for x in ('Fact-Forcing', '이 PC 결과', '(ecc ', '30일', '계정(~/.claude)')) and '7일' in h15))
+    # 직접 세어 보기: 진단서에 적힌 명령을 그대로 돌리면 진단서의 숫자가 나온다
+    cmds = re.findall(r'<pre class="recount" data-want="(\d+)">(.*?)</pre>', h, re.S)
+    import html as H_
+    got = []
+    for want, cmd in cmds:
+        q = subprocess.run(['/bin/sh', '-c', H_.unescape(cmd)], capture_output=True, text=True, timeout=60)
+        got.append((want, q.stdout.strip()))
+    cases.append(('R16', '직접 세어 보기: 진단서의 명령(결과의 설정 폴더·기간·이름으로 만듦)을 돌리면 진단서 숫자와 같음(답 다시 쓰기·1위 플러그인 부른 기록 등 2개 이상)',
+                  len(cmds) >= 2 and all(a == b for a, b in got)))
+    if len(cmds) < 2 or not all(a == b for a, b in got):
+        print('  직접 세어 보기:', got)
+    rq = '규칙 파일 만들어 줘'
+    vis = re.sub(r'<details class="rq">.*?</details>', '', h, flags=re.S)
+    cases.append(('R17', '사람 요청 인용은 기본 숨김(누르면 보임) + 건네기 전 확인 안내', rq in h and rq not in vis and '건네기 전' in h))
+    R18 = copy.deepcopy(R)
+    R18['rx'].append(dict(kind='block', title='막는 글', count=5, found_in=[os.path.join(P['PL'], 'h.js')], by_tool=[], by_project=[], registered=[], recent=[], note='', limits=''))
+    h18 = report.render(R18, out)
+    one = re.search(r'<div class="one">(.*?)</div>', h18, re.S).group(1)
+    cases.append(('R18', '결론은 막은 주인을 단정하지 않음("막힘 글이 이 플러그인 파일에 있음", 전체 중 몇 번)', '막았' not in one and '파일에 있' in one and '전체 5번 중' in one))
+    R19 = copy.deepcopy(R)
+    R19['review'] = dict(suggestions=[dict(type='to_account', title='계정으로', why='w', change='c', effect='e', lose='', undo='u', quotes=[dict(file=s1, text='x')])], dropped=0, dropped_quotes=0, skipped=[])
+    h19 = report.render(R19, out)
+    cases.append(('R19', '"계정 공통으로" 제안에는 모든 세션에 실려 늘 수 있다는 주의, 잃는 것·되돌리기 칸(비면 "적지 않음")',
+                  '모든 세션에 실' in h19 and '잃는 것' in h19.split('계정으로')[1] and '적지 않음' in h19.split('계정으로')[1] and '>u<' in h19.split('계정으로')[1]))
+    cases.append(('R20', '머리말이 숫자 성격을 사실대로: 기록·디스크에서 셈 / 계산 / 실측 / Claude 어림', '모든 숫자는' not in h and all(x in h.split('결론')[0] for x in ('계산', '실측', 'Claude 어림'))))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)

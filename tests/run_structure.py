@@ -109,6 +109,8 @@ def main():
     A = [user(IN, '시작', PROJ), instr(IN, PROJ, [(os.path.join(PROJ, 'CLAUDE.md'), 'Project', 'x' * 50), (MEM, 'AutoMem', 'y' * 20)])]
     A += lists(IN, PROJ, ['s1', 'pl:a', 'pl:b'], ['pl:x', 'Explore'], ['mcp__usersrv__a', 'mcp__usersrv__b', 'mcp__plsrv__c', 'Monitor'])
     A += [att(IN, {'type': 'agent_listing_delta', 'addedTypes': ['gone']}, PROJ), att(IN, {'type': 'agent_listing_delta', 'removedTypes': ['gone']}, PROJ)]
+    A += [L({'type': 'assistant', 'timestamp': IN, 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': 'pu1', 'name': 'Skill', 'input': {'skill': 'pl:a'}},
+                                                                                       {'type': 'tool_use', 'id': 'pu2', 'name': 'mcp__plugin_pl_plsrv__x', 'input': {}}]}}, PROJ)]   # pl을 두 번 부름
     A += [asst(IN, PROJ), instr(IN, PROJ, [(os.path.join(PROJ, '.aif', 'CLAUDE.md'), 'Project', 'z' * 30)]),   # 세션 중 하위 폴더 문서
           instr(IN, PROJ, [(os.path.join(PROJ, 'CLAUDE.md'), 'Project', 'x' * 50)])]                            # 압축 뒤 다시 실림(한 번만 셈)
     A += lists(IN, PROJ, ['s1', 'pl:a', 'pl:b'], ['pl:x'], ['mcp__usersrv__a'])                                 # 다시 보낸 목록(같은 이름)
@@ -137,7 +139,7 @@ def main():
          att(IN, {'type': 'hook_blocking_error', 'hookEvent': 'Stop', 'blockingError': {'command': 'echo Stop', 'blockingError': '다시 써라'}}, PROJ),
          att(IN, {'type': 'async_hook_response', 'hookName': 'PreToolUse:Bash', 'hookEvent': 'PreToolUse', 'stdout': ''}, PROJ)]
     jl(os.path.join(P, '-hk', 'k.jsonl'), K)
-    jl(os.path.join(P, '-hk', 'k2.jsonl'), [user(IN, '이어 연 세션', PROJ, entry='sdk-ts')] + K[1:4] + [STOPSUM])           # 이어 연 세션의 복사본
+    jl(os.path.join(P, '-hk', 'k2.jsonl'), [user(IN, '이어 연 세션', PROJ, entry='sdk-ts')] + K[1:4] + [STOPSUM, K[9]])    # 이어 연 세션의 복사본(답 다시 쓰기 줄 포함)
     # 누가 만들었나: 기간 밖(옛) 기록도 본다. 막힌 쓰기는 세지 않고, 복사본은 한 번, 하위 에이전트 쓰기도 AI
     def tu(i, name, inp, ts=OLD, cwd=PROJ, side=False):
         return L({'type': 'assistant', 'timestamp': ts, 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': i, 'name': name, 'input': inp}]}}, cwd, side=side)
