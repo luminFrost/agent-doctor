@@ -773,11 +773,33 @@ def _path_forms(p):
 def shell_trace(p, bash):
     """셸 명령에 그 파일 경로가 쓰기 꼴(>·tee·cp·sed -i·open(..'w') 등)과 함께 나온 흔적(성공한 명령만): {count, first, prompt} 또는 None"""
     forms = _path_forms(p)
-    hits = [(d, pr) for c, d, pr in bash if any(f in c for f in forms)]
+    hits = [(d, pr) for c, d, pr in bash if _writes_to(c, forms)]
     if not hits:
         return None
     first = min(hits, key=lambda h: h[0] or '9')
     return dict(count=len(hits), first=first[0], prompt=first[1])
+
+
+def _writes_to(c, forms):
+    """그 경로가 쓰기의 대상인가: > · >> · tee · sed/perl -i · cp/mv/install/ln의 마지막 인자 · touch · 파이썬·노드 open(…,'w')·write_text·writeFileSync"""
+    q = r'["\']?'
+    end = r'["\']?(?=$|[\s;|&)])'
+    for f in forms:
+        e = re.escape(f)
+        pats = [r'(?<![0-9&>])>>?\s*' + q + e + end,
+                r'\btee\s+(?:-a\s+)?' + q + e + end,
+                r'\b(?:sed|perl)\s+-[a-zA-Z]*i\b[^;&|\n]*' + q + e + end,
+                r'\b(?:cp|mv|install|ln)\b[^;&|\n]*\s' + q + e + r'["\']?\s*(?=$|[;&|\n)])',
+                r'\btouch\b[^;&|\n]*' + q + e + end,
+                r'(?:open|writeFileSync|appendFileSync)\(\s*' + q + e + r'["\']?\s*,\s*["\'](?:w|a)',
+                r'Path\(\s*' + q + e + r'["\']?\s*\)\.write_(?:text|bytes)']
+        if any(re.search(x, c) for x in pats):
+            return True
+        for m in re.finditer(r'(\w+)\s*=\s*' + q + e + r'["\']', c):     # p='경로' … open(p,'w') / json.dump(…, open(p,'w'))
+            v = re.escape(m.group(1))
+            if re.search(r'(?:open|writeFileSync|appendFileSync)\(\s*' + v + r'\s*,\s*["\'](?:w|a)|\b' + v + r'\.write_(?:text|bytes)\(', c):
+                return True
+    return False
 
 
 def git_info(path, cache):
@@ -818,7 +840,7 @@ def _hook_shell(h, raw, bash):
     if h.get('plugin') or not raw:
         return None
     forms = _path_forms(h['file'])
-    hits = [(d, pr) for c, d, pr in bash if raw in c.replace('\\"', '"') and any(f in c for f in forms)]
+    hits = [(d, pr) for c, d, pr in bash if raw in c.replace('\\"', '"') and _writes_to(c, forms)]
     if not hits:
         return None
     first = min(hits, key=lambda x: x[0] or '9')
@@ -899,7 +921,7 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
         hook_list.append(dict(owner=h['owner'], file=h['file'], event=h['event'], matcher=h.get('matcher'), cond=h.get('cond'), status=h.get('status'),
                               command=raw, plugin=h.get('plugin'), ai=ai,
                               shell=_hook_shell(h, raw, bash),
-                              scripts=[dict(path=sp, ai=_file_info(sp, trace, gcache, False)['ai'], shell=shell_trace(sp, bash)) for sp in h.get('scripts') or []]))
+                              scripts=[dict(path=sp, ai=_file_info(sp, trace, gcache, False)['ai'], shell=shell_trace(sp, bash)) for sp in h.get('scripts') or [] if not sp.startswith(('/bin/', '/sbin/', '/usr/', '/System/'))]))
     for pl in plist:
         names = defaultdict(set)
         for path in pl['paths']:
@@ -943,6 +965,7 @@ def registered_hooks(plugins, settings_files, project_dirs=()):
             text = _expand(' '.join(parts), root, proj)
             toks = re.findall(r'"([^"]+)"|\'([^\']+)\'|([^\s\'"`;|&<>()]+)', text)
             paths = [a or b or c for a, b, c in toks]
+            paths += [w for t in paths if ' ' in t for w in t.split()]    # sh -c "python3 /경로/x.py" 처럼 따옴표 안의 경로
             if proj:
                 paths += [os.path.join(proj, p) for p in paths if p and not os.path.isabs(p)]
             scripts = sorted({t for t in paths if '/' in t and os.path.isfile(t)})

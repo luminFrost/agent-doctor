@@ -122,7 +122,7 @@ def main():
     PROJ3 = os.path.join(WORK, 'proj3')
     SCR = os.path.join(PROJ3, 'hooks', 'guard.py')
     w(SCR, 'print(1)')
-    w(os.path.join(PROJ3, '.claude', 'settings.json'), json.dumps({'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'python3 ' + SCR}]}]}}))
+    w(os.path.join(PROJ3, '.claude', 'settings.json'), json.dumps({'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': '/bin/sh -c "python3 ' + SCR + '"'}]}]}}))
     jl(os.path.join(P, '-p3', 'p.jsonl'), [user(IN, '자동 실행', PROJ3, entry='sdk-ts'), asst(IN, PROJ3, entry='sdk-ts')])
     # 누가 만들었나: 기간 밖(옛) 기록도 본다. 막힌 쓰기는 세지 않고, 복사본은 한 번, 하위 에이전트 쓰기도 AI
     def tu(i, name, inp, ts=OLD, cwd=PROJ, side=False):
@@ -142,6 +142,8 @@ def main():
          tu('b2', 'Bash', {'command': 'cat %s 2>/dev/null; ls >&2' % os.path.join(C, 'rules', 'a.md')}), tr('b2', '늘 실림'),
          tu('b3', 'Bash', {'command': 'echo x >> %s' % os.path.join(C, 'agents', 'ag.md')}), tr('b3', 'Permission denied', err=True),
          tu('b4', 'Bash', {'command': "python3 - <<'E'\nimport json;p='$HOME/.claude/settings.json';d=json.load(open(p));d['hooks']['PreToolUse']=[{'hooks':[{'command':'echo PreToolUse'}]}];json.dump(d,open(p,'w'))\nE"}), tr('b4', ''),
+         tu('b6', 'Bash', {'command': "grep x %s > /tmp/o; python3 - <<'E'\nfor p in ['%s']:\n    print(open(p).read())\nq='%s'\nprint(open(q).read())\nopen('/tmp/r','w').write('x')\nE" % (os.path.join(C, 'rules', 'a.md'), os.path.join(C, 'rules', 'a.md'), os.path.join(C, 'rules', 'a.md'))}), tr('b6', ''),
+         tu('b7', 'Bash', {'command': 'cp /tmp/x %s && ls' % os.path.join(C, 'commands', 'sub', 'd.md')}), tr('b7', ''),
          tu('b5', 'Bash', {'command': 'sed -i "" s/a/b/ ~/.claude/commands/c.md'}), tr('b5', ''),
          tu('w5', 'Write', {'file_path': os.path.join(C, 'rules', 'a.md'), 'content': 'x'}), tr('w5', 'File created successfully at: a.md')]
     jl(os.path.join(P, '-g', 'g.jsonl'), G)
@@ -226,9 +228,9 @@ def main():
     h3 = [h for h in T['hook_list'] if h['file'] == os.path.join(PROJ3, '.claude', 'settings.json')]
     cases.append(('O10', '훅이 실행하는 스크립트 파일과 그 파일을 AI가 만든 기록', len(h3) == 1 and [(x['path'], (x['ai'] or {}).get('created')) for x in h3[0]['scripts']] == [(SCR, 1)]))
     sh = lambda p: F.get(p, {}).get('shell') or {}
-    cases.append(('O11', '셸 명령으로 쓴 흔적은 따로(절대 경로·~·$HOME 꼴), 읽기만 한 명령·실패한 명령은 아님',
+    cases.append(('O11', '셸 명령으로 쓴 흔적은 따로(>·sed -i·cp 대상·파이썬 open w, 절대 경로·~·$HOME 꼴), 경로를 읽기만 하고 다른 곳에 쓴 명령·실패한 명령은 아님',
                   sh(os.path.join(C, 'CLAUDE.md')).get('count') == 1 and sh(os.path.join(C, 'CLAUDE.md')).get('prompt') == '설정에 훅 넣어 줘'
-                  and sh(os.path.join(C, 'commands', 'c.md')).get('count') == 1 and not sh(os.path.join(C, 'rules', 'a.md')) and not sh(os.path.join(C, 'agents', 'ag.md'))
+                  and sh(os.path.join(C, 'commands', 'c.md')).get('count') == 1 and sh(os.path.join(C, 'commands', 'sub', 'd.md')).get('count') == 1 and not sh(os.path.join(C, 'rules', 'a.md')) and not sh(os.path.join(C, 'agents', 'ag.md'))
                   and not t(os.path.join(C, 'CLAUDE.md'))))
     cases.append(('O12', '훅을 셸 명령으로 넣은 흔적(설정 파일 이름과 그 훅 명령이 한 명령에)', (hp.get('shell') or {}).get('first') == '2026-10-01' and not hs.get('shell')))
     pn = {p['name']: p for p in T['plugins']}['pl']
