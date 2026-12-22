@@ -951,7 +951,9 @@ def review_prompt(R):
             'to_skill(매번 실리는 문서 속 특정 작업에만 필요한 절차 → skill로 옮겨 필요할 때만 읽게), shorten(길지만 줄일 수 있음), conflict(서로 어긋나는 규칙), move(다른 곳이 맞음)\n'
             '- 근거는 파일에 있는 문장을 그대로 인용하세요(quotes의 text는 원문 일부를 그대로). 인용 없는 제안은 버려집니다.\n'
             '- 같은 저장소의 다른 작업 폴더(worktree)에 있는 같은 파일은 사본이니 합치라고 하지 마세요.\n'
-            '- 한국어로, JSON 하나만 답하세요: {"suggestions":[{"type":"…","title":"한 줄","why":"근거 설명","change":"무엇을 어떻게","effect":"기대 효과(줄어드는 글자·파일 수 등)","quotes":[{"file":"전체 경로","text":"원문 그대로"}]}]}\n\n')
+            '- 계정 지시 문서(~/.claude/CLAUDE.md)는 모든 프로젝트의 모든 세션에 실립니다. 그리로 옮기면 매번 실리는 글이 늘 수 있으니 effect에 늘고 주는 양을 함께 적으세요.\n'
+            '- lose에는 바꾸면 잃을 수 있는 것, undo에는 되돌리는 방법을 쉬운 말로 적으세요.\n'
+            '- 한국어로, JSON 하나만 답하세요: {"suggestions":[{"type":"…","title":"한 줄","why":"근거 설명","change":"무엇을 어떻게","effect":"기대 효과(줄어드는 글자·파일 수 등)","lose":"잃을 수 있는 것","undo":"되돌리는 법","quotes":[{"file":"전체 경로","text":"원문 그대로"}]}]}\n\n')
     return head + '\n\n'.join(parts), skipped
 
 
@@ -1006,7 +1008,7 @@ def content_review(R, runner=review_runner):
             dropped += 1
             continue
         keep.append(dict(type=sg.get('type') if sg.get('type') in REVIEW_TYPES else 'other', title=str(sg.get('title') or ''), why=str(sg.get('why') or ''),
-                         change=str(sg.get('change') or ''), effect=str(sg.get('effect') or ''), quotes=good))
+                         change=str(sg.get('change') or ''), effect=str(sg.get('effect') or ''), lose=str(sg.get('lose') or ''), undo=str(sg.get('undo') or ''), quotes=good))
     return dict(suggestions=keep, dropped=dropped, dropped_quotes=dq, skipped=skipped)
 
 

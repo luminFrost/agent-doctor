@@ -97,7 +97,7 @@ def main():
     def fake(prompt):
         seen['p'] = prompt
         return json.dumps({'suggestions': [
-            {'type': 'to_account', 'title': '한국어 규칙을 계정 지시 문서로', 'why': '세 곳에 같은 규칙', 'change': '~/.claude/CLAUDE.md에 한 번', 'effect': '세 곳에서 지움',
+            {'type': 'to_account', 'title': '한국어 규칙을 계정 지시 문서로', 'why': '세 곳에 같은 규칙', 'change': '~/.claude/CLAUDE.md에 한 번', 'effect': '세 곳에서 지움', 'lose': '프로젝트마다 다른 말투', 'undo': '지운 기억을 다시 만듦',
              'quotes': [{'file': os.path.join(A, 'CLAUDE.md'), 'text': '사람에게 보이는 답은 모두 한국어로 쓴다'}, {'file': MEMF, 'text': '사람에게 보이는 답은 모두 한국어로 쓴다'}]},
             {'type': 'merge', 'title': '없는 인용', 'why': 'x', 'change': 'y', 'effect': 'z', 'quotes': [{'file': os.path.join(B, 'CLAUDE.md'), 'text': '이런 문장은 이 파일 어디에도 없다'}]},
             {'type': 'shorten', 'title': '반은 맞는 인용', 'why': 'x', 'change': 'y', 'effect': 'z',
@@ -120,6 +120,9 @@ def main():
     cases.append(('C13', '보낼 글자 상한을 넘으면: 매번 실리는 문서 먼저, 그다음 작은 것부터 넣어 빠지는 문서 수를 최소로(큰 것이 빠짐)',
                   sk2 == [BIG] and MEMF in p2 and all(d['path'] in p2 for d in R2['docs'] if d['load'] == 'always')))
     bad = D.content_review(R, runner=lambda p: '이건 JSON이 아님')
+    cases.append(('C18', 'Claude 제안의 잃는 것·되돌리기 칸을 받고, 보내는 글에서 그 칸과 "계정 지시 문서는 모든 세션에 실림"을 요구',
+                  sug and sug[0].get('lose') == '프로젝트마다 다른 말투' and sug[0].get('undo') == '지운 기억을 다시 만듦' and sug[1].get('lose') == ''
+                  and '"lose"' in seen.get('p', '') and '"undo"' in seen.get('p', '') and '모든 세션에 실' in seen.get('p', '')))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:
