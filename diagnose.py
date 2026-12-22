@@ -1591,6 +1591,30 @@ def measure_candidates(rx, servers, plugins=None):
     return out
 
 
+def measure_alt(sources, plugins, servers, runner=claude_runner, rounds=3):
+    """번갈아 실측(사람 결정 2026-12-22): 지금 설정과 끈 설정을 번갈아 rounds번씩 재고, 짝마다 줄어든 양의 범위·중앙값을 낸다.
+    기준이 흔들려도 범위로 보인다. 실행이 하나라도 실패하면 줄어든 양을 내지 않는다"""
+    base, rows = [], [dict(source=s, runs=[], st=off_settings(s, plugins, servers)) for s in sources]
+    for _ in range(rounds):
+        base.append(first_usage(runner({})))
+        for r in rows:
+            if r['st']:
+                r['runs'].append(first_usage(runner(r['st'])))
+    for r in rows:
+        st = r.pop('st')
+        diffs = [b - o for b, o in zip(base, r['runs']) if b and o]
+        r['range'] = [min(diffs), max(diffs)] if diffs else None
+        if not st:
+            r['saved'], r['why'] = None, '끄는 설정을 만들 수 없음'
+        elif not all(base) or not all(r['runs']) or len(r['runs']) != rounds:
+            r['saved'], r['why'] = None, '측정 실행 실패(로그인·claude 명령 확인)'
+        elif max(diffs) <= 0:
+            r['saved'], r['why'] = None, '끈 설정에서 줄지 않음'
+        else:
+            r['saved'], r['why'] = int(statistics.median(diffs)), None
+    return dict(mode='alt', rounds=rounds, base_runs=base, base=int(statistics.median([b for b in base if b])) if any(base) else None, rows=rows)
+
+
 def measure_top(S, plugins):
     """실측 대상(기준 Q3): 사용자 범위로 켠 플러그인 중 세션마다 Claude 목록에 실리는 글자가 가장 큰 것 하나. 관리자·프로젝트 범위는 재지 않음"""
     best = None
@@ -1646,7 +1670,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     rx = prescriptions(S, plugins, servers, hooks, unread, hist, None, cache, au, synced)
     ab = None
     if do_measure:
-        ab = measure(measure_targets(S, plugins) if measure_targets else measure_candidates(rx, servers, plugins), plugins, servers, runner)
+        ab = measure_alt(measure_targets(S, plugins), plugins, servers, runner) if measure_targets else measure(measure_candidates(rx, servers, plugins), plugins, servers, runner)
         rx = prescriptions(S, plugins, servers, hooks, unread, hist, ab, cache, au, synced)
     for t, n in sorted(S['auto_sessions'].items()):
         if n >= AUTO_REPEAT:
@@ -1701,7 +1725,7 @@ def main(argv=None):
                 if n.startswith('claude_ai_') and n not in servers:
                     servers[n] = (orig, 'user')
             cands = measure_top(res['scan'], P)        # 기준 Q3: 목록 글자가 가장 큰 켠 플러그인 하나만
-            plan = measure_plan(cands)
+            plan = dict(runs=3 * (1 + len(cands)))      # 번갈아 3번씩
             print('실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 hook은 끄고(관리자 설정의 hook은 꺼지지 않을 수 있음), '
                   '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
                   % (plan['runs'], len(cands), ', '.join(cands) or '없음'))

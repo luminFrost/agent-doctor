@@ -333,6 +333,21 @@ def main():
     cases.append(('M08', '실측 대상(기준 Q3): 사용자 범위로 켠 플러그인 중 세션마다 목록 글자가 가장 큰 것 하나(프로젝트·관리자 범위·접두 없는 것 제외)',
                   tops == (['plugin:big'] if D.MANAGED else ['plugin:man'])))
     U2 = lambda v: json.dumps({'type': 'assistant', 'message': {'usage': U(v)}})
+    calls2, seq = [], iter([41000, 37000, 47000, 37100, 44000, 36900])
+    def alt_runner(st):
+        calls2.append(st)
+        return U2(next(seq))
+    MA = D.measure_alt(['plugin:plain'], {'plain': {'ids': ['plain@mkt']}}, {}, alt_runner, rounds=3)
+    row = MA['rows'][0]
+    cases.append(('M10', '번갈아 실측(기준 Q3·사람 결정): 지금 설정과 끈 설정을 번갈아 3번씩, 짝마다 줄어든 양의 범위·중앙값(흔들려도 범위로 보임)',
+                  calls2 == [{}, {'enabledPlugins': {'plain@mkt': False}}] * 3 and MA['base_runs'] == [41000, 47000, 44000] and row['runs'] == [37000, 37100, 36900]
+                  and row['range'] == [4000, 9900] and row['saved'] == 7100 and MA.get('mode') == 'alt'))
+    seq2 = iter([41000, 0, 47000, 37100, 44000, 36900])
+    MB = D.measure_alt(['plugin:plain'], {'plain': {'ids': ['plain@mkt']}}, {}, lambda st: U2(next(seq2)), rounds=3)
+    seq3 = iter([41000, 42000, 47000, 47500, 44000, 44100])
+    MC = D.measure_alt(['plugin:plain'], {'plain': {'ids': ['plain@mkt']}}, {}, lambda st: U2(next(seq3)), rounds=3)
+    cases.append(('M11', '번갈아 실측: 실행 하나라도 실패하면 줄어든 양 없음(이유), 끈 쪽이 줄지 않으면 "줄지 않음"',
+                  MB['rows'][0]['saved'] is None and '실패' in MB['rows'][0]['why'] and MC['rows'][0]['saved'] is None and MC['rows'][0]['why'] == '끈 설정에서 줄지 않음'))
     pl = {'plain': {'ids': ['plain@mkt']}}
     s1, s2, s3 = iter([10000, 7000, 7000, 11000]), iter([10000, 7000, 9000, 10000]), iter([10000, 10500, 10500, 10000])
     M1 = D.measure(['plugin:plain'], pl, {}, lambda st: U2(next(s1)))
