@@ -276,6 +276,11 @@ def main():
     alw_tbl = h.split('매번 실리는 문서')[1].split('</table>')[0] if '매번 실리는 문서' in h else ''
     ymem = os.path.join(P['C'], 'projects', '-y', 'memory', 'MEMORY.md')
     cases.append(('R44', '이 기간 실리지 않은 기억 색인은 "매번 실리는 문서" 표에 없고 따로 표시, 제안 칸에도 빈 괄호 없음', ymem not in alw_tbl and '사람 세션에 실린 기록이 없는' in h and '자()' not in h))
+    css = h.split('<style>')[1].split('</style>')[0]
+    body_css = re.search(r'body\{([^}]*)\}', css).group(1)
+    cases.append(('R46', '한글은 띄어쓰기에서만 줄이 넘어감(본문 keep-all), 긴 경로는 넘치지 않음(overflow-wrap), 문단 끝 한 낱말 남김 줄임(text-wrap:pretty)', 'word-break:keep-all' in body_css and 'overflow-wrap:break-word' in body_css and 'text-wrap:pretty' in body_css))
+    ba = re.findall(r'<div class="ba">.*?</svg>', h)
+    cases.append(('R47', '효과 막대는 화면 폭에 맞춰 줄어듦(viewBox·폭 100%), 옆 숫자는 한 줄로 둠', bool(ba) and all('viewBox=' in b and 'width:100%' in b for b in ba) and re.search(r'\.bv\{[^}]*white-space:nowrap', css) is not None))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

@@ -174,7 +174,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     w = o.append
     w('''<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>Claude Code 진단서</title><style>
     :root{--ink:#191919;--ink2:#5b6270;--line:#e6e8ec;--bg:#f6f7f9;--card:#fff}
-    *{box-sizing:border-box}body{font:14px/1.55 -apple-system,system-ui,sans-serif;color:var(--ink);background:var(--bg);margin:0}
+    *{box-sizing:border-box}body{font:14px/1.55 -apple-system,system-ui,sans-serif;color:var(--ink);background:var(--bg);margin:0;word-break:keep-all;overflow-wrap:break-word;text-wrap:pretty}h1,h2,h3,.ot,.sh{text-wrap:balance}
     main{max-width:1060px;margin:0 auto;padding:26px 22px 70px}
     h1{font-size:22px;margin:0}h2{font-size:17px;margin:34px 0 10px;display:flex;gap:8px;align-items:baseline}h2 small{font-weight:400;color:var(--ink2);font-size:13px}
     .lead{color:var(--ink2);margin:4px 0 16px}
@@ -205,7 +205,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     details.more>summary{cursor:pointer;color:#2563eb;font-size:12.5px;margin-top:6px}
     pre{font:12px ui-monospace,monospace;background:#1f2430;color:#e6edf3;padding:10px 12px;border-radius:8px;white-space:pre-wrap;word-break:break-all}
     .why{background:#fff7e6;border:1px solid #f0c27a;border-radius:12px;padding:12px 16px;margin:14px 0}
-    .concl .one{font-size:16px;line-height:1.6;margin-bottom:12px}.ba{display:grid;grid-template-columns:70px auto 1fr;gap:6px 10px;align-items:center;margin:4px 0}.bl{font-size:12.5px;color:var(--ink2);text-align:right}.bv{font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+    .concl .one{font-size:16px;line-height:1.6;margin-bottom:12px}.ba{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:6px 10px;align-items:center;margin:4px 0}.bl{font-size:12.5px;color:var(--ink2);text-align:right}.bv{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
     .opt{display:grid;grid-template-columns:34px 1fr;gap:12px;border-top:1px solid var(--line);padding:12px 0}.opt .no{width:28px;height:28px;border-radius:50%;background:#191919;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
     .opt .ot{font-weight:700;font-size:15px;margin-bottom:4px}.row{display:grid;grid-template-columns:86px 1fr;gap:8px;font-size:13px;margin:3px 0}.row .k{color:var(--ink2)}
     table.mini{width:auto;margin-top:6px}table.mini td,table.mini th{padding:2px 10px 2px 0;border:0}.sg{border-top:1px solid var(--line);padding:8px 0}.sg summary{cursor:pointer;font-size:14px}.sg .chip{margin-right:6px}
@@ -342,7 +342,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                 continue
             out.append('<rect x="%.1f" y="0" width="%.1f" height="18" rx="3" fill="%s"><title>%s %s자</title></rect>' % (x, max(1, ww - 2), c, E(lab), num(v)))
             x += ww
-        return '<svg width="%d" height="18">%s</svg>' % (W, ''.join(out))
+        return '<svg viewBox="0 0 %d 18" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (W, W, ''.join(out))
 
 
     if tot_chars:
