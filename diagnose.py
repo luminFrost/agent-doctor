@@ -218,11 +218,15 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     recs = []
     seen_ids = set()
 
-    def use(s, ts, inside):
+    use_keys = defaultdict(set)      # 출처 → 그 사용을 센 기록의 열쇠(도구 호출 id, 없으면 줄 uuid) — 직접 세어 보기에 쓴다
+
+    def use(s, ts, inside, key=None):
         if not s:
             return
         if inside:
             uses[s] += 1
+            if key:
+                use_keys[s].add(str(key))
         t = parse_ts(ts)
         if t and (s not in last_used or t > last_used[s]):
             last_used[s] = t
@@ -362,14 +366,14 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                     continue
                                 seen_ids.add(('u', b['id']))
                             if nm == 'Skill':
-                                use(src(inp.get('skill')), raw_ts, inside)
+                                use(src(inp.get('skill')), raw_ts, inside, b.get('id') or e.get('uuid'))
                             elif nm in ('Agent', 'Task'):
-                                use(src(inp.get('subagent_type')), raw_ts, inside)
+                                use(src(inp.get('subagent_type')), raw_ts, inside, b.get('id') or e.get('uuid'))
                             elif nm in ('ReadMcpResourceTool', 'ListMcpResourcesTool') and inp.get('server'):
                                 sv = str(inp['server'])
-                                use(src(sv) if sv.startswith('plugin:') else 'mcp:' + norm_server(sv), raw_ts, inside)
+                                use(src(sv) if sv.startswith('plugin:') else 'mcp:' + norm_server(sv), raw_ts, inside, b.get('id') or e.get('uuid'))
                             else:
-                                use(src(nm), raw_ts, inside)
+                                use(src(nm), raw_ts, inside, b.get('id') or e.get('uuid'))
                     elif e.get('type') == 'user':
                         c = m.get('content')
                         if not side and not e.get('isMeta') and not e.get('isCompactSummary'):
@@ -379,11 +383,11 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                 if cm:
                                     cmd = cm.group(1).lstrip('/')
                                     if cmd.startswith('mcp__'):
-                                        use('mcp:' + cmd[len('mcp__'):].split('__', 1)[0], raw_ts, inside)
+                                        use('mcp:' + cmd[len('mcp__'):].split('__', 1)[0], raw_ts, inside, e.get('uuid'))
                                     elif ':' in cmd:
-                                        use(src(cmd), raw_ts, inside)
+                                        use(src(cmd), raw_ts, inside, e.get('uuid'))
                                     else:
-                                        bare_seen.append((cmd, raw_ts, inside))
+                                        bare_seen.append((cmd, raw_ts, inside, e.get('uuid')))
                         if isinstance(c, list) and inside:
                             for b in c:
                                 if not (isinstance(b, dict) and b.get('type') == 'tool_result' and b.get('is_error')):
@@ -403,11 +407,11 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                     cov['lines_skipped'] += 1
         recs.append(R)
     # 접두 없이 친 /명령: 목록에서 주인이 하나뿐이고 내 skill·기본 명령과 겹치지 않을 때만 그 플러그인의 사용. 모호하면 "사용됐을 수도"
-    nin = Counter(c for c, _, ins in bare_seen if ins)
-    for cmd, ts, ins in bare_seen:
+    nin = Counter(c for c, _, ins, _k in bare_seen if ins)
+    for cmd, ts, ins, ukey in bare_seen:
         own = bare_owner.get(cmd) or set()
         if len(own) == 1 and cmd not in plain_names:
-            use('plugin:' + next(iter(own)), ts, ins)
+            use('plugin:' + next(iter(own)), ts, ins, ukey)
         elif ins:
             for o in own:
                 maybe['plugin:' + o].add('같은 이름의 /%s 명령을 %d번 침(어느 쪽인지 모름)' % (cmd, nin[cmd]))
@@ -467,7 +471,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, empty_sessions=empty,
                 session_cwds=sorted({R['cwd'] for R in recs if R['cwd'] and R['inside']}), auto_sessions=dict(sorted(auto.items())),
                 all_program=bool(auto) and sessions == 0,
-                blocks=sorted(blocks), answer_blocks=sorted(answer_blocks),
+                blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), use_keys={k: sorted(v) for k, v in sorted(use_keys.items())},
                 hook_runs=[dict(event=ev, command=c, **x) for (ev, c), x in sorted(hook_runs.items())], hook_async=dict(sorted(hook_async.items())), uses=dict(sorted(uses.items())),
                 last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
                 injected=dict(sorted(injected.items())), maybe={k: sorted(v) for k, v in sorted(maybe.items())},
@@ -1435,7 +1439,7 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
             cands |= {h['owner'] for h in hooks if applies(h, b[8], plugins) and _matches(h, ev, b[2], b[7])}
         found = text_found_in(cmd or title, plugins, hooks, cache)
         pre, pfound = (None, []) if found else text_found_prefix(title, plugins, hooks, cache)
-        rx.append(dict(kind='block', title=title or '(이유 없이 막음)', event=ev, command=cmd or None, count=len(bs), conf='실측',
+        rx.append(dict(kind='block', title=title or '(이유 없이 막음)', key=[ev, title, cmd], event=ev, command=cmd or None, count=len(bs), conf='실측',
                        by_tool=sorted(Counter(b[2] for b in bs).items(), key=lambda x: (-x[1], x[0])),
                        by_project=sorted(Counter(b[1] for b in bs).items(), key=lambda x: (-x[1], x[0])),
                        recent=[list(b[:4]) for b in bs[-3:]],

@@ -23,7 +23,7 @@ def main():
     text = re.sub(r'<[^>]+>', ' ', h)
     S, T = R['scan'], R['structure']
     cases = []
-    cases.append(('R01', '전제: 가짜 PC 결과에 사람 세션·훅·켠 플러그인·안 쓰는 항목이 있음', S['sessions'] == 4 and len(T['hook_list']) == 7 and any(x['kind'] == 'idle' for x in R['rx'])))
+    cases.append(('R01', '전제: 가짜 PC 결과에 사람 세션·훅·켠 플러그인·안 쓰는 항목이 있음', S['sessions'] == 4 and len(T['hook_list']) == 8 and any(x['kind'] == 'idle' for x in R['rx'])))
     cases.append(('R02', '진단서 숫자 = 결과 값: 사람 세션 수, 훅 수, 플러그인 수, MCP 서버 수',
                   ('사람 세션 %d개' % S['sessions']) in text and ('훅 %d개' % len(T['hook_list'])) in text
                   and ('플러그인 총 %d개' % len(T['plugins'])) in text and ('MCP 서버 총 ' in text)))
@@ -45,7 +45,8 @@ def main():
         tmpl['source'] = 'plugin:pl'
         R6['rx'].append(tmpl)
     m = re.search(r'<tr data-src="plugin:pl">(.*?)</tr>', report.render(R6, out))
-    cases.append(('R06', '안 쓰는 항목: 부른 기록 0 · 저절로 돈 기록(훅 실행) 2번', bool(m) and '훅 실행 2번' in m.group(1)))
+    want6 = sum(h['runs']['runs'] for h in R['structure']['hook_list'] if h['plugin'] == 'pl' and h['runs'].get('shared', 1) == 1)
+    cases.append(('R06', '안 쓰는 항목: 부른 기록 0 · 저절로 돈 기록(훅 실행, 같은 명령이 여러 곳인 실행은 뺌) %d번' % want6, want6 == 3 and bool(m) and ('훅 실행 %d번' % want6) in m.group(1)))
     # B7: 사분면은 매번 실리는 문서와 기억만 — 계정 곳의 문서 수 = 계정의 매번 실리는 문서 수
     C = P['C']
     docs = R['content']['docs']
@@ -117,9 +118,9 @@ def main():
     for want, cmd in cmds:
         q = subprocess.run(['/bin/sh', '-c', H_.unescape(cmd)], capture_output=True, text=True, timeout=60)
         got.append((want, q.stdout.strip()))
-    cases.append(('R16', '직접 세어 보기: 진단서의 명령(결과의 설정 폴더·기간·이름으로 만듦)을 돌리면 진단서 숫자와 같음(답 다시 쓰기·1위 플러그인 부른 기록 등 2개 이상)',
-                  len(cmds) >= 2 and all(a == b for a, b in got)))
-    if len(cmds) < 2 or not all(a == b for a, b in got):
+    cases.append(('R16', '직접 세어 보기(사람 결정): 큰 숫자 다섯(막힘 전체·막힘 1위·답 다시 쓰기·1위 플러그인 훅 실행·부른 기록)마다 명령, 돌리면 진단서 숫자와 같음 — 경로가 든 막힘 글·denied 꼴·시간대 없는 시각·긴 훅 명령·복사본 포함',
+                  len(cmds) == 5 and all(a == b for a, b in got) and all(int(a) > 0 for a, _ in got)))
+    if len(cmds) != 5 or not all(a == b for a, b in got):
         print('  직접 세어 보기:', got)
     rq = '규칙 파일 만들어 줘'
     vis = re.sub(r'<details class="rq">.*?</details>', '', h, flags=re.S)
@@ -128,7 +129,7 @@ def main():
     R18['rx'].append(dict(kind='block', title='막는 글', count=5, found_in=[os.path.join(P['PL'], 'h.js')], by_tool=[], by_project=[], registered=[], recent=[], note='', limits=''))
     h18 = report.render(R18, out)
     one = re.search(r'<div class="one">(.*?)</div>', h18, re.S).group(1)
-    cases.append(('R18', '결론은 막은 주인을 단정하지 않음("막힘 글이 이 플러그인 파일에 있음", 전체 중 몇 번)', '막았' not in one and '파일에 있' in one and '전체 5번 중' in one))
+    cases.append(('R18', '결론은 막은 주인을 단정하지 않음("막힘 글이 이 플러그인 파일에 있음", 전체 중 몇 번)', '막았' not in one and '파일에 있' in one and ('전체 %d번 중' % sum(x['count'] for x in R18['rx'] if x['kind'] == 'block')) in one))
     R19 = copy.deepcopy(R)
     R19['review'] = dict(suggestions=[dict(type='to_account', title='계정으로', why='w', change='c', effect='e', lose='', undo='u', quotes=[dict(file=s1, text='x')])], dropped=0, dropped_quotes=0, skipped=[])
     h19 = report.render(R19, out)

@@ -819,34 +819,47 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('<details class="more"><summary>명령 원문 보기</summary><table>%s</table></details></details>' % ''.join(
         '<tr><td>%s</td><td class="mono dim">%s</td></tr>' % (E(hname(h)), E(h['command'][:300])) for h in HL))
 
-    # 직접 세어 보기(기준 V1): 결과의 설정 폴더·기간·이름으로 만든 명령. 돌리면 진단서의 숫자가 나와야 한다
+    # 직접 세어 보기(기준 V1, 사람 결정 2026-12-22): 엔진이 남긴 열쇠(막힘 묶음·훅 명령·사용 기록 id)와 엔진과 같은 판정 함수(막힘 글·시각 읽기)로 만든 명령.
+    # 돌리면 진단서 숫자가 나와야 한다. 큰 숫자 다섯: 막힘 전체·막힘 1위·답 다시 쓰기 1위·1위 플러그인 훅 실행·1위 플러그인 부른 기록
+    import inspect
+    import diagnose as _D
     PROJ_DIR = os.path.join(os.path.normpath(r['read']['config']), 'projects')
-    RC_HEAD = ("import glob,json,os,sys\nfrom datetime import datetime\nP=%r;B=datetime.fromisoformat(%r);N=datetime.fromisoformat(%r)\n"
-               "def ts(e):\n  t=(e.get('timestamp') or '').replace('Z','+00:00')\n  try: return datetime.fromisoformat(t)\n  except ValueError: return None\n"
-               "def lines():\n  fs=glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))+glob.glob(os.path.join(glob.escape(P),'*','*','subagents','*.jsonl'))\n"
-               "  for f in sorted(fs):\n    for l in open(f,encoding='utf8',errors='replace'):\n      try: e=json.loads(l)\n      except ValueError: continue\n"
-               "      t=ts(e) if isinstance(e,dict) else None\n      if t and B<=t<=N: yield e\n") % (PROJ_DIR, S['begin'], S['end'])
+    RC_HEAD = ('import glob,json,os,re\nfrom datetime import datetime\nTS_RE=re.compile(%r)\nHOOK_RE=re.compile(%r, re.S)\nDENY_RE=re.compile(%r)\nBLOCKING=%r\n'
+               % (_D.TS_RE.pattern, _D.HOOK_RE.pattern, _D.DENY_RE.pattern, tuple(_D.BLOCKING))
+               + ''.join(inspect.getsource(f) for f in (_D.parse_ts, _D._text, _D._first_sentence, _D.parse_block))
+               + ("P=%r;B=parse_ts(%r);N=parse_ts(%r)\n"
+                  "def lines():\n  fs=glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))+glob.glob(os.path.join(glob.escape(P),'*','*','subagents','*.jsonl'))\n"
+                  "  for f in sorted(fs):\n    for l in open(f,encoding='utf8',errors='replace'):\n      try: e=json.loads(l)\n      except ValueError: continue\n"
+                  "      if not isinstance(e,dict): continue\n      t=parse_ts(e.get('timestamp'))\n      if t and B<=t<=N: yield e, e.get('uuid') or l\n") % (PROJ_DIR, S['begin'], S['end']))
+    BLK = ("ids=set()\nfor e,k in lines():\n  if e.get('type')!='user': continue\n  for i,b in enumerate((e.get('message') or {}).get('content') or []):\n"
+           "    if isinstance(b,dict) and b.get('type')=='tool_result' and b.get('is_error'):\n      pb=parse_block(_text(b.get('content')))\n"
+           "      if pb and pb[0] in BLOCKING and %s: ids.add(b.get('tool_use_id') or (k,i))\nprint(len(ids))")
     RC = []
+    if blocks:
+        RC.append(('훅이 도구를 막은 횟수(전체)', sum(b['count'] for b in blocks), RC_HEAD + BLK % 'True'))
+        b0 = max(blocks, key=lambda b: b['count'])
+        if b0.get('key'):
+            RC.append(('막힘 “%s” 횟수' % b0['title'][:40], b0['count'], RC_HEAD + BLK % ('(pb[0],pb[2],pb[3] or %r)==%r' % ('', tuple(b0['key'][:2] + [b0['key'][2] or ''])))))
     if answers:
         a0 = max(answers, key=lambda a: a['count'])
-        RC.append(('훅 “%s”이 답을 다시 쓰게 한 횟수' % a0['title'][:40], a0['count'], RC_HEAD +
-                   "seen=set()\nfor e in lines():\n  a=e.get('attachment') or {}\n  if a.get('type')=='hook_blocking_error' and (a.get('blockingError') or {}).get('command')==%r: seen.add(e.get('uuid'))\nprint(len(seen))" % a0['title']))
-    if top_name:
-        pre = top_name + ':'
-        RC.append(('%s 플러그인의 skill·명령·agent를 부른 기록' % top_name, U0.get('plugin:' + top_name, 0), RC_HEAD +
-                   "ids=set()\nfor e in lines():\n  m=e.get('message') or {}\n  c=m.get('content') if isinstance(m,dict) else None\n"
-                   "  if isinstance(c,list):\n    for b in c:\n      if isinstance(b,dict) and b.get('type')=='tool_use':\n        i=b.get('input') or {};n=str(b.get('name',''))\n"
-                   "        if (n=='Skill' and str(i.get('skill','')).startswith(%r)) or (n in ('Agent','Task') and str(i.get('subagent_type','')).startswith(%r)) or n.startswith(%r): ids.add(b.get('id'))\n"
-                   "  elif isinstance(c,str) and e.get('type')=='user' and not e.get('isSidechain') and c.lstrip().startswith('<command-') and ('<command-name>/'+%r) in c: ids.add(e.get('uuid'))\n"
-                   "print(len(ids))" % (pre, pre, 'mcp__plugin_%s_' % top_name, pre)))
-    if blocks:
-        b0 = max(blocks, key=lambda b: b['count'])
-        RC.append(('막힘 “%s” 횟수' % b0['title'][:40], b0['count'], RC_HEAD +
-                   "ids=set()\nfor e in lines():\n  if e.get('type')!='user': continue\n  for b in (e.get('message') or {}).get('content') or []:\n"
-                   "    if isinstance(b,dict) and b.get('is_error'):\n      c=b.get('content');t=c if isinstance(c,str) else ' '.join(x.get('text','') for x in c if isinstance(x,dict))\n"
-                   "      if t.lstrip().startswith(('PreToolUse','PermissionRequest')) and %r in t[:300]: ids.add(b.get('tool_use_id'))\nprint(len(ids))" % b0['title']))
+        RC.append(('훅이 답을 다시 쓰게 한 횟수(“%s”)' % a0['title'][:40], a0['count'], RC_HEAD +
+                   "seen=set()\nfor e,k in lines():\n  a=e.get('attachment') or {}\n  if a.get('type')=='hook_blocking_error' and str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])==%r and str((a.get('blockingError') or {}).get('command') or '')==%r: seen.add(k)\nprint(len(seen))"
+                   % (a0.get('event'), a0.get('command') or '')))
+    if big:
+        hk = [(h['event'], h['command'], h.get('status') or '') for h in big['hook_list']]
+        RC.append(('%s 플러그인 훅 실행 횟수' % big_name, big['hook_runs'], RC_HEAD +
+                   "H=%r\nruns={}\nsumm={}\nfor e,k in lines():\n  a=e.get('attachment') or {}\n"
+                   "  if a.get('type')=='hook_success':\n    ev=str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])\n    if ev!='Stop': runs[k]=(ev,str(a.get('command') or ''))\n"
+                   "  if e.get('subtype')=='stop_hook_summary':\n    summ[k]=[(str(e.get('hookEvent') or 'Stop'),str(i.get('command') or '')) for i in e.get('hookInfos') or [] if isinstance(i,dict)]\n"
+                   "from collections import Counter\nc=Counter(runs.values())\nfor v in summ.values(): c.update(v)\n"
+                   "print(sum(c[(ev,raw)]+(c[(ev,st)] if st and st!=raw else 0) for ev,raw,st in H))" % hk))
+        keys = (S.get('use_keys') or {}).get('plugin:' + big_name) or []
+        if len(keys) <= 300:
+            RC.append(('%s 플러그인을 부른 기록' % big_name, big['uses'], RC_HEAD +
+                       "K=set(%r)\nfound=set()\nfor e,k in lines():\n  if e.get('type')=='user': found.add(e.get('uuid'))\n  for b in (e.get('message') or {}).get('content') or [] if isinstance(e.get('message'),dict) and isinstance(e['message'].get('content'),list) else []:\n"
+                       "    if isinstance(b,dict) and b.get('type')=='tool_use':\n      found.add(b.get('id') or e.get('uuid'))\nprint(len(K & found))" % sorted(keys)))
     if RC:
-        w('<details><summary>숫자 직접 세어 보기 — 명령을 터미널에 붙여 넣으면 진단서와 같은 숫자가 나옵니다</summary>%s</details>' % ''.join(
+        w('<details><summary>숫자 직접 세어 보기 — 명령을 터미널에 붙여 넣으면 진단서와 같은 숫자가 나옵니다(엔진과 같은 판정 규칙을 담음)</summary>%s</details>' % ''.join(
             '<div style="margin-top:8px"><b>%s</b> — 진단서 값 %s</div><pre class="recount" data-want="%d">%s</pre>' % (E(lab), num(want), want, E("python3 - <<'PY'\n" + code + "\nPY"))
             for lab, want, code in RC))
     w('<details><summary>이 진단이 보지 못하는 것</summary><ul>%s<li>AI 기록은 %s 이후만 남아 있음. 셸 명령은 쓰기 대상 경로가 보일 때만 잡음</li></ul></details>' % (''.join('<li>%s</li>' % E(k) for k in r['known_limits']), EARLY))

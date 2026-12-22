@@ -83,7 +83,9 @@ def main():
     w(os.path.join(PL, 'extra', 'c', 'SKILL.md'), 'c')
     w(os.path.join(PL, 'agents', 'x.md'), 'x')
     w(os.path.join(PL, 'commands', 'y.md'), 'y')
-    w(os.path.join(PL, 'hooks', 'hooks.json'), hk('PreToolUse', 'PostToolUse', 'SessionStart'))
+    plh = json.loads(hk('PreToolUse', 'PostToolUse', 'SessionStart'))
+    plh['hooks']['Stop'] = [{'hooks': [{'type': 'command', 'statusMessage': '플러그인 검사', 'command': 'echo plstop'}]}]   # 상태 글로 기록되는 Stop 훅
+    w(os.path.join(PL, 'hooks', 'hooks.json'), json.dumps(plh))
     w(os.path.join(PL, '.mcp.json'), json.dumps({'mcpServers': {'plsrv': {}}}))
     w(os.path.join(OFF, 'skills', 'o', 'SKILL.md'), 'o')
     w(os.path.join(OFF, '.mcp.json'), json.dumps({'mcpServers': {'offsrv': {}}}))
@@ -137,7 +139,9 @@ def main():
          hsucc('SessionStart', 'echo SessionStart', 100, 'hello', ts=OLD), hsucc('PreToolUse', 'echo PreToolUse', 30), hsucc('Stop', 'echo Stop', 50), STOPSUM,
          L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': OLD, 'hookInfos': [{'command': 'echo Stop', 'durationMs': 50}]}, PROJ),
          att(IN, {'type': 'hook_blocking_error', 'hookEvent': 'Stop', 'blockingError': {'command': 'echo Stop', 'blockingError': '다시 써라'}}, PROJ),
-         att(IN, {'type': 'async_hook_response', 'hookName': 'PreToolUse:Bash', 'hookEvent': 'PreToolUse', 'stdout': ''}, PROJ)]
+         att(IN, {'type': 'async_hook_response', 'hookName': 'PreToolUse:Bash', 'hookEvent': 'PreToolUse', 'stdout': ''}, PROJ),
+         L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'hookInfos': [{'command': '플러그인 검사', 'durationMs': 3}]}, PROJ),
+         hsucc('Stop', 'echo plstop', 3)]                                                                   # 같은 실행이 hook_success로도 적힘(세지 않음)
     jl(os.path.join(P, '-hk', 'k.jsonl'), K)
     jl(os.path.join(P, '-hk', 'k2.jsonl'), [user(IN, '이어 연 세션', PROJ, entry='sdk-ts')] + K[1:4] + [STOPSUM, K[9]])    # 이어 연 세션의 복사본(답 다시 쓰기 줄 포함)
     # 누가 만들었나: 기간 밖(옛) 기록도 본다. 막힌 쓰기는 세지 않고, 복사본은 한 번, 하위 에이전트 쓰기도 AI
@@ -165,6 +169,20 @@ def main():
          tu('b5', 'Bash', {'command': 'sed -i "" s/a/b/ ~/.claude/commands/c.md'}), tr('b5', ''),
          tu('w5', 'Write', {'file_path': os.path.join(C, 'rules', 'a.md'), 'content': 'x'}), tr('w5', 'File created successfully at: a.md')]
     jl(os.path.join(P, '-g', 'g.jsonl'), G)
+    # 막힘·답 다시 쓰기 기록 꼴(직접 세어 보기가 진단서와 같은 숫자를 내야 함): 경로가 든 막힘 글, "denied this tool" 꼴, 시간대 없는 시각,
+    # 긴 훅 명령의 답 다시 쓰기, 이어 연 세션의 복사본. 프로그램 세션이라 사람 세션 수에는 안 듦
+    LONG = 'python3 /very/long/path/to/some/hooks/directory/that/is/long/check-answer-language.py --strict'
+    BK = [user(IN, '막힘 기록', PROJ, entry='sdk-ts'),
+          tu('bk1', 'Bash', {'command': 'ls'}, ts=IN), tr('bk1', 'PreToolUse:Bash hook error: Before creating /w/f0.py, present facts. 더', err=True, ts=IN),
+          tu('bk2', 'Write', {'file_path': '/w/f1.py'}, ts=IN), tr('bk2', 'PreToolUse:Write hook error: Before creating /w/f1.py, present facts.', err=True, ts=IN),
+          tu('bk3', 'Bash', {'command': 'rm -rf x'}, ts=IN), tr('bk3', 'Hook PreToolUse:Bash denied this tool: 위험한 명령', err=True, ts=IN),
+          tr('bk3', 'Hook PreToolUse:Bash denied this tool: 위험한 명령', err=True, ts=IN),                   # 같은 도구 호출 결과가 다른 줄로 다시 적힘(한 번)
+          tu('bk4', 'Bash', {'command': 'ls'}, ts='2026-12-20T11:00:00'), tr('bk4', 'PreToolUse:Bash hook error: Before creating /w/f2.py, present facts.', err=True, ts='2026-12-20T11:00:00'),
+          att(IN, {'type': 'hook_blocking_error', 'hookEvent': 'Stop', 'blockingError': {'command': LONG, 'blockingError': '한국어로'}}, PROJ),
+          att(IN, {'type': 'hook_blocking_error', 'hookEvent': 'Stop', 'blockingError': {'command': LONG, 'blockingError': '한국어로'}}, PROJ),
+          asst(IN, PROJ, entry='sdk-ts')]
+    jl(os.path.join(P, '-bk', 'bk.jsonl'), BK)
+    jl(os.path.join(P, '-bk', 'bk2.jsonl'), [user(IN, '이어 연 막힘 세션', PROJ, entry='sdk-ts')] + BK[1:3] + BK[9:10])          # 복사본
     jl(os.path.join(P, '-g', 'h.jsonl'), G[:3])                                          # 이어 연 세션의 복사본
     jl(os.path.join(P, '-g', 'a0.jsonl'), G[1:3])                                        # 요청 줄 없이 먼저 읽히는 복사본
     jl(os.path.join(P, '-g', 'g', 'subagents', 'agent-1.jsonl'), [user(OLD, '하위 작업', PROJ, side=True),
@@ -224,12 +242,12 @@ def main():
     cases.append(('T06', '프로젝트: 규칙 1·skill 1·hook 1·MCP 1, 세션 수', len(pj[PROJ]['kinds'].get('지시 문서', [])) == 1 and len(pj[PROJ]['kinds'].get('skill', [])) == 1
                   and pj[PROJ]['hooks'] == 1 and pj[PROJ]['mcp'] == 1 and pj[PROJ]['sessions'] == 1))
     pl = {p['name']: p for p in T['plugins']}
-    cases.append(('T07', '켠 플러그인: skill 3(plugin.json의 다른 폴더 포함, node_modules 제외)·agent 1·명령 1·hook 3·MCP 2(.mcp.json·plugin.json)',
-                  pl['pl']['on'] and (pl['pl']['kinds'].get('skill'), pl['pl']['kinds'].get('agent'), pl['pl']['kinds'].get('명령'), pl['pl']['hooks'], pl['pl']['mcp']) == (3, 1, 1, 3, 2)))
+    cases.append(('T07', '켠 플러그인: skill 3(plugin.json의 다른 폴더 포함, node_modules 제외)·agent 1·명령 1·hook 4·MCP 2(.mcp.json·plugin.json)',
+                  pl['pl']['on'] and (pl['pl']['kinds'].get('skill'), pl['pl']['kinds'].get('agent'), pl['pl']['kinds'].get('명령'), pl['pl']['hooks'], pl['pl']['mcp']) == (3, 1, 1, 4, 2)))
     cases.append(('T08', '꺼 둔 플러그인은 꺼짐으로 표시하고 합계에서 뺌', pl['off']['on'] is False and pl['off']['kinds'].get('skill') == 1))
     tot = T['totals']
-    cases.append(('T09', '합계(켠 것만, 같은 파일은 한 번): 지시 문서 2+5, skill 2+1+3, hook 2+1+3, MCP 사용자 2·프로젝트 1·켠 플러그인 2',
-                  tot.get('지시 문서') == 7 and tot.get('skill') == 6 and tot.get('hook') == 6 and T['mcp'] == {'user': 2, 'project': 1, 'plugin': 2}))
+    cases.append(('T09', '합계(켠 것만, 같은 파일은 한 번): 지시 문서 2+5, skill 2+1+3, hook 2+1+4, MCP 사용자 2·프로젝트 1·켠 플러그인 2',
+                  tot.get('지시 문서') == 7 and tot.get('skill') == 6 and tot.get('hook') == 7 and T['mcp'] == {'user': 2, 'project': 1, 'plugin': 2}))
     F = T['files']
     t = lambda p: F.get(p, {}).get('ai') or {}
     cases.append(('O01', 'AI가 새로 만든 기록: 날짜·직전 사람 요청, 복사본은 한 번', t(RR).get('created') == 1 and t(RR).get('first') == '2026-10-01' and t(RR).get('prompt') == '규칙 파일 만들어 줘'))
@@ -273,6 +291,10 @@ def main():
                          ('plsrv', 'plugin', 'pl'): True, ('pl2', 'plugin', 'pl'): True, ('offsrv', 'plugin', 'off'): False,
                          ('slack', 'plugin', 'design'): True, ('figma', 'plugin', 'design'): True}
                   and all(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'design') and not any(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'pl')))
+    cases.append(('H05', '사용 기록마다 센 열쇠(도구 호출 id)를 남김 — 직접 세어 보기에 씀', S.get('use_keys', {}).get('plugin:pl') == ['pu1', 'pu2']))
+    bk = {tuple(x.get('key') or []): x['count'] for x in R['rx'] if x['kind'] == 'block'}
+    cases.append(('H06', '막힘 묶음마다 열쇠(때·제목·명령) — 경로가 든 글은 한 묶음(시간대 없는 시각 포함 3), denied 꼴 따로, 복사본 한 번',
+                  bk.get(('PreToolUse', 'Before creating <경로>, present facts', '')) == 3 and bk.get(('PreToolUse', '위험한 명령', '')) == 1))
     pn = {p['name']: p for p in T['plugins']}['pl']
     cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0
