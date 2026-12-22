@@ -22,6 +22,7 @@ GENERIC = {'hook', 'hooks', 'blocked', 'block', 'error', 'warn', 'warning', 'blo
 SKIP_DIRS = ('node_modules', '.git', 'tests', 'test', '__tests__', 'fixtures')
 SCRIPT_EXT = ('.js', '.mjs', '.cjs', '.ts', '.py', '.sh', '.rb', '.ps1', '.cmd')
 TS_RE = re.compile(r'(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(\.\d+)?\s?(Z|[+-]\d\d:?\d\d)?$')
+SUMMARY_EVENTS = ('Stop',)   # 이 때의 훅 실행은 요약 줄(stop_hook_summary)에 모두 적히고 일부는 hook_success로 한 번 더 적힌다 → 요약 줄로만 센다
 AUTO_REPEAT = 3   # 같은 첫 글로 이만큼 이상 시작한 세션은 프로그램이 띄운 것으로 본다
 
 
@@ -209,6 +210,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         # 없으면 먼저 시작한 파일(같으면 경로 순 — 알려진 한계)
         owner[k] = (None, h) if h in files_with else min(ranks)
     blocks, answer_blocks = [], []
+    hook_runs, hook_async = defaultdict(lambda: dict(runs=0, ms=0, out_chars=0, blocked=0)), Counter()   # (때, 명령) → 실행 기록
     uses, last_used, invoked, injected = Counter(), {}, Counter(), Counter()
     maybe = defaultdict(set)     # 사용됐을 수도 있음(이름이 모호한 /명령 등): 출처 → 이유
     bare_seen = []
@@ -308,8 +310,18 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                 m = re.search(r'([\w.-]+)@[\w.-]+', str(kd))
                                 if m:
                                     injected['plugin:' + norm_server(m.group(1))] += 1
+                        elif at == 'hook_success' and inside:
+                            ev = str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])
+                            if ev not in SUMMARY_EVENTS:
+                                x = hook_runs[(ev, str(a.get('command') or ''))]
+                                x['runs'] += 1
+                                x['ms'] += num(a.get('durationMs'))
+                                x['out_chars'] += len(str(a.get('content') or '').strip())
+                        elif at == 'async_hook_response' and inside:
+                            hook_async[str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])] += 1   # 명령이 적히지 않아 어느 훅인지 모름
                         elif at == 'hook_blocking_error' and inside:
                             be = a.get('blockingError') if isinstance(a.get('blockingError'), dict) else {}
+                            hook_runs[(str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0]), str(be.get('command') or ''))]['blocked'] += 1
                             answer_blocks.append((raw_ts or '', proj, str(a.get('hookEvent') or a.get('hookName') or '?'),
                                                   str(be.get('command') or ''), _first_sentence(str(be.get('blockingError') or ''), 60)))
                         for nm in names:
@@ -320,6 +332,12 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                 bare_owner[nm.split(':', 1)[1]].add(norm_server(nm.split(':', 1)[0]))
                             elif not nm.startswith('mcp__'):
                                 plain_names.add(nm)
+                    if e.get('subtype') == 'stop_hook_summary' and inside:     # 복사본은 위에서 uuid로 이미 걸렀다
+                        for i in e.get('hookInfos') or []:
+                            if isinstance(i, dict):
+                                x = hook_runs[(str(e.get('hookEvent') or 'Stop'), str(i.get('command') or ''))]
+                                x['runs'] += 1
+                                x['ms'] += num(i.get('durationMs'))
                     m = e.get('message')
                     if not isinstance(m, dict):
                         continue
@@ -441,7 +459,8 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, empty_sessions=empty,
                 session_cwds=sorted({R['cwd'] for R in recs if R['cwd'] and R['inside']}), auto_sessions=dict(sorted(auto.items())),
                 all_program=bool(auto) and sessions == 0,
-                blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), uses=dict(sorted(uses.items())),
+                blocks=sorted(blocks), answer_blocks=sorted(answer_blocks),
+                hook_runs=[dict(event=ev, command=c, **x) for (ev, c), x in sorted(hook_runs.items())], hook_async=dict(sorted(hook_async.items())), uses=dict(sorted(uses.items())),
                 last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
                 injected=dict(sorted(injected.items())), maybe={k: sorted(v) for k, v in sorted(maybe.items())},
                 loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), cwds=sorted(cwds),
@@ -853,7 +872,24 @@ def _hook_shell(h, raw, bash):
     return dict(count=len(hits), first=first[0], prompt=first[1])
 
 
-def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_cwds=(), bash=()):
+def hook_run_of(hooks, runs):
+    """등록된 훅마다 기록의 실행 수: (때, 명령) 또는 (때, 상태 글)로 맞춘다. 같은 명령이 여러 곳에 등록되면 기록으로는 어느 것인지 몰라 겹친 수를 적는다"""
+    idx = {(r['event'], r['command']): r for r in runs or []}
+    same = Counter((h['event'], h.get('raw') or h['text']) for h in hooks)
+    out = []
+    for h in hooks:
+        raw = h.get('raw') or h['text']
+        keys = [(h['event'], raw)] + ([(h['event'], h['status'])] if h.get('status') and h['status'] != raw else [])
+        x = dict(runs=0, ms=0, out_chars=0, blocked=0)
+        for k in keys:
+            for f in x:
+                x[f] += (idx.get(k) or {}).get(f, 0)
+        x['shared'] = same[(h['event'], raw)]
+        out.append(x)
+    return out
+
+
+def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_cwds=(), bash=(), runs=()):
     """디스크에 있는 것: 계정·사람 세션을 연 폴더·플러그인별 문서 종류와 개수. 실렸는지는 기록(scan의 start_docs·start_size)으로 따로 본다"""
     acc = _claude_dir_kinds(config)
     if os.path.isfile(os.path.join(config, 'CLAUDE.md')):
@@ -916,7 +952,7 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
     for p in _files(os.path.join(config, 'projects'), '*/memory/*.md'):
         files[p] = dict(_file_info(p, trace, gcache, True, bash), kind='기억')
     hook_list = []
-    for h in hooks:
+    for h, hr in zip(hooks, hook_run_of(hooks, runs)):
         cmd = h['text']
         raw = h.get('raw') or cmd
         ai = None
@@ -925,7 +961,7 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
                 if raw and raw in txt.replace('\\"', '"') and (ai is None or (day or '') < (ai['first'] or '')):
                     ai = dict(first=day, prompt=pr)
         hook_list.append(dict(owner=h['owner'], file=h['file'], event=h['event'], matcher=h.get('matcher'), cond=h.get('cond'), status=h.get('status'),
-                              command=raw, plugin=h.get('plugin'), ai=ai,
+                              command=raw, plugin=h.get('plugin'), ai=ai, runs=hr,
                               shell=_hook_shell(h, raw, bash),
                               scripts=[dict(path=sp, ai=_file_info(sp, trace, gcache, False)['ai'], shell=shell_trace(sp, bash)) for sp in h.get('scripts') or [] if not sp.startswith(('/bin/', '/sbin/', '/usr/', '/System/'))]))
     for pl in plist:
@@ -1409,7 +1445,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     if unread:
         head.append('읽지 못한 설정 파일: %s' % ', '.join(unread))
     ftrace, bash = file_trace(pdir)
-    structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks, ftrace, S['cwds'], bash)
+    structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks, ftrace, S['cwds'], bash, S['hook_runs'])
     return dict(scan=S, structure=structure, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 

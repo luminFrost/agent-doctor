@@ -122,8 +122,19 @@ def main():
     PROJ3 = os.path.join(WORK, 'proj3')
     SCR = os.path.join(PROJ3, 'hooks', 'guard.py')
     w(SCR, 'print(1)')
-    w(os.path.join(PROJ3, '.claude', 'settings.json'), json.dumps({'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': '/bin/sh -c "python3 ' + SCR + '"'}]}]}}))
-    jl(os.path.join(P, '-p3', 'p.jsonl'), [user(IN, '자동 실행', PROJ3, entry='sdk-ts'), asst(IN, PROJ3, entry='sdk-ts')])
+    w(os.path.join(PROJ3, '.claude', 'settings.json'), json.dumps({'hooks': {'Stop': [{'hooks': [{'type': 'command', 'statusMessage': '가드', 'command': '/bin/sh -c "python3 ' + SCR + '"'}]}]}}))
+    jl(os.path.join(P, '-p3', 'p.jsonl'), [user(IN, '자동 실행', PROJ3, entry='sdk-ts'), asst(IN, PROJ3, entry='sdk-ts'),
+                                          L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'hookInfos': [{'command': '가드', 'durationMs': 7}]}, PROJ3, entry='sdk-ts')])
+    # 훅 실행 기록(프로그램 세션이라 사람 세션 수에는 안 듦): 실행 횟수·걸린 시간·Claude에게 보인 글·막은 횟수. 기간 밖·복사본은 세지 않고, Stop은 요약 줄로만(같은 실행이 두 번 적힘)
+    hsucc = lambda ev, cmd, ms, out='', ts=IN: att(ts, {'type': 'hook_success', 'hookEvent': ev, 'hookName': ev, 'command': cmd, 'durationMs': ms, 'content': out, 'exitCode': 0}, PROJ)
+    STOPSUM = L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'hookInfos': [{'command': 'echo Stop', 'durationMs': 50}]}, PROJ)
+    K = [user(IN, '훅 기록', PROJ, entry='sdk-ts'), asst(IN, PROJ, entry='sdk-ts'), hsucc('SessionStart', 'echo SessionStart', 100, 'hello'), hsucc('SessionStart', 'echo SessionStart', 100, 'hello'),
+         hsucc('SessionStart', 'echo SessionStart', 100, 'hello', ts=OLD), hsucc('PreToolUse', 'echo PreToolUse', 30), hsucc('Stop', 'echo Stop', 50), STOPSUM,
+         L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': OLD, 'hookInfos': [{'command': 'echo Stop', 'durationMs': 50}]}, PROJ),
+         att(IN, {'type': 'hook_blocking_error', 'hookEvent': 'Stop', 'blockingError': {'command': 'echo Stop', 'blockingError': '다시 써라'}}, PROJ),
+         att(IN, {'type': 'async_hook_response', 'hookName': 'PreToolUse:Bash', 'hookEvent': 'PreToolUse', 'stdout': ''}, PROJ)]
+    jl(os.path.join(P, '-hk', 'k.jsonl'), K)
+    jl(os.path.join(P, '-hk', 'k2.jsonl'), [user(IN, '이어 연 세션', PROJ, entry='sdk-ts')] + K[1:4] + [STOPSUM])           # 이어 연 세션의 복사본
     # 누가 만들었나: 기간 밖(옛) 기록도 본다. 막힌 쓰기는 세지 않고, 복사본은 한 번, 하위 에이전트 쓰기도 AI
     def tu(i, name, inp, ts=OLD, cwd=PROJ, side=False):
         return L({'type': 'assistant', 'timestamp': ts, 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': i, 'name': name, 'input': inp}]}}, cwd, side=side)
@@ -235,6 +246,17 @@ def main():
                   and sh(os.path.join(C, 'commands', 'c.md')).get('count') == 1 and sh(os.path.join(C, 'commands', 'sub', 'd.md')).get('count') == 1 and not sh(os.path.join(C, 'rules', 'a.md')) and not sh(os.path.join(C, 'agents', 'ag.md'))
                   and not t(os.path.join(C, 'CLAUDE.md')) and sh(os.path.join(C, 'rules', 'deep', 'b.md')).get('count') == 1 and not sh(os.path.join(C, 'skills', 's1', 'SKILL.md'))))
     cases.append(('O12', '훅을 셸 명령으로 넣은 흔적(설정 파일 이름과 그 훅 명령이 한 명령에)', (hp.get('shell') or {}).get('first') == '2026-10-01' and not hs.get('shell')))
+    run = lambda f, cmd: ({(h['file'], h['command']): h for h in T['hook_list']}.get((f, cmd)) or {}).get('runs') or {}
+    PLH = os.path.join(PL, 'hooks', 'hooks.json')
+    r1 = run(PLH, 'echo SessionStart')
+    cases.append(('H01', '훅 실행 기록: 기간 안 실행 횟수·걸린 시간 합·Claude에게 보인 글자(기간 밖·복사본 제외)', (r1.get('runs'), r1.get('ms'), r1.get('out_chars')) == (2, 200, 10)))
+    r2 = run(os.path.join(C, 'settings.json'), 'echo Stop')
+    cases.append(('H02', 'Stop 훅은 요약 줄로 한 번만(같은 실행의 다른 줄·복사본·기간 밖 제외), 답을 다시 쓰게 한 횟수', (r2.get('runs'), r2.get('ms'), r2.get('blocked')) == (1, 50, 1)))
+    r3 = run(os.path.join(PROJ3, '.claude', 'settings.json'), '/bin/sh -c "python3 ' + SCR + '"')
+    cases.append(('H03', '상태 글(statusMessage)로 적힌 실행도 그 훅으로, 프로그램 세션의 실행도 셈', (r3.get('runs'), r3.get('ms')) == (1, 7)))
+    r4 = run(os.path.join(C, 'settings.json'), 'echo PreToolUse')
+    cases.append(('H04', '같은 명령이 여러 곳에 등록되면 어느 것인지 모름(겹친 수 표시), 기록 없는 훅은 0번, 명령 없이 적힌 비동기 실행은 때별로 따로',
+                  (r4.get('runs'), r4.get('shared')) == (1, 3) and run(PLH, 'echo PostToolUse').get('runs') == 0 and S.get('hook_async') == {'PreToolUse': 1}))
     pn = {p['name']: p for p in T['plugins']}['pl']
     cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0
