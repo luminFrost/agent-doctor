@@ -780,7 +780,7 @@ def shell_trace(p, bash):
     return dict(count=len(hits), first=first[0], prompt=first[1])
 
 
-def _writes_to(c, forms):
+def _writes_to(c, forms, depth=0):
     """그 경로가 쓰기의 대상인가: > · >> · tee · sed/perl -i · cp/mv/install/ln의 마지막 인자 · touch · 파이썬·노드 open(…,'w')·write_text·writeFileSync"""
     q = r'["\']?'
     end = r'["\']?(?=$|[\s;|&)])'
@@ -801,6 +801,10 @@ def _writes_to(c, forms):
             v = re.escape(m.group(1))
             if re.search(r'(?:open|writeFileSync|appendFileSync)\(\s*' + v + r'\s*,\s*["\'](?:w|a)|\b' + v + r'\.write_(?:text|bytes)\(', c):
                 return True
+        if depth == 0:                   # 셸 변수: S=~/.claude/settings.json; … mv $S.tmp $S
+            for m in re.finditer(r'(?<![\w$])(\w+)=' + q + e + r'["\']?(?=$|[\s;&|])', c):
+                if _writes_to(c, ['$' + m.group(1), '${%s}' % m.group(1)], 1):
+                    return True
     return False
 
 
