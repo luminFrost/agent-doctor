@@ -226,7 +226,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     maybe = defaultdict(set)     # 사용됐을 수도 있음(이름이 모호한 /명령 등): 출처 → 이유
     bare_seen = []
     bare_owner, plain_names, orig_names, cwds = defaultdict(set), set(), {}, set()
-    recs = []
+    recs, person_files = [], []
     seen_ids = set()
 
     use_keys = defaultdict(set)      # 출처 → 그 사용을 센 기록의 열쇠(도구 호출 id, 없으면 줄 uuid) — 직접 세어 보기에 쓴다
@@ -246,7 +246,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         rel = f.replace(os.sep, '/')
         sub = '/subagents/' in rel or os.path.basename(f).startswith('agent-')
         proj = rel.split('/')[-4] if '/subagents/' in rel else rel.split('/')[-2]
-        R = dict(cwd=None, talk=False, source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
+        R = dict(file=f, cwd=None, talk=False, source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
                  started=first_ts_of.get(f), docs={}, sk=set(), skn=set(), ag=set(), tl=set())
         tool_by_id = {}
         try:
@@ -444,6 +444,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
             auto[R['first_text'] or '(첫 글 없음)'] += 1
             continue
         sessions += 1
+        person_files.append(os.path.splitext(os.path.basename(R['file']))[0])   # 직접 세어 보기의 열쇠(사람 세션 파일 이름)
         for s in R['here']:
             loaded[s] += 1
         if R['cwd']:
@@ -479,7 +480,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     known = [t for t in first_ts_of.values() if t]
     cov['earliest_log'] = min(known).isoformat() if known else None
     cov['window_covered'] = bool(known) and min(known) <= begin
-    return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, empty_sessions=empty,
+    return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, empty_sessions=empty, person_sessions=sorted(person_files),
                 session_cwds=sorted({R['cwd'] for R in recs if R['cwd'] and R['inside']}), auto_sessions=dict(sorted(auto.items())),
                 all_program=bool(auto) and sessions == 0,
                 blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), use_keys={k: sorted(v) for k, v in sorted(use_keys.items())},
@@ -968,7 +969,7 @@ def review_prompt(R):
             skipped.append(d['path'])
             continue
         left -= len(t)
-        parts.append('=== 파일: %s (종류: %s, 실리는 방식: %s, %d자) ===\n%s' % (d['path'], d['kind'], d['load'], len(t), t))
+        parts.append('=== 파일: %s (종류: %s, 실리는 방식: %s, 실리는 글 %d자, 파일 %d자 — 차이는 실리지 않는 HTML 주석) ===\n%s' % (d['path'], d['kind'], d['load'], d['chars'] - d.get('comment_chars', 0), len(t), t))
     head = ('아래는 한 사람의 Claude Code 문서(지시 문서·규칙·기억·skill)입니다. 내용을 읽고, 더 적게 읽히고 덜 겹치게 고칠 제안을 하세요.\n'
             '- 종류: merge(여러 파일의 같은 뜻을 한곳으로), to_account(여러 프로젝트에 같은 규칙 → 계정 지시 문서 ~/.claude/CLAUDE.md로), '
             'to_skill(매번 실리는 문서 속 특정 작업에만 필요한 절차 → skill로 옮겨 필요할 때만 읽게), shorten(길지만 줄일 수 있음), conflict(서로 어긋나는 규칙), move(다른 곳이 맞음)\n'
@@ -979,6 +980,7 @@ def review_prompt(R):
             '기억(~/.claude/projects/<폴더>/memory)은 세션을 연 폴더의 git 최상위 폴더를 기준으로 정해지고 그 MEMORY.md 색인만 매번 실림 — 기억을 옮기는 제안은 이 규칙으로 실제로 실리는지 확인하세요. '
             'skill·agent·명령은 이름·설명만 매번 실리고 본문은 부를 때 읽힘. HTML 주석은 실리지 않음.\n'
             '- lose에는 바꾸면 잃을 수 있는 것, undo에는 되돌리는 방법을 쉬운 말로 적으세요.\n'
+            '- 글자 수는 "실리는 글" 기준으로 적으세요. 단정하지 말고("보장" 같은 말 금지), 이미 같은 일을 하는 훅·설정이 있을 수 있음을 염두에 두세요.\n'
             '- 한국어로, JSON 하나만 답하세요: {"suggestions":[{"type":"…","title":"한 줄","why":"근거 설명","change":"무엇을 어떻게","effect":"기대 효과(줄어드는 글자·파일 수 등)","lose":"잃을 수 있는 것","undo":"되돌리는 법","quotes":[{"file":"전체 경로","text":"원문 그대로"}]}]}\n\n')
     return head + '\n\n'.join(parts), skipped
 
@@ -1140,7 +1142,9 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
             for x, c in k.items():
                 best[x] = max(best.get(x, 0), c)       # 같은 플러그인이 두 곳에 받아져 있으면 큰 쪽(더하지 않음)
             mcp, nh = max(mcp, m), max(nh, h)
-        plist.append(dict(name=name, on=bool(P['enabled']), ids=P['ids'], paths=sorted(set(P['paths'])), kinds=best, mcp=mcp, hooks=nh, mcp_names=sorted(mnames)))
+        desc = next((str((load_json(os.path.join(pth, '.claude-plugin', 'plugin.json')) or {}).get('description') or '') for pth in sorted(set(P['paths']))
+                     if (load_json(os.path.join(pth, '.claude-plugin', 'plugin.json')) or {}).get('description')), '')   # 플러그인이 스스로 적은 설명
+        plist.append(dict(name=name, on=bool(P['enabled']), ids=P['ids'], paths=sorted(set(P['paths'])), kinds=best, mcp=mcp, hooks=nh, mcp_names=sorted(mnames), description=desc[:200]))
     totals = Counter()
     for k, v in acc.items():
         totals[k] += len(v)

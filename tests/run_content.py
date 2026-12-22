@@ -143,7 +143,8 @@ def main():
         os.environ['HOME'] = oh
     myp = next((x for x in RBk['structure']['plugins'] if x['name'] == 'myp'), {})
     cases.append(('C19', '사용자 설정을 읽지 못하면 기록에 실린 플러그인의 켜짐은 "알 수 없음"(꺼짐이라 단정 안 함)', myp.get('on') is None and bool(myp.get('on_note'))))
-    cases.append(('C20', 'Claude에게 보내는 글에 문서가 실리는 규칙(기억 폴더는 git 최상위 기준, 계정 지시 문서는 모든 세션)', 'git 최상위' in seen.get('p', '') and '모든 세션에 실' in seen.get('p', '')))
+    cases.append(('C20', 'Claude에게 보내는 글에 문서가 실리는 규칙(기억 폴더는 git 최상위 기준, 계정 지시 문서는 모든 세션), 파일마다 실리는 글 자수, 단정하지 말 것',
+                  'git 최상위' in seen.get('p', '') and '모든 세션에 실' in seen.get('p', '') and ('실리는 글 %d자' % (da['chars'] - da['comment_chars'])) in seen.get('p', '') and '단정' in seen.get('p', '')))
     odd = D.content_review(R, runner=lambda p: json.dumps({'suggestions': [{'type': 'merge', 'title': 't', 'quotes': 5}, {'type': 'merge', 'title': 't2', 'quotes': [{'file': ['x'], 'text': 'y'}, 7]},
                                                                           'x', {'type': 'merge', 'title': 'ok', 'quotes': [{'file': os.path.join(B, 'CLAUDE.md'), 'text': '테스트를 먼저 쓰고 실패를 본 뒤 구현한다'}]}]}))
     cases.append(('C21', 'Claude 답의 꼴이 이상해도(인용이 숫자·파일이 리스트·제안이 글자) 멈추지 않고 그 제안만 버림', [x['title'] for x in odd.get('suggestions') or []] == ['ok'] and odd.get('dropped') == 3))

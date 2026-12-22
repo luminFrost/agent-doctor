@@ -303,6 +303,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
       '<b>줄이면 무엇이 좋아지나</b> — 첫 답 전에 읽는 양이 줄면 그만큼 대화 공간(한 세션이 담을 수 있는 글의 양)이 남고, 막힘·다시 쓰기·따로 실행이 줄면 기다림과 사용량이 줄어듭니다. 얼마나 줄었는지는 끈 설정으로 실측해야 정확합니다.</div>')
     w('<details class="gl"><summary>낱말 풀이</summary><ul>'
       '<li><b>세션</b> — Claude Code를 한 번 열어 나눈 대화 하나. 사람이 연 것과 프로그램이 띄운 것을 나눠 셉니다</li>'
+      '<li><b>중앙값</b> — 세션마다 잰 값을 늘어놓았을 때 가운데 값(유난히 크거나 작은 세션에 끌려가지 않음)</li>'
+      '<li><b>실측</b> — 설정을 바꿔 Claude를 실제로 돌려 잰 값. <b>계산</b>은 기록의 숫자를 빼고 나눈 값, <b>Claude 어림</b>은 Claude가 내놓은 짐작</li>'
+      '<li><b>앱 기록</b> — Claude Code 앱이 따로 남기는 누적 사용 횟수(설치한 뒤 전체, 기간과 무관, 훅 실행도 셀 수 있음). "부른 기록"(이 기간에 Claude가 부르거나 /명령으로 친 횟수)과 다름</li>'
+      '<li><b>사분면</b> — 문서 수(가로)와 문서당 글자(세로)로 네 칸에 나눠 본 그림</li>'
+      '<li><b>막힘 글</b> — 훅이 도구를 막을 때 남긴 글. <b>따로 실행</b> — 프로그램이 Claude를 별도 세션으로 띄운 것(사용량이 듦)</li>'
       '<li><b>토큰</b> — Claude가 글을 읽는 단위. 첫 답 전 토큰은 첫 답을 하기 전에 읽은 양(기록에 남은 실제 값)</li>'
       '<li><b>플러그인</b> — skill·명령·agent·훅·MCP 서버를 묶어 한 번에 켜고 끄는 꾸러미</li>'
       '<li><b>skill·명령·agent</b> — Claude가 부를 수 있는 작업 안내. 이름과 설명은 세션마다 목록으로 실리고, 부를 때 본문을 읽습니다</li>'
@@ -314,9 +319,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('\x00SEC:concl')
     w('<h2 id="concl">개선안 자세히 <small>최근 %d일 기록 기준</small></h2><div class="card concl">' % S['days'])
     if big:
-        ONE = ('<div class="one"><b>세션마다 읽는 skill·명령 목록 글자의 %d%%가 %s 플러그인입니다</b>(세션마다 잰 값의 중앙값 기준).  %s의 skill·명령·agent를 부른 기록은 %d일 동안 <b>%s번</b>입니다. '
+        ONE = ('<div class="one"><b>세션마다 읽는 skill·명령 목록 글자의 %d%%가 %s 플러그인입니다</b>(세션마다 잰 값의 중앙값 기준)%s.  %s의 skill·명령·agent를 부른 기록은 %d일 동안 <b>%s번</b>입니다. '
           '이 플러그인은 켜져 있어 훅이 <b>%s번</b> 실행됐습니다.%s%s</div>'
-          % (min(100, round(100 * big_chars / (tot_chars or 1))), E(big_name), E(big_name), S['days'], num(big['uses']), num(big['hook_runs']),
+          % (min(100, round(100 * big_chars / (tot_chars or 1))), E(big_name),
+             (' — 플러그인 설명: “%s”' % E(next((p.get('description') or '' for p in T['plugins'] if p['name'] == big_name), '')[:120])) if next((p.get('description') for p in T['plugins'] if p['name'] == big_name), '') else '',
+             E(big_name), S['days'], num(big['uses']), num(big['hook_runs']),
              (' 막힘 <b>%s번</b>(전체 %s번 중)의 막힘 글이 이 플러그인 파일에 있습니다.' % (num(big['blocks']), num(sum(b['count'] for b in blocks)))) if big['blocks'] else '',
              (' Claude를 따로 실행한 <b>%s번</b>의 첫 글도 이 플러그인 파일에 있습니다.' % num(big['autos'])) if big['autos'] else ''))
     else:
@@ -381,8 +388,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     if big:
         no += 1
         eff1 = [('세션마다 목록', '−%s자' % num(big_chars)), ('skill·명령 이름', '−%d개' % big['entries']), ('agent 이름', '−%d개' % big['agents']),
-                ('MCP 도구 이름', '−%d개' % big['tools']), ('막힘', '−%s번/%d일' % (num(big['blocks']), S['days'])), ('Claude 따로 실행', '−%s번/%d일' % (num(big['autos']), S['days'])),
-                ('훅 실행 시간', '−%s/%d일 (합)' % (dur(big['hook_ms']), S['days']))]
+                ('MCP 도구 이름', '−%d개' % big['tools']), ('막힘 글이 있는 막힘', '−%s번/%d일' % (num(big['blocks']), S['days'])), ('첫 글이 있는 따로 실행', '−%s번/%d일' % (num(big['autos']), S['days'])),
+                ('훅 실행 시간', '−%s/%d일 (합 — 함께 도는 훅을 더해 실제 기다린 시간보다 큼)' % (dur(big['hook_ms']), S['days']))]
         first_auto = next((a['title'] for a in auto if any(_under(f, big_paths) for f in a.get('found_in') or [])), '')
         w(card(str(no), '%s 플러그인 끄기 (전부)' % E(big_name),
                '목록 %d개·%s자 실림 · 훅 %d개(실행 %s번) · 막힘 %s번(그 글이 이 플러그인 파일에 있음) · 따로 실행 %s번(첫 글이 이 플러그인 파일에 있음) · 부른 기록 %s번' % (
@@ -413,7 +420,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         no += 1
         w(card(str(no), '그대로 두기 — 쓰고 있거나 일하고 있는 것', ' · '.join(kept), '', '', ''))
     w('<div class="dim" style="margin-top:8px">기대 효과는 이 기간 기록을 그대로 빼서 계산한 값입니다(글자·횟수·시간). 끈 뒤 실제로 얼마나 주는지는 끈 설정으로 Claude를 돌려 잴 수 있습니다(실측, 사용량이 조금 듦).</div>')
-    PROMPT = ('아래 진단서를 읽고 "결론"의 개선안 1·2를 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % HOME_REPORT)
+    PROMPT = ('아래 진단서를 읽고 "한눈에"의 %s를 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % ('개선안 1·2' if (big and ie) else '개선안 1' if (big or ie) else '할 일', HOME_REPORT))
     w('<div class="how" id="how"><b>바꾸는 법</b> — ① 직접: Claude Code에서 <code>/plugin</code>(플러그인 켜기·끄기), <code>/mcp</code>(MCP 서버) ② Claude에게 맡기기: 아래 글을 복사해 Claude Code에 붙여 넣기'
       '<pre id="ho">%s</pre><button onclick="navigator.clipboard.writeText(document.getElementById(\'ho\').innerText);this.textContent=\'복사됨\'">복사</button></div></div>' % E(PROMPT))
 
@@ -677,7 +684,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                 + ('<br><span class="dim">외 %d개</span>' % (sum(len(v) for v in p['files'].values()) - 30) if sum(len(v) for v in p['files'].values()) > 30 else ''))))
     for n, v in sorted(synced, key=lambda x: -x[1]['skills']):
         used = USES.get('plugin:' + n, 0)
-        prow.append('<tr><td><b>%s</b></td><td>%s</td><td class="n" colspan="5"><span class="dim">이 PC 폴더에 없음 (claude.ai 계정에서 옴)</span></td><td class="n" style="white-space:nowrap">%s %d</td><td class="n">%s</td><td></td></tr>' % (
+        prow.append('<tr><td><b>%s</b></td><td>%s</td><td class="n" colspan="5"><span class="dim">claude.ai에서 받은 플러그인(설치 기록 밖)</span></td><td class="n" style="white-space:nowrap">%s %d</td><td class="n">%s</td><td></td></tr>' % (
             E(n), chip('claude.ai 연결', '#e6f0fb', '#1d5fa8'), mbar(v['skills'], mx_list), v['skills'], ('%d번' % used) if used else '<span class="dim">0번</span>'))
     non = sum(1 for p in allp if p['on'])
     tot_sk = sum(p['kinds'].get('skill', 0) for p in allp if p['on'])
@@ -844,9 +851,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     import inspect
     import diagnose as _D
     PROJ_DIR = os.path.join(os.path.normpath(r['read']['config']), 'projects')
-    RC_HEAD = ('import glob,hashlib,json,os,re\nfrom datetime import datetime\nTS_RE=re.compile(%r)\nHOOK_RE=re.compile(%r, re.S)\nDENY_RE=re.compile(%r)\nBLOCKING=%r\n'
-               % (_D.TS_RE.pattern, _D.HOOK_RE.pattern, _D.DENY_RE.pattern, tuple(_D.BLOCKING))
-               + ''.join(inspect.getsource(f) for f in (_D.parse_ts, _D._text, _D._first_sentence, _D.parse_block, _D._line_key))
+    RC_HEAD = ('import glob,hashlib,json,os,re,statistics\nfrom datetime import datetime\nTS_RE=re.compile(%r)\nHOOK_RE=re.compile(%r, re.S)\nDENY_RE=re.compile(%r)\nLIST_RE=re.compile(%r)\nBLOCKING=%r\n'
+               % (_D.TS_RE.pattern, _D.HOOK_RE.pattern, _D.DENY_RE.pattern, _D.LIST_RE.pattern, tuple(_D.BLOCKING))
+               + ''.join(inspect.getsource(f) for f in (_D.parse_ts, _D._text, _D._first_sentence, _D.parse_block, _D._line_key, _D._list_items))
                + ("P=%r;B=parse_ts(%r);N=parse_ts(%r)\n"
                   "def lines():\n  fs=glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))+glob.glob(os.path.join(glob.escape(P),'*','*','subagents','*.jsonl'))\n"
                   "  for f in sorted(fs):\n    for l in open(f,encoding='utf8',errors='replace'):\n      try: e=json.loads(l)\n      except ValueError: continue\n"
@@ -855,6 +862,21 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
            "    if isinstance(b,dict) and b.get('type')=='tool_result' and b.get('is_error'):\n      pb=parse_block(_text(b.get('content')))\n"
            "      if pb and pb[0] in BLOCKING and %s: ids.add(b.get('tool_use_id') or (k,i))\nprint(len(ids))")
     RC = []
+    PSS = S.get('person_sessions') or []
+    if PSS:
+        SESS = ("K=set(%r)\nfs={os.path.splitext(os.path.basename(f))[0]:f for f in glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))}\n" % sorted(PSS))
+        RC.append(('사람 세션 수(엔진이 사람 세션으로 본 파일이 기간 안 기록을 가졌는지)', S['sessions'], RC_HEAD + SESS +
+                   "n=0\nfor k in K:\n  f=fs.get(k)\n  if not f: continue\n  for l in open(f,encoding='utf8',errors='replace'):\n    try: e=json.loads(l)\n    except ValueError: continue\n"
+                   "    t=parse_ts(e.get('timestamp')) if isinstance(e,dict) else None\n    if t and B<=t<=N: n+=1; break\nprint(n)"))
+        if Z.get('skills_median') is not None:
+            RC.append(('세션마다 뜨는 skill·명령 목록 개수(사람 세션 중앙값)', Z['skills_median'], RC_HEAD + SESS +
+                       "cnt=[]\nfor k in K:\n  f=fs.get(k)\n  if not f: continue\n  sk=set();has=False\n  for l in open(f,encoding='utf8',errors='replace'):\n"
+                       "    try: e=json.loads(l)\n    except ValueError: continue\n    if not isinstance(e,dict) or e.get('isSidechain'): continue\n"
+                       "    if e.get('sessionId') and e['sessionId']!=k and e['sessionId'] in fs: continue\n"
+                       "    a=e.get('attachment') if isinstance(e.get('attachment'),dict) else {}\n"
+                       "    if a.get('type') in ('skill_listing','agent_listing_delta','deferred_tools_delta'): has=True\n"
+                       "    if a.get('type')=='skill_listing': sk.update(_list_items(str(a.get('content') or '')))\n"
+                       "  if has: cnt.append(len(sk))\nprint(int(round(statistics.median(cnt))) if cnt else 0)"))
     if blocks:
         RC.append(('훅이 도구를 막은 횟수(전체)', sum(b['count'] for b in blocks), RC_HEAD + BLK % 'True'))
         b0 = max(blocks, key=lambda b: b['count'])
@@ -874,7 +896,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                    "from collections import Counter\nc=Counter(runs.values())\nfor v in summ.values(): c.update(v)\n"
                    "print(sum(c[(ev,raw)]+(c[(ev,st)] if st and st!=raw else 0) for ev,raw,st in H))" % hk))
         keys = (S.get('use_keys') or {}).get('plugin:' + big_name) or []
-        if len(keys) <= 300:
+        if len(keys) <= 300 and len(keys) == big['uses']:        # 열쇠가 모자라면(옛 꼴 기록 등) 명령을 내지 않음
             RC.append(('%s 플러그인을 부른 기록' % big_name, big['uses'], RC_HEAD +
                        "K=set(%r)\nfound=set()\nfor e,k in lines():\n  if e.get('type')=='user': found.add(e.get('uuid'))\n  for b in (e.get('message') or {}).get('content') or [] if isinstance(e.get('message'),dict) and isinstance(e['message'].get('content'),list) else []:\n"
                        "    if isinstance(b,dict) and b.get('type')=='tool_use':\n      found.add(b.get('id') or e.get('uuid'))\nprint(len(K & found))" % sorted(keys)))
@@ -906,10 +928,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     segs['concl'] = [x for x in segs.get('concl', []) if x not in dup and not x.startswith(('<div class="legend">%s' % '', '<div class="dim" style="margin:2px 0 8px">첫 답 전'))]
     todo = []
     if big:
-        todo.append('<li><a href="#opt1">개선안 1</a> — %s 플러그인 끄기: 세션마다 목록 <b>−%s자</b>(−%d%%)%s</li>' % (
-            E(big_name), num(big_chars), min(100, round(100 * big_chars / (tot_chars or 1))), (', 막힘 글이 이 플러그인 파일에 있는 막힘 %s번' % num(big['blocks'])) if big['blocks'] else ''))
+        todo.append('<li><a href="#opt1">개선안 1</a> — %s 플러그인 끄기: 세션마다 목록 <b>−%s자</b>(−%d%%)%s. <span class="dim">잃는 것: 이 플러그인의 skill과 훅 %d개가 하던 일(부른 기록은 %s번) · 되돌리기: /plugin에서 다시 켜기</span></li>' % (
+            E(big_name), num(big_chars), min(100, round(100 * big_chars / (tot_chars or 1))), (', 막힘 글이 이 플러그인 파일에 있는 막힘 %s번' % num(big['blocks'])) if big['blocks'] else '',
+            sum(1 for h in big['hook_list'] if h['runs']['runs']), num(big['uses'])))
     if ie:
-        todo.append('<li><a href="#opt%d">개선안 %d</a> — 실리지만 %d일 동안 안 부른 것 %d개 정리: 세션마다 목록 <b>−%s자</b>, MCP 도구 이름 <b>−%d개</b></li>' % (
+        todo.append('<li><a href="#opt%d">개선안 %d</a> — 실리지만 %d일 동안 안 부른 것 %d개 정리: 세션마다 목록 <b>−%s자</b>, MCP 도구 이름 <b>−%d개</b>. <span class="dim">잃는 것: 그 기능(저절로 돈 기록이 있는 것은 그 일도) · 되돌리기: 다시 켜거나 다시 연결</span></li>' % (
             2 if big else 1, 2 if big else 1, S['days'], len(ie), num(idle_chars), idle_tools))
     nsg = len((RV or {}).get('suggestions') or [])
     todo.append('<li><a href="#docs">내 문서</a> — %s</li>' % ((('Claude 제안 %d개(근거 인용 확인됨, 내용은 직접 확인)' % nsg) if nsg else '같은 줄 %d묶음' % len(real)) if (nsg or real) else '고칠 점을 찾지 못함'))
@@ -917,8 +940,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     summ = ['<h2 id="sum">한눈에</h2><div class="card sum">', ONE,
             '<div class="sh">할 일</div><ol>%s</ol>' % ''.join(todo),
             '<div class="sh">효과 <small class="dim">— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황 %s · 보라 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or ''), BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>', ''.join(MEAS_HTML),
-            '<div class="dim">줄이면 첫 답 전에 읽는 양이 줄어 대화 공간이 남고, 막힘·다시 쓰기·따로 실행이 줄면 기다림과 사용량이 줄어듭니다. 토큰으로 얼마인지는 실측(위)으로만 압니다.</div>',
-            '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일, 사람 세션 %d개)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시</li>'
+            ''.join('<div class="meas"><b>전체 기준</b> — %s를 끄면 첫 답 전 토큰이 약 <b>%d%%</b> 줄었습니다(실측 중앙값 %s / %s). 위 막대의 %%는 skill·명령 목록만의 비율입니다.</div>' % (
+                E(src_label(str(m.get('source')))), round(100 * m['saved'] / MS['base']), num(m['saved']), num(MS['base'])) for m in MEAS if m.get('saved') and MS.get('base')),
+            '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
             '<li>큰 숫자 %d개는 <a href="#trust">직접 세어 볼 수 있음</a> · <a href="#trust">이 진단이 보지 못하는 것</a></li></ul></div>' % (S['days'], S['sessions'], len(RC)),
             '<h2 class="apx">부록 — 근거와 자세한 내용</h2>']
     order = ['head', 'why'] + ['\x00SUM'] + ['concl', 'trust', 'docs', 's1', 's2', 's3', 's4']

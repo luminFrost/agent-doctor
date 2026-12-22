@@ -77,7 +77,7 @@ def main():
     # 플러그인
     PL = os.path.join(C, 'plugins', 'cache', 'm', 'pl', '1')
     OFF = os.path.join(C, 'plugins', 'cache', 'm', 'off', '1')
-    w(os.path.join(PL, '.claude-plugin', 'plugin.json'), json.dumps({'name': 'pl', 'skills': './extra', 'mcpServers': {'pl2': {}}}))
+    w(os.path.join(PL, '.claude-plugin', 'plugin.json'), json.dumps({'name': 'pl', 'description': '시험용 플러그인 설명', 'skills': './extra', 'mcpServers': {'pl2': {}}}))
     for s in ('a', 'b'):
         w(os.path.join(PL, 'skills', s, 'SKILL.md'), s)
     w(os.path.join(PL, 'extra', 'c', 'SKILL.md'), 'c')
@@ -310,6 +310,7 @@ def main():
     cases.append(('H07', 'uuid 없는 옛 꼴 요약 줄이 이어 연 세션에 복사돼 있어도 한 번(상태 글 Stop 훅 실행 2 = uuid 줄 1 + 옛 꼴 1)', pst == 2))
     cases.append(('H08', '프로그램만 연 폴더의 문서는 구조에는 있되 내 문서 분석에서는 뺌(A6)', os.path.join(PROJ3, 'CLAUDE.md') in T['files']
                   and not any(d['path'].startswith(PROJ3 + '/') for d in R['content']['docs']) and any(d['path'] == os.path.join(PROJ, 'CLAUDE.md') for d in R['content']['docs'])))
+    cases.append(('T11', '플러그인이 스스로 적은 설명(plugin.json description)', {p['name']: p for p in T['plugins']}['pl'].get('description') == '시험용 플러그인 설명'))
     pn = {p['name']: p for p in T['plugins']}['pl']
     cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0

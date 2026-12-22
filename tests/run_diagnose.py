@@ -344,6 +344,9 @@ def main():
     cases.append(('M10', '번갈아 실측(기준 Q3·사람 결정): 지금 설정과 끈 설정을 번갈아 3번씩, 짝마다 줄어든 양의 범위·중앙값(흔들려도 범위로 보임)',
                   calls2 == [{}, {'enabledPlugins': {'plain@mkt': False}}] * 3 and MA['base_runs'] == [41000, 47000, 44000] and row['runs'] == [37000, 37100, 36900]
                   and row['range'] == [4000, 9900] and row['saved'] == 7100 and MA.get('mode') == 'alt'))
+    calls3 = []
+    D.measure_alt(['plugin:plain'], {'plain': {'ids': ['plain@mkt']}}, {}, lambda st: (calls3.append(st), U2(40000))[1])
+    cases.append(('M12', '번갈아 실측의 기본 횟수는 3번씩(사람 결정) — 횟수를 주지 않고 부르는 실제 경로 그대로', len(calls3) == 6))
     seq2 = iter([41000, 0, 47000, 37100, 44000, 36900])
     MB = D.measure_alt(['plugin:plain'], {'plain': {'ids': ['plain@mkt']}}, {}, lambda st: U2(next(seq2)), rounds=3)
     seq3 = iter([41000, 42000, 47000, 47500, 44000, 44100])

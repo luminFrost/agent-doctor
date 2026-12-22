@@ -119,9 +119,9 @@ def main():
     for want, cmd in cmds:
         q = subprocess.run(['/bin/sh', '-c', H_.unescape(cmd)], capture_output=True, text=True, timeout=60)
         got.append((want, q.stdout.strip()))
-    cases.append(('R16', '직접 세어 보기(사람 결정): 큰 숫자 다섯(막힘 전체·막힘 1위·답 다시 쓰기·1위 플러그인 훅 실행·부른 기록)마다 명령, 돌리면 진단서 숫자와 같음 — 경로가 든 막힘 글·denied 꼴·시간대 없는 시각·긴 훅 명령·복사본 포함',
-                  len(cmds) == 5 and all(a == b for a, b in got) and all(int(a) > 0 for a, _ in got)))
-    if len(cmds) != 5 or not all(a == b for a, b in got):
+    cases.append(('R16', '직접 세어 보기(사람 결정): 큰 숫자 일곱(사람 세션 수·목록 개수·막힘 전체·막힘 1위·답 다시 쓰기·1위 플러그인 훅 실행·부른 기록)마다 명령, 돌리면 진단서 숫자와 같음 — 경로가 든 막힘 글·denied 꼴·시간대 없는 시각·긴 훅 명령·복사본 포함',
+                  len(cmds) == 7 and all(a == b for a, b in got) and all(int(a) > 0 for a, _ in got)))
+    if len(cmds) != 7 or not all(a == b for a, b in got):
         print('  직접 세어 보기:', got)
     rq = '규칙 파일 만들어 줘'
     vis = re.sub(r'<details class="rq">.*?</details>', '', h, flags=re.S)
@@ -211,6 +211,27 @@ def main():
                   tiles == want_t and ('%d%%가 pl' % want_pct) in one and ('훅이 <b>%d번</b>' % runs_pl) in one and ('−%s자' % format(ps0['chars_all'], ',')) in h.split('id="sum"')[1].split('class="apx"')[0]))
     if tiles != want_t:
         print('  타일:', tiles, want_t)
+    # ── 검증 3회차 지적
+    R31 = copy.deepcopy(R)
+    R31['scan']['use_keys']['plugin:pl'] = R31['scan']['use_keys']['plugin:pl'][:1]       # 열쇠가 모자람(옛 꼴 기록)
+    h31 = report.render(R31, out)
+    cases.append(('R31', '부른 기록 열쇠가 사용 수보다 적으면 그 세어 보기 명령은 내지 않음(다른 숫자를 내지 않게)', '플러그인을 부른 기록</b>' not in h31 and len(re.findall('class="recount"', h31)) == 6))
+    summ = h.split('id="sum"')[1].split('class="apx"')[0]
+    cases.append(('R32', '횟수의 범위를 밝힘: 막힘·훅 실행·부른 기록은 프로그램 세션·하위 에이전트까지 모든 기록', '하위 에이전트' in summ and '모든 기록' in summ))
+    s29 = h29.split('id="sum"')[1].split('class="apx"')[0]
+    cases.append(('R33', '효과를 전체 기준으로 한 줄(실측: 첫 답 전 토큰 중 몇 %가 줄었나)', '전체 기준' in s29 and '%d%%' % round(100 * 7100 / 44000) in s29))
+    cases.append(('R34', '"할 일" 줄마다 잃는 것과 되돌리기', summ.count('잃는 것') >= 1 and summ.count('되돌리기') >= 1 and all(('잃는 것' in li and '되돌리기' in li) for li in re.findall(r'<li><a href="#opt\d">.*?</li>', summ))))
+    gl = re.search(r'<details class="gl">.*?</details>', h, re.S).group(0)
+    cases.append(('R35', '낱말 풀이에 앱 기록·중앙값·실측·사분면, 결론에 1위 플러그인의 설명', all(x in gl for x in ('앱 기록', '중앙값', '실측', '사분면')) and '시험용 플러그인 설명' in summ))
+    pr = re.search(r'<pre id="ho">(.*?)</pre>', h, re.S).group(1)
+    cases.append(('R36', '붙여 넣을 글은 실제 절 이름("한눈에")과 실제 개선안 개수', '한눈에' in pr and '"결론"' not in pr and ('개선안 1·2' not in pr if len(re.findall(r'id="opt\d"', h)) < 2 else True)))
+    R36 = copy.deepcopy(R)
+    R36['rx'] = [x for x in R36['rx'] if x['kind'] != 'idle']                               # 개선안이 하나뿐
+    pr36 = re.search(r'<pre id="ho">(.*?)</pre>', report.render(R36, out), re.S).group(1)
+    cases.append(('R36b', '개선안이 하나뿐이면 붙여 넣을 글도 "개선안 1"(1·2 아님)', '개선안 1' in pr36 and '1·2' not in pr36))
+    o1 = re.search(r'id="opt1".*?</div></div></div>', h, re.S)
+    cases.append(('R37', '개선안 1의 효과 칩: 막힘은 "막힘 글이 이 플러그인에 있는 것", 훅 시간은 "실제 기다린 시간보다 큼"', bool(o1) and ('훅 실행 시간' not in o1.group(0) or '기다린 시간보다 큼' in o1.group(0))
+                  and ('막힘 <b>' not in o1.group(0) or '막힘 글이 있는' in o1.group(0))))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)
