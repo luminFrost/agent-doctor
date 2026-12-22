@@ -847,8 +847,12 @@ def _norm_unit(s):
     return re.sub(r'[\W_]+', '', s.lower())
 
 
+COMMENT_RE = re.compile(r'<!--.*?-->', re.S)     # Claude Code는 지시 문서의 HTML 주석을 싣지 않는다(기록에서 확인)
+
+
 def _doc_units(text):
-    """(줄 번호, 글) — 앞머리·코드 블록·제목·짧은 줄 제외"""
+    """(줄 번호, 글) — 앞머리·코드 블록·HTML 주석·제목·짧은 줄 제외"""
+    text = COMMENT_RE.sub(lambda m: '\n' * m.group(0).count('\n'), text)   # 줄 번호는 그대로
     lines = text.splitlines()
     i, out, fence = 0, [], False
     if lines and lines[0].strip() == '---':
@@ -907,7 +911,7 @@ def doc_facts(files):
         us = _doc_units(text)
         load = _load_mode(p, x.get('kind'))
         cond = [t for _, t in us if COND_RE.search(t)] if load == 'always' else []
-        docs.append(dict(path=p, kind=x.get('kind'), load=load, chars=len(text), units=len(us), cond_units=len(cond), cond_chars=sum(len(t) for t in cond)))
+        docs.append(dict(path=p, kind=x.get('kind'), load=load, chars=len(text), comment_chars=sum(len(m) for m in COMMENT_RE.findall(text)), units=len(us), cond_units=len(cond), cond_chars=sum(len(t) for t in cond)))
         units += [(p, n, t, _norm_unit(t)) for n, t in us]
     # 같거나 비슷한 줄: 세 글자 조각으로 후보를 좁힌 뒤 자카드(같은 파일 안의 반복도 잇는다)
     G = [_grams(u[3]) for u in units]

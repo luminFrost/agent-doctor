@@ -19,8 +19,8 @@ def main():
     X, WT = os.path.join(root, 'x'), os.path.join(root, 'x-wt')
     C = os.path.join(root, 'home', '.claude')
     w(os.path.join(A, 'CLAUDE.md'), '---\nname: 앞머리는 세지 않음 앞머리는 세지 않음\n---\n## 테스트 규칙과 배포 규칙을 모은 절\n- 사람에게 보이는 답은 모두 한국어로 쓴다.\n- 테스트를 먼저 쓰고 실패를 본 뒤 구현한다.\n'
-      '- 배포할 때는 태그와 서명을 먼저 확인한다.\n```\n코드 블록 안의 줄은 세지 않는다 코드 블록\n```\n짧은 줄\n')
-    w(os.path.join(B, 'CLAUDE.md'), '1. 테스트를 먼저 쓰고, 실패를 본 뒤 구현한다!\n2. 사람에게 보이는 답은 전부 한국어로 쓴다\n- 코드 블록 안의 줄은 세지 않는다 코드 블록\n- 커밋 메시지는 짧게 한 줄로 쓴다\n- 커밋 메시지는 짧게 한 줄로 쓴다\n')
+      '- 배포할 때는 태그와 서명을 먼저 확인한다.\n<!-- 주석은 Claude에게 실리지 않는다 틀 문장\n여러 줄 주석도 실리지 않는다 틀 문장 -->\n```\n코드 블록 안의 줄은 세지 않는다 코드 블록\n```\n짧은 줄\n')
+    w(os.path.join(B, 'CLAUDE.md'), '1. 테스트를 먼저 쓰고, 실패를 본 뒤 구현한다!\n2. 사람에게 보이는 답은 전부 한국어로 쓴다\n- 코드 블록 안의 줄은 세지 않는다 코드 블록\n- 커밋 메시지는 짧게 한 줄로 쓴다\n- 커밋 메시지는 짧게 한 줄로 쓴다\n<!-- 주석은 Claude에게 실리지 않는다 틀 문장 -->\n')
     g = lambda *a: subprocess.run(['git'] + list(a), capture_output=True, check=True,
                                   env=dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@e', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@e'))
     w(os.path.join(X, '.claude', 'rules', 'dev.md'), '- 커밋 전에 린트와 타입 검사를 모두 돌린다.\n')
@@ -65,6 +65,10 @@ def main():
                   len(cop) == 1 and files_of(cop[0]) == sorted([os.path.join(X, '.claude', 'rules', 'dev.md'), os.path.join(WT, '.claude', 'rules', 'dev.md')])))
     cases.append(('C11', '같은 파일 안에서 같은 말 반복도 묶음(한 파일 표시, 저장소 안 파일이어도 사본 아님), 매번 실리지 않는 문서의 "~할 때"는 조건부로 세지 않음',
                   len(one) == 2 and sorted([i['line'] for i in x['items']] for x in one) == [[1, 2], [4, 5]] and not any(x['copies'] for x in one) and docs[MEMF]['cond_units'] == 0))
+    CM = len('<!-- 주석은 Claude에게 실리지 않는다 틀 문장\n여러 줄 주석도 실리지 않는다 틀 문장 -->')
+    cases.append(('C12', 'HTML 주석(<!-- -->, 여러 줄도)은 Claude에게 실리지 않아 내용 줄·묶음에서 빼고(뒤 줄 번호는 그대로), 안 실리는 글자로 따로 셈',
+                  da.get('comment_chars') == CM and not any('주석' in i['text'] for x in groups for i in x['items'])
+                  and D._doc_units('<!-- 주석 첫 줄\n주석 둘째 줄 -->\n- 여기는 셋째 줄의 내용입니다') == [(3, '여기는 셋째 줄의 내용입니다')]))
     cases.append(('C07', '코드 블록 안의 줄과 같은 줄이 다른 파일에 있어도 묶지 않음', not any('코드 블록' in i['text'] for x in groups for i in x['items'])))
 
     # Claude 내용 분석: 근거 인용이 실제 파일에 있는 제안만 남김
