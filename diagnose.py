@@ -447,8 +447,15 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
             for kind, ns in (('skills', R['skn']), ('agents', R['ag'])):
                 for nm in ns:
                     got['plugin:' + norm_server(nm.split(':', 1)[0]) if ':' in nm else '(접두 없음)'][kind] += 1
+            for ln in R['sk']:                # 목록 글자 수도 출처별로(줄 + 줄바꿈)
+                mm = LIST_RE.match(ln)
+                nm = mm.group(1).rstrip(':') if mm else ''
+                got['plugin:' + norm_server(nm.split(':', 1)[0]) if ':' in nm else '(접두 없음)']['chars'] += len(ln) + 1
+            for nm in R['tl']:                # MCP 서버별 도구 이름 수(mcp__서버__도구)
+                if nm.startswith('mcp__'):
+                    got['mcp:' + norm_server(nm[len('mcp__'):].split('__', 1)[0])]['tools'] += 1
             for k, c in got.items():
-                for kind in ('skills', 'agents'):
+                for kind in ('skills', 'agents', 'chars', 'tools'):
                     per_src[k][kind].append(c[kind])
         if R['first'] and R['copied_start'] is not True and R['started'] is not None and R['started'] >= begin:
             starts.append(R['first'])      # 기간 안에서 시작한(이어 연 것이 아닌) 세션의 진짜 시작만
@@ -467,7 +474,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov,
                 start_docs=dict(sorted(start_docs.items())), cwd_sessions=dict(sorted(cwd_sessions.items())),
                 start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']),
-                                per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), sessions=len(v['skills'])) for k, v in sorted(per_src.items())},
+                                per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), chars=_med(v['chars']), tools=_med(v['tools']), sessions=len(v['skills'])) for k, v in sorted(per_src.items())},
                                 **{k + '_median': _med(per[k]) for k in ('docs', 'doc_chars', 'skills', 'skill_chars', 'agents', 'tools')}))
 
 

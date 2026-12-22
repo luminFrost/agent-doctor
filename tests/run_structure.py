@@ -112,7 +112,7 @@ def main():
     A += [instr(IN, PROJ, [(os.path.join(PROJ, 'side.md'), 'Project', 'q' * 9)], side=True)]                   # 하위 에이전트: 세지 않음
     jl(os.path.join(P, '-proj', 'a.jsonl'), A)
     jl(os.path.join(P, '-sub', 'b.jsonl'), [user(IN, '두 번째', SUB), instr(IN, SUB, [(os.path.join(PROJ, 'CLAUDE.md'), 'Project', 'x' * 40)])]
-       + lists(IN, SUB, ['s1'], [], ['Monitor', 'mcp__x__y']) + [asst(IN, SUB)])
+       + lists(IN, SUB, ['s1'], [], ['Monitor', 'mcp__x__y']) + [att(IN, {'type': 'skill_listing', 'content': '- s1: 긴 설명'}, SUB), asst(IN, SUB)])
     jl(os.path.join(P, '-prog', 'c.jsonl'), [user(IN, '자동', PROJ, entry='sdk-ts'), instr(IN, PROJ, [(os.path.join(PROJ, 'prog.md'), 'Project', 'p')], entry='sdk-ts'),
                                             asst(IN, PROJ, entry='sdk-ts')])
     jl(os.path.join(P, '-old', 'd.jsonl'), [user(OLD, '옛', PROJ), instr(OLD, PROJ, [(os.path.join(PROJ, 'old.md'), 'Project', 'o')]), asst(OLD, PROJ)])
@@ -200,7 +200,10 @@ def main():
     cases.append(('S08', '폴더별 사람 세션 수', S['cwd_sessions'] == {PROJ: 1, SUB: 1, WORK: 1, H: 1}))
     ps = z['per_source']
     cases.append(('S09', '플러그인별로 Claude 목록에 실제로 뜬 skill·명령·agent 수(실렸을 때 중앙값), 접두 없는 것은 따로',
-                  ps.get('plugin:pl') == {'skills': 2, 'agents': 1, 'sessions': 1} and ps.get('(접두 없음)', {}).get('skills') == 1 and ps.get('(접두 없음)', {}).get('sessions') == 2))
+                  ps.get('plugin:pl') == {'skills': 2, 'agents': 1, 'chars': 22, 'tools': 0, 'sessions': 1} and ps.get('(접두 없음)', {}).get('skills') == 1 and ps.get('(접두 없음)', {}).get('sessions') == 2))
+    cases.append(('S10', '출처별 목록 글자 수(줄 길이+줄바꿈, 실렸을 때 중앙값: 9·20 → 14)와 MCP 서버별 도구 이름 수(mcp__ 아닌 도구는 빼고)',
+                  ps.get('(접두 없음)', {}).get('chars') == 14 and {k for k in ps if k.startswith('mcp:')} == {'mcp:usersrv', 'mcp:plsrv', 'mcp:x'} and (ps.get('mcp:usersrv') or {}).get('tools') == 2 and (ps.get('mcp:plsrv') or {}).get('tools') == 1
+                  and (ps.get('mcp:x') or {}).get('tools') == 1 and (ps.get('mcp:usersrv') or {}).get('sessions') == 1))
     acc = T['account']
     cases.append(('T01', '계정: 늘 실리는 지시 문서 2, 조건부(paths) 1', len(acc['kinds'].get('지시 문서', [])) == 2 and len(acc['kinds'].get('조건부 지시 문서', [])) == 1))
     cases.append(('T02', '계정: skill 2(숨은 휴지통 제외, claude.ai에서 받은 것 포함), agent 1, 명령 2(하위 폴더 포함)',
