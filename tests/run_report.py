@@ -74,10 +74,12 @@ def main():
     R5 = copy.deepcopy(R)
     R5['measure'] = dict(base=10000, base_runs=[10000, 10000], stable=True, rows=[dict(source='plugin:pl', runs=[7000, 7000], saved=3000, why=None)])
     h5 = report.render(R5, out)
-    R5['measure']['rows'][0].update(saved=None, why='흔들림보다 작은 차이')
+    R5['measure'].update(base=44403, base_runs=[41155, 47652], stable=False)
+    R5['measure']['rows'][0].update(saved=None, why='기준 실행 두 번이 2% 넘게 다름', runs=[36997, 36999])
     h5b = report.render(R5, out)
-    cases.append(('R11', '실측 결과(기준 Q3): 끈 설정의 첫 답 전 토큰 10,000 → 7,000(−3,000)을 실측으로 보이고, 못 잰 것은 이유를 보임',
-                  '10,000' in h5 and '7,000' in h5 and '−3,000' in h5 and '실측' in h5 and '흔들림보다 작은 차이' in h5b and '−3,000' not in h5b))
+    cases.append(('R11', '실측 결과(기준 Q3): 끈 설정의 첫 답 전 토큰 10,000 → 7,000(−3,000)을 실측으로 보이고, 못 잰 것은 이유와 잰 값을 그대로 보임',
+                  '10,000' in h5 and '7,000' in h5 and '−3,000' in h5 and '실측' in h5 and '기준 실행 두 번이 2% 넘게 다름' in h5b and '−3,000' not in h5b
+                  and all(x in h5b for x in ('41,155', '47,652', '36,997', '36,999'))))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)

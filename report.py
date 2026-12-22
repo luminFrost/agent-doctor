@@ -326,7 +326,9 @@ def render(r, report_path='(이 진단서 파일 경로)'):
             w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 Claude를 %d번 돌려 첫 답 전 토큰을 잼: <b>%s → %s</b> (−%s, %d%%)</div>' % (
                 E(src_label(str(m.get('source')))), len(m.get('runs') or []), num(MS['base']), num(MS['base'] - m['saved']), num(m['saved']), round(100 * m['saved'] / MS['base'])))
         else:
-            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 잼: 줄어든 양을 알 수 없음(%s)</div>' % (E(src_label(str(m.get('source')))), E(m.get('why') or '이유 없음')))
+            w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 잼: 줄어든 양을 확정하지 못함(%s). 잰 값 — 지금 설정 %s · 끈 설정 %s (첫 답 전 토큰)</div>' % (
+                E(src_label(str(m.get('source')))), E(m.get('why') or '이유 없음'), ' · '.join(num(x) for x in MS.get('base_runs') or [] if x) or '–',
+                ' · '.join(num(x) for x in m.get('runs') or [] if x) or '–'))
 
     # 개선안 카드
     def card(no, title, facts, effects, lose, how, alt=''):

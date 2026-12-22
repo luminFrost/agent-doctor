@@ -337,6 +337,8 @@ def main():
     M2 = D.measure(['plugin:plain'], pl, {}, lambda st: U2(next(s2)))
     M3 = D.measure(['plugin:plain'], pl, {}, lambda st: U2(next(s3)))
     cases += [('M04', '기준이 흔들리면·끈 두 번이 다르면·음수면 줄어든 양을 내지 않음', M1['rows'][0]['saved'] is None and M2['rows'][0]['saved'] is None and M3['rows'][0]['saved'] is None)]
+    cases += [('M09', '못 잰 이유는 실제 까닭대로: 기준 실행이 흔들림 / 끈 실행이 흔들림 / 흔들림보다 작은 차이(음수 포함)',
+               M1['rows'][0]['why'] == '기준 실행 두 번이 2% 넘게 다름' and M2['rows'][0]['why'] == '끈 실행 두 번이 2% 넘게 다름' and M3['rows'][0]['why'] == '흔들림보다 작은 차이')]
     # 실제 claude 실행기: hook 끈 설정, 감싸는 앱 변수 제거, 임시 폴더 삭제, claude 없으면 빈 결과
     seen = {}
     real_run, real_which = D.subprocess.run, D.shutil.which

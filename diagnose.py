@@ -1375,8 +1375,12 @@ def measure(sources, plugins, servers, runner=claude_runner, tolerance=0.02, rep
         good = ok and v and all(v) and (max(v) - min(v)) <= tolerance * base
         saved = (base - int(statistics.median(v))) if good else None
         r['saved'] = saved if (saved is not None and saved > tolerance * base) else None
+        pct = '%d%%' % round(tolerance * 100)
         r['why'] = None if r['saved'] is not None else ('측정 실행 실패(로그인·claude 명령 확인)' if not (base1 and base2) or (v and not all(v))
-                                                       else '끄는 설정을 만들 수 없음' if not v else '흔들림보다 작은 차이')
+                                                       else '끄는 설정을 만들 수 없음' if not v
+                                                       else '기준 실행 두 번이 %s 넘게 다름' % pct if not ok
+                                                       else '끈 실행 두 번이 %s 넘게 다름' % pct if (max(v) - min(v)) > tolerance * base
+                                                       else '흔들림보다 작은 차이')
     return dict(base=base, base_runs=[base1, base2], stable=ok, rows=rows)
 
 
