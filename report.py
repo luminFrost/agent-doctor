@@ -902,6 +902,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
             segs[cur] = []
             continue
         segs[cur].append(x)
+    dup = {ONE, BARS} | set(MEAS_HTML)          # 요약에 올린 결론·막대·실측은 부록에서 되풀이하지 않음
+    segs['concl'] = [x for x in segs.get('concl', []) if x not in dup and not x.startswith(('<div class="legend">%s' % '', '<div class="dim" style="margin:2px 0 8px">첫 답 전'))]
     todo = []
     if big:
         todo.append('<li><a href="#opt1">개선안 1</a> — %s 플러그인 끄기: 세션마다 목록 <b>−%s자</b>(−%d%%)%s</li>' % (
@@ -914,7 +916,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     todo.append('<li><a href="#how">바꾸는 법</a> — 직접(/plugin, /mcp) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</li>')
     summ = ['<h2 id="sum">한눈에</h2><div class="card sum">', ONE,
             '<div class="sh">할 일</div><ol>%s</ol>' % ''.join(todo),
-            '<div class="sh">효과</div>', BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>', ''.join(MEAS_HTML),
+            '<div class="sh">효과 <small class="dim">— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황 %s · 보라 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or ''), BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>', ''.join(MEAS_HTML),
             '<div class="dim">줄이면 첫 답 전에 읽는 양이 줄어 대화 공간이 남고, 막힘·다시 쓰기·따로 실행이 줄면 기다림과 사용량이 줄어듭니다. 토큰으로 얼마인지는 실측(위)으로만 압니다.</div>',
             '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일, 사람 세션 %d개)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시</li>'
             '<li>큰 숫자 %d개는 <a href="#trust">직접 세어 볼 수 있음</a> · <a href="#trust">이 진단이 보지 못하는 것</a></li></ul></div>' % (S['days'], S['sessions'], len(RC)),

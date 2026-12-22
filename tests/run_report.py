@@ -173,7 +173,7 @@ def main():
     cases.append(('R23', '결과의 모든 글자(설정·기록·파일·제안·이름·날짜)에 HTML을 넣어도 진단서에 날것으로 들어가지 않음', ok23))
     pos = [h.find(x) for x in ('id="sum"', 'class="apx"', 'id="concl"', 'id="trust"', 'id="docs"', '1. 구조')]
     cases.append(('R24', '구성(사람 결정): 맨 위 "한눈에"(결론·할 일·효과·믿을 근거) → 부록(개선안 자세히·믿을 근거·내 문서·구조…)',
-                  all(x >= 0 for x in pos) and pos == sorted(pos) and '할 일' in h[pos[0]:pos[1]] and '믿을 근거' in h[pos[0]:pos[1]] and 'recount' in h[pos[3]:pos[4]]))
+                  all(x >= 0 for x in pos) and pos == sorted(pos) and '할 일' in h[pos[0]:pos[1]] and '믿을 근거' in h[pos[0]:pos[1]] and 'recount' in h[pos[3]:pos[4]] and h.count('class="one"') == 1))
     R25 = copy.deepcopy(R)
     R25['scan']['start_size']['skill_chars_median'] = 14
     R25['scan']['start_size']['per_source']['plugin:pl'].update(chars=710, chars_all=142)
