@@ -960,7 +960,7 @@ REVIEW_MAX = 120000                # Claude에게 보내는 문서 글자 상한
 
 def review_prompt(R):
     parts, left, skipped = [], REVIEW_MAX, []
-    for d in sorted(R['docs'], key=lambda d: (d['load'] != 'always', d['path'])):
+    for d in sorted(R['docs'], key=lambda d: (d['load'] != 'always', d['chars'], d['path'])):   # 매번 실리는 것 먼저, 그다음 작은 것부터(빠지는 문서 수 최소)
         try:
             t = open(d['path'], encoding='utf8', errors='replace').read()
         except OSError:

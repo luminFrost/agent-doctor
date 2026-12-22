@@ -87,6 +87,18 @@ def main():
     cases.append(('C08', 'Claude에게 보내는 글에 내 문서 경로·내용이 들어감(받은 skill은 빠짐)', all(d in seen.get('p', '') for d in docs) and '테스트를 먼저 쓰고' in seen.get('p', '') and SY not in seen.get('p', '')))
     cases.append(('C09', '근거 인용이 파일에 없는 제안은 버리고, 일부만 맞으면 맞는 인용만 남김(분석 대상 밖 파일 인용도 버림, 버린 수 기록)',
                   [s['title'] for s in sug] == ['한국어 규칙을 계정 지시 문서로', '반은 맞는 인용'] and len(sug[1]['quotes']) == 1 and rv.get('dropped') == 1 and rv.get('dropped_quotes') == 3))
+    BIG = os.path.join(root, 'a-big', 'SKILL.md')
+    w(BIG, '- 큰 skill 본문 줄입니다 ' * 300)
+    R2 = D.doc_facts(dict(files, **{BIG: dict(kind='skill')}))
+    alw = sum(d['chars'] for d in R2['docs'] if d['load'] == 'always')
+    old_max = D.REVIEW_MAX
+    D.REVIEW_MAX = alw + len(open(BIG, encoding='utf8').read()) + 5          # 큰 것을 넣으면 작은 기억 파일이 못 들어가는 크기
+    try:
+        p2, sk2 = D.review_prompt(R2)
+    finally:
+        D.REVIEW_MAX = old_max
+    cases.append(('C13', '보낼 글자 상한을 넘으면: 매번 실리는 문서 먼저, 그다음 작은 것부터 넣어 빠지는 문서 수를 최소로(큰 것이 빠짐)',
+                  sk2 == [BIG] and MEMF in p2 and all(d['path'] in p2 for d in R2['docs'] if d['load'] == 'always')))
     bad = D.content_review(R, runner=lambda p: '이건 JSON이 아님')
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
