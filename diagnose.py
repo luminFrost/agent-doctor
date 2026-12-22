@@ -612,8 +612,18 @@ def _claude_dir_kinds(cd):
     return {x: v for x, v in k.items() if v}
 
 
+PLUGIN_FILES = {}
+
+
+def _plugin_files(path):
+    if path not in PLUGIN_FILES:
+        _plugin_kinds(path)
+    return PLUGIN_FILES.get(path, [])
+
+
 def _plugin_kinds(path):
     """플러그인 폴더 하나: 종류 → 개수, MCP 서버 수, hook 수"""
+    PLUGIN_FILES[path] = []
     pj = load_json(os.path.join(path, '.claude-plugin', 'plugin.json')) or {}
     out = {}
     for kind, key, sub, pat in (('skill', 'skills', 'skills', '**/SKILL.md'), ('agent', 'agents', 'agents', '**/*.md'),
@@ -628,6 +638,7 @@ def _plugin_kinds(path):
             found.update(_files(d, pat) if os.path.isdir(d) else ([d] if d.endswith('.md') and os.path.isfile(d) else []))
         if found:
             out[kind] = len(found)
+            PLUGIN_FILES.setdefault(path, []).extend((kind, os.path.relpath(x, path)) for x in sorted(found))
     mcp = set()
     m = load_json(os.path.join(path, '.mcp.json')) or {}
     mcp.update((m.get('mcpServers') if isinstance(m.get('mcpServers'), dict) else {}).keys())
@@ -664,7 +675,117 @@ def _claude_dirs_up(cwd, config):
     return out
 
 
-def inventory(config, cwd_sessions, plugins, servers, hooks):
+WRITE_TOOLS = ('Write', 'Edit', 'MultiEdit', 'NotebookEdit')
+
+
+def _prompt_text(e):
+    """사람이 친 요청 글(도구 결과·메타 제외). 명령 꼴(<command-name>)은 태그를 벗겨 짧게"""
+    if e.get('type') != 'user' or e.get('isMeta') or e.get('isCompactSummary'):
+        return None
+    c = (e.get('message') or {}).get('content')
+    if isinstance(c, list):
+        c = ' '.join(str(x.get('text') or '') for x in c if isinstance(x, dict) and x.get('type') == 'text')
+    t = str(c or '').strip()
+    if not t or t.startswith(('<local-command', '<system-reminder', '<task-notification')):
+        return None
+    t = re.sub(r'<command-(?:message|name)>.*?</command-(?:message|name)>', lambda m: re.sub(r'<[^>]+>', ' ', m.group(0)) if 'command-name' in m.group(0) else ' ', t, flags=re.S)
+    t = re.sub(r'<[^>]+>', ' ', t)
+    return re.sub(r'\s+', ' ', t).strip()[:80] or None
+
+
+def file_trace(pdir):
+    """모든 대화 기록(기간과 무관)에서 Claude가 파일 도구로 쓴 기록: 경로 → {created, edited, sub, first, last, prompt, texts}.
+    오류(훅이 막음 등)로 끝난 쓰기는 세지 않는다. 같은 도구 호출(복사본)은 한 번"""
+    files = sorted(glob.glob(os.path.join(pdir, '*', '*.jsonl')) + glob.glob(os.path.join(pdir, '*', '*', 'subagents', '*.jsonl')))
+    calls, done, out, results = {}, set(), {}, []
+    for f in files:
+        sub = '/subagents/' in f.replace(os.sep, '/')
+        prompt = None
+        try:
+            fh = open(f, encoding='utf8', errors='replace')
+        except OSError:
+            continue
+        with fh:
+            for line in fh:
+                if '"tool_use"' not in line and '"tool_result"' not in line and '"user"' not in line:
+                    continue
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict) or not isinstance(e.get('message'), dict):
+                    continue
+                side = sub or bool(e.get('isSidechain'))
+                if not side:
+                    pt = _prompt_text(e)
+                    if pt:
+                        prompt = pt
+                c = e['message'].get('content')
+                for b in c if isinstance(c, list) else []:
+                    if not isinstance(b, dict):
+                        continue
+                    if b.get('type') == 'tool_use' and b.get('name') in WRITE_TOOLS and b.get('id') in calls:
+                        if calls[b['id']][5] is None and not side and prompt:     # 복사본을 먼저 읽어 요청을 몰랐으면 원래 것에서 채움
+                            calls[b['id']] = calls[b['id']][:5] + (prompt,)
+                    elif b.get('type') == 'tool_use' and b.get('name') in WRITE_TOOLS and b.get('id'):
+                        inp = b.get('input') if isinstance(b.get('input'), dict) else {}
+                        fp = inp.get('file_path') or inp.get('notebook_path')
+                        if fp:
+                            txt = str(inp.get('content') or inp.get('new_string') or '') + ''.join(str(x.get('new_string') or '') for x in (inp.get('edits') or []) if isinstance(x, dict))
+                            calls[b['id']] = (os.path.normpath(str(fp)), str(e.get('timestamp') or ''), b['name'], txt, side, None if side else prompt)
+                    elif b.get('type') == 'tool_result' and b.get('tool_use_id') in calls and b['tool_use_id'] not in done:
+                        done.add(b['tool_use_id'])
+                        results.append((b['tool_use_id'], bool(b.get('is_error')), _text(b.get('content'))))
+    for tid, err, rt in results:     # 모든 파일을 읽은 뒤 셈(요청 글이 채워진 다음)
+        if err:
+            continue
+        fp, ts, nm, txt, sd, pr = calls[tid]
+        x = out.setdefault(fp, dict(created=0, edited=0, sub=0, first=None, last=None, prompt=None, texts=[]))
+        x['created' if (nm == 'Write' and 'created' in rt.lower()) else 'edited'] += 1
+        x['sub'] += sd
+        day = ts[:10] or None
+        if day and (x['first'] is None or day < x['first']):
+            x['first'], x['prompt'] = day, pr
+        if day and (x['last'] is None or day > x['last']):
+            x['last'] = day
+        x['texts'].append((day, txt, pr))
+    return out
+
+
+def git_info(path, cache):
+    """그 파일의 커밋 기록: 저장소가 아니면 None, 커밋 안 됐으면 tracked False, 있으면 처음·마지막 날짜·횟수·Claude 공동 작성 표시 수"""
+    if path in cache:
+        return cache[path]
+    r = None
+    try:
+        p = subprocess.run(['git', '-C', os.path.dirname(path), 'log', '--follow', '--date=short', '--format=%ad%x1f%B%x1e', '--', os.path.basename(path)],
+                           capture_output=True, text=True, timeout=5, env=dict(os.environ, GIT_OPTIONAL_LOCKS='0'))
+        if p.returncode == 0:
+            ents = [x.strip() for x in p.stdout.split('\x1e') if x.strip()]
+            if not ents:
+                r = dict(tracked=False)
+            else:
+                days = [x.split('\x1f', 1)[0] for x in ents]
+                r = dict(tracked=True, first=min(days), last=max(days), commits=len(ents),
+                         claude=sum(1 for x in ents if re.search(r'co-authored-by:[^\n]*claude', x, re.I)))
+    except (OSError, subprocess.SubprocessError):
+        r = None
+    cache[path] = r
+    return r
+
+
+def _file_info(p, trace, gcache, use_git):
+    try:
+        st = os.stat(p)
+        size, mday = st.st_size, datetime.fromtimestamp(st.st_mtime, timezone.utc).date().isoformat()
+    except OSError:
+        size, mday = None, None
+    t = trace.get(os.path.normpath(p))
+    ai = {k: v for k, v in t.items() if k != 'texts'} if t else None
+    return dict(size=size, modified=mday, ai=ai, git=git_info(p, gcache) if use_git else None)
+
+
+def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_cwds=()):
     """디스크에 있는 것: 계정·사람 세션을 연 폴더·플러그인별 문서 종류와 개수. 실렸는지는 기록(scan의 start_docs·start_size)으로 따로 본다"""
     acc = _claude_dir_kinds(config)
     if os.path.isfile(os.path.join(config, 'CLAUDE.md')):
@@ -675,7 +796,8 @@ def inventory(config, cwd_sessions, plugins, servers, hooks):
     account = dict(root=config, kinds=acc, hooks=sum(1 for h in hooks if h.get('file') in user_sf),
                    memory_index=len(mem_idx), memory_files=len(mem_all) - len(mem_idx))
     projects, seen = [], defaultdict(set)
-    for cwd, n in sorted(cwd_sessions.items(), key=lambda x: (-x[1], x[0])):
+    rows = sorted(cwd_sessions.items(), key=lambda x: (-x[1], x[0])) + [(c, 0) for c in sorted(set(other_cwds) - set(cwd_sessions))]
+    for cwd, n in rows:
         chain = instr_chain(cwd, config)
         kinds = defaultdict(list)
         cds = _claude_dirs_up(cwd, config)
@@ -686,7 +808,9 @@ def inventory(config, cwd_sessions, plugins, servers, hooks):
         nh = sum(1 for h in hooks if h.get('file') in ps)
         mf = os.path.join(cwd, '.mcp.json')
         nm = len(((load_json(mf) or {}).get('mcpServers') or {}) if os.path.isfile(mf) else {})
-        projects.append(dict(cwd=cwd, sessions=n, chain=chain, kinds=dict(kinds), hooks=nh, mcp=nm))
+        projects.append(dict(cwd=cwd, sessions=n, chain=chain, kinds=dict(kinds), hooks=nh, mcp=nm, program_only=cwd not in cwd_sessions))
+        if cwd not in cwd_sessions:
+            continue                     # 프로그램 세션만 연 폴더: 따로 보이되 사람 세션 합계에는 넣지 않음
         seen['지시 문서'].update(chain + kinds.get('지시 문서', []))
         for k, v in kinds.items():
             if k != '지시 문서':
@@ -714,7 +838,34 @@ def inventory(config, cwd_sessions, plugins, servers, hooks):
     totals['hook'] = account['hooks'] + len(seen['hook']) + sum(p['hooks'] for p in plist if p['on'])
     mcp = Counter(sc for _, sc in servers.values())
     mcp = dict(user=mcp.get('user', 0), project=mcp.get('project', 0), plugin=sum(p['mcp'] for p in plist if p['on']))
-    return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, load_note=LOAD_NOTE)
+    trace = trace or {}
+    gcache, files = {}, {}
+    mine = list(account['kinds'].items()) + [(k, v) for pr in projects for k, v in pr['kinds'].items()] + [('지시 문서', pr['chain']) for pr in projects]
+    for k, v in mine:
+        for p in v:
+            if p not in files:
+                files[p] = dict(_file_info(p, trace, gcache, True), kind=k)
+    for p in _files(os.path.join(config, 'projects'), '*/memory/*.md'):
+        files[p] = dict(_file_info(p, trace, gcache, True), kind='기억')
+    hook_list = []
+    for h in hooks:
+        cmd = h['text']
+        raw = h.get('raw') or cmd
+        ai = None
+        if not h.get('plugin'):
+            for day, txt, pr in (trace.get(os.path.normpath(h['file'])) or {}).get('texts', []):
+                if raw and raw in txt.replace('\\"', '"') and (ai is None or (day or '') < (ai['first'] or '')):
+                    ai = dict(first=day, prompt=pr)
+        hook_list.append(dict(owner=h['owner'], file=h['file'], event=h['event'], matcher=h.get('matcher'), cond=h.get('cond'), status=h.get('status'),
+                              command=raw, plugin=h.get('plugin'), ai=ai,
+                              scripts=[dict(path=sp, ai=_file_info(sp, trace, gcache, False)['ai']) for sp in h.get('scripts') or []]))
+    for pl in plist:
+        names = defaultdict(set)
+        for path in pl['paths']:
+            for kind, rel in _plugin_files(path):
+                names[kind].add(rel)
+        pl['files'] = {k: sorted(v) for k, v in names.items()}
+    return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, load_note=LOAD_NOTE, files=files, hook_list=hook_list)
 
 
 # ---------------- hook 후보 ----------------
@@ -754,7 +905,7 @@ def registered_hooks(plugins, settings_files, project_dirs=()):
             if proj:
                 paths += [os.path.join(proj, p) for p in paths if p and not os.path.isabs(p)]
             scripts = sorted({t for t in paths if '/' in t and os.path.isfile(t)})
-            hooks.append(dict(owner=owner, file=file, event=ev, matcher=mt, cond=x.get('if'), status=str(x.get('statusMessage') or ''),
+            hooks.append(dict(owner=owner, file=file, event=ev, matcher=mt, cond=x.get('if'), status=str(x.get('statusMessage') or ''), raw=' '.join(parts),
                               text=text, scripts=scripts, root=root, project=proj, plugin=plugin))
 
     for name, P in sorted(plugins.items()):
@@ -1187,7 +1338,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         head.append('읽지 못한 기록 파일 %d개, 건너뛴 줄 %d개가 있습니다.' % (cov.get('files_failed', 0), cov.get('lines_skipped', 0)))
     if unread:
         head.append('읽지 못한 설정 파일: %s' % ', '.join(unread))
-    structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks)
+    structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks, file_trace(pdir), S['cwds'])
     return dict(scan=S, structure=structure, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 

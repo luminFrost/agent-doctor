@@ -3,7 +3,7 @@
 답을 아는 가짜 폴더로 확인한다. 함정: 숨은 휴지통 폴더, 설정 폴더가 홈 아래(.claude/CLAUDE.md로 다시 잡히면 안 됨), 조건부 규칙(paths),
 하위 폴더 CLAUDE.md, 꺼 둔 플러그인, plugin.json의 다른 skill 폴더, 프로그램·하위 에이전트·기간 밖 세션, 다시 보낸 목록.
   python3 tests/run_structure.py   → 하나라도 틀리면 종료 코드 1"""
-import json, os, sys, tempfile
+import json, os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import diagnose as D
@@ -119,6 +119,46 @@ def main():
     jl(os.path.join(P, '-none', 'e.jsonl'), [user(IN, '지시 기록 없음', WORK), asst(IN, WORK)])
     jl(os.path.join(P, '-home', 'f.jsonl'), [user(IN, '홈에서 연 세션: 홈의 .claude가 곧 설정 폴더', H), asst(IN, H)])
 
+    PROJ3 = os.path.join(WORK, 'proj3')
+    SCR = os.path.join(PROJ3, 'hooks', 'guard.py')
+    w(SCR, 'print(1)')
+    w(os.path.join(PROJ3, '.claude', 'settings.json'), json.dumps({'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'python3 ' + SCR}]}]}}))
+    jl(os.path.join(P, '-p3', 'p.jsonl'), [user(IN, '자동 실행', PROJ3, entry='sdk-ts'), asst(IN, PROJ3, entry='sdk-ts')])
+    # 누가 만들었나: 기간 밖(옛) 기록도 본다. 막힌 쓰기는 세지 않고, 복사본은 한 번, 하위 에이전트 쓰기도 AI
+    def tu(i, name, inp, ts=OLD, cwd=PROJ, side=False):
+        return L({'type': 'assistant', 'timestamp': ts, 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': i, 'name': name, 'input': inp}]}}, cwd, side=side)
+
+    def tr(i, text, err=False, ts=OLD, cwd=PROJ, side=False):
+        return L({'type': 'user', 'timestamp': ts, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': i, 'content': text, 'is_error': err}]}}, cwd, side=side)
+    RR = os.path.join(PROJ, '.claude', 'rules', 'r.md')
+    G = [user(OLD, '규칙 파일 만들어 줘', PROJ), tu('w1', 'Write', {'file_path': RR, 'content': 'x'}), tr('w1', 'File created successfully at: ' + RR),
+         tu('w2', 'Edit', {'file_path': os.path.join(PROJ, 'CLAUDE.md'), 'old_string': 'a', 'new_string': 'b'}), tr('w2', 'The file has been updated successfully.'),
+         tu('w3', 'Write', {'file_path': os.path.join(PROJ, 'CLAUDE.local.md'), 'content': 'x'}), tr('w3', 'PreToolUse:Write hook error: 막음', err=True),
+         user(OLD, '설정에 훅 넣어 줘', PROJ),
+         L({'type': 'user', 'timestamp': OLD, 'message': {'role': 'user', 'content': '옆 갈래의 글(사람 요청 아님)'}}, PROJ, side=True),
+         tu('w4', 'Edit', {'file_path': os.path.join(C, 'settings.json'), 'old_string': '{', 'new_string': '"command": "echo Stop"'}), tr('w4', 'The file has been updated successfully.'),
+         tu('w7', 'Write', {'file_path': SCR, 'content': 'print(1)'}), tr('w7', 'File created successfully'),
+         tu('w5', 'Write', {'file_path': os.path.join(C, 'rules', 'a.md'), 'content': 'x'}), tr('w5', 'File created successfully at: a.md')]
+    jl(os.path.join(P, '-g', 'g.jsonl'), G)
+    jl(os.path.join(P, '-g', 'h.jsonl'), G[:3])                                          # 이어 연 세션의 복사본
+    jl(os.path.join(P, '-g', 'a0.jsonl'), G[1:3])                                        # 요청 줄 없이 먼저 읽히는 복사본
+    jl(os.path.join(P, '-g', 'g', 'subagents', 'agent-1.jsonl'), [user(OLD, '하위 작업', PROJ, side=True),
+       tu('w6', 'Write', {'file_path': os.path.join(C, 'agents', 'ag.md'), 'content': 'x'}, side=True), tr('w6', 'File created successfully', side=True)])
+    genv = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@e', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@e', GIT_AUTHOR_DATE='2026-11-02T00:00:00', GIT_COMMITTER_DATE='2026-11-02T00:00:00')
+    g = lambda *a: subprocess.run(['git', '-C', PROJ] + list(a), env=genv, capture_output=True, check=True)
+    g('init', '-q')
+    g('add', 'CLAUDE.md')
+    g('commit', '-q', '-m', '지시 추가\n\nCo-Authored-By: Claude <noreply@anthropic.com>')
+    g('add', 'CLAUDE.local.md')
+    g('commit', '-q', '-m', '내 지시')
+    open(os.path.join(PROJ, 'CLAUDE.md'), 'a').write('더함')
+    genv.update(GIT_AUTHOR_DATE='2026-11-05T00:00:00', GIT_COMMITTER_DATE='2026-11-05T00:00:00')
+    g('commit', '-q', '-am', '고침')
+    ga = lambda *a: subprocess.run(['git', '-C', C] + list(a), env=genv, capture_output=True, check=True)
+    ga('init', '-q')
+    ga('add', 'skills/s1/SKILL.md')
+    ga('commit', '-q', '-m', '계정 skill')
+
     R = D.run(C, 30, UNTIL, claude_json=os.path.join(H, '.claude.json'))
     S = R['scan']
     T = R['structure']
@@ -155,6 +195,28 @@ def main():
     tot = T['totals']
     cases.append(('T09', '합계(켠 것만, 같은 파일은 한 번): 지시 문서 2+5, skill 2+1+3, hook 2+1+3, MCP 사용자 2·프로젝트 1·켠 플러그인 2',
                   tot.get('지시 문서') == 7 and tot.get('skill') == 6 and tot.get('hook') == 6 and T['mcp'] == {'user': 2, 'project': 1, 'plugin': 2}))
+    F = T['files']
+    t = lambda p: F.get(p, {}).get('ai') or {}
+    cases.append(('O01', 'AI가 새로 만든 기록: 날짜·직전 사람 요청, 복사본은 한 번', t(RR).get('created') == 1 and t(RR).get('first') == '2026-10-01' and t(RR).get('prompt') == '규칙 파일 만들어 줘'))
+    cases.append(('O02', 'AI가 고친 기록과 만든 기록을 나눔', t(os.path.join(PROJ, 'CLAUDE.md')).get('edited') == 1 and not t(os.path.join(PROJ, 'CLAUDE.md')).get('created')))
+    cases.append(('O03', '훅이 막은 쓰기는 AI 기록이 아님', not t(os.path.join(PROJ, 'CLAUDE.local.md'))))
+    cases.append(('O04', '하위 에이전트가 만든 것도 AI 기록(하위 에이전트 표시)', t(os.path.join(C, 'agents', 'ag.md')).get('created') == 1 and t(os.path.join(C, 'agents', 'ag.md')).get('sub') == 1 and t(os.path.join(C, 'agents', 'ag.md')).get('prompt') is None))
+    cases.append(('O05', '기록 없는 파일은 AI 기록 없음, 계정 파일도 목록에', os.path.join(C, 'skills', 's1', 'SKILL.md') in F and not t(os.path.join(C, 'skills', 's1', 'SKILL.md'))))
+    gi = lambda p: F.get(p, {}).get('git') or {}
+    cases.append(('O06', 'git: 처음·마지막 커밋 날짜·횟수·Claude 공동 작성 표시(계정 폴더가 저장소여도)', (gi(os.path.join(PROJ, 'CLAUDE.md')).get('first'), gi(os.path.join(PROJ, 'CLAUDE.md')).get('last'), gi(os.path.join(PROJ, 'CLAUDE.md')).get('commits'), gi(os.path.join(PROJ, 'CLAUDE.md')).get('claude')) == ('2026-11-02', '2026-11-05', 2, 1)
+                  and gi(os.path.join(PROJ, 'CLAUDE.local.md')).get('claude') == 0 and gi(RR).get('tracked') is False and gi(os.path.join(C, 'skills', 's1', 'SKILL.md')).get('tracked') is True and gi(os.path.join(C, 'CLAUDE.md')).get('tracked') is False))
+    hl = {(h['file'], h['command']): h for h in T['hook_list']}
+    hs = hl.get((os.path.join(C, 'settings.json'), 'echo Stop')) or {}
+    hp = hl.get((os.path.join(C, 'settings.json'), 'echo PreToolUse')) or {}
+    cases.append(('O07', '훅 목록: 때·대상·명령, 설정 파일에 AI가 그 명령을 넣은 기록(날짜·요청)', hs.get('event') == 'Stop' and (hs.get('ai') or {}).get('first') == '2026-10-01'
+                  and (hs.get('ai') or {}).get('prompt') == '설정에 훅 넣어 줘' and not hp.get('ai')))
+    p3 = [p for p in T['projects'] if p['cwd'] == PROJ3]
+    cases.append(('O09', '프로그램 세션만 연 폴더도 따로 표시(훅 1), 사람 세션 합계에는 넣지 않음', len(p3) == 1 and p3[0]['program_only'] and p3[0]['hooks'] == 1
+                  and not any(p['program_only'] for p in T['projects'] if p['cwd'] != PROJ3)))
+    h3 = [h for h in T['hook_list'] if h['file'] == os.path.join(PROJ3, '.claude', 'settings.json')]
+    cases.append(('O10', '훅이 실행하는 스크립트 파일과 그 파일을 AI가 만든 기록', len(h3) == 1 and [(x['path'], (x['ai'] or {}).get('created')) for x in h3[0]['scripts']] == [(SCR, 1)]))
+    pn = {p['name']: p for p in T['plugins']}['pl']
+    cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)
