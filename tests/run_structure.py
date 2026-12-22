@@ -104,6 +104,7 @@ def main():
     w(os.path.join(PROJ, 'CLAUDE.md'), '프로젝트 지시')
     w(os.path.join(PROJ, 'CLAUDE.local.md'), '내 지시')
     w(os.path.join(SUB, 'CLAUDE.md'), '하위 폴더 지시')
+    w(os.path.join(SUB, '.mcp.json'), json.dumps({'mcpServers': 5}))                  # 남이 만든 이상한 꼴: 멈추지 않음
     w(os.path.join(PROJ, '.claude', 'rules', 'r.md'), '프로젝트 규칙')
     w(os.path.join(PROJ, '.claude', 'skills', 'ps', 'SKILL.md'), 'ps')
     w(os.path.join(PROJ, '.claude', 'settings.json'), hk('PreToolUse'))
@@ -146,6 +147,8 @@ def main():
          att(IN, {'type': 'async_hook_response', 'hookName': 'PreToolUse:Bash', 'hookEvent': 'PreToolUse', 'stdout': ''}, PROJ),
          L({'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'hookInfos': [{'command': '플러그인 검사', 'durationMs': 3}]}, PROJ),
          hsucc('Stop', 'echo plstop', 3)]                                                                   # 같은 실행이 hook_success로도 적힘(세지 않음)
+    K += [att(IN, {'type': 'hook_success', 'hookEvent': 'PreToolUse', 'command': 'echo PreToolUse', 'durationMs': 30, 'content': ''}, WORK),   # 프로젝트(PROJ) 밖에서 돈 실행
+          att(IN, {'type': 'hook_success', 'hookEvent': 'PreToolUse', 'command': 'echo old-version', 'durationMs': 5, 'content': ''}, PROJ)]   # 지금 설정에 없는 옛 명령
     OLDSUM = {'type': 'system', 'subtype': 'stop_hook_summary', 'timestamp': IN, 'cwd': PROJ, 'hookInfos': [{'command': '플러그인 검사', 'durationMs': 4}]}   # uuid 없는 옛 꼴
     K.append(OLDSUM)
     jl(os.path.join(P, '-hk', 'k.jsonl'), K)
@@ -175,7 +178,8 @@ def main():
          tu('b5', 'Bash', {'command': 'sed -i "" s/a/b/ ~/.claude/commands/c.md'}), tr('b5', ''),
          tu('w5', 'Write', {'file_path': os.path.join(C, 'rules', 'a.md'), 'content': 'x'}), tr('w5', 'File created successfully at: a.md'),
          L({'type': 'assistant', 'timestamp': OLD, 'message': {'role': 'assistant', 'content': [{'type': 'tool_use', 'id': ['이상한', 'id'], 'name': 'Write', 'input': {'file_path': 7}}]}}, PROJ),
-         L({'type': 'user', 'timestamp': OLD, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': {'x': 1}, 'content': 3}]}}, PROJ)]   # 이상한 꼴 줄: 멈추지 않음
+         L({'type': 'user', 'timestamp': OLD, 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': {'x': 1}, 'content': 3}]}}, PROJ),
+         tu('w9', 'MultiEdit', {'file_path': os.path.join(PROJ, 'x.md'), 'edits': 5}), tr('w9', 'ok')]   # 이상한 꼴 줄: 멈추지 않음
     jl(os.path.join(P, '-g', 'g.jsonl'), G)
     # 막힘·답 다시 쓰기 기록 꼴(직접 세어 보기가 진단서와 같은 숫자를 내야 함): 경로가 든 막힘 글, "denied this tool" 꼴, 시간대 없는 시각,
     # 긴 훅 명령의 답 다시 쓰기, 이어 연 세션의 복사본. 프로그램 세션이라 사람 세션 수에는 안 듦
@@ -295,7 +299,7 @@ def main():
     cases.append(('H03', '상태 글(statusMessage)로 적힌 실행도 그 훅으로, 프로그램 세션의 실행도 셈', (r3.get('runs'), r3.get('ms')) == (1, 7)))
     r4 = run(os.path.join(C, 'settings.json'), 'echo PreToolUse')
     cases.append(('H04', '같은 명령이 여러 곳에 등록되면 어느 것인지 모름(겹친 수 표시), 기록 없는 훅은 0번, 명령 없이 적힌 비동기 실행은 때별로 따로',
-                  (r4.get('runs'), r4.get('shared')) == (1, 3) and run(PLH, 'echo PostToolUse').get('runs') == 0 and S.get('hook_async') == {'PreToolUse': 1}))
+                  (r4.get('runs'), r4.get('shared')) == (2, 3) and run(PLH, 'echo PostToolUse').get('runs') == 0 and S.get('hook_async') == {'PreToolUse': 1}))
     ml = {(m['name'], m['scope'], m.get('plugin')): m['on'] for m in T.get('mcp_list') or []}
     cases.append(('T10', 'MCP 서버 목록: 이름·범위(사용자·프로젝트·플러그인)·켬 여부, 꺼 둔 플러그인의 서버는 꺼짐, claude.ai에서 받은 플러그인의 서버도(받은 것 표시)',
                   ml == {('usersrv', 'user', None): True, ('user2', 'user', None): True, ('projsrv', 'project', None): True,
@@ -306,8 +310,14 @@ def main():
     bk = {tuple(x.get('key') or []): x['count'] for x in R['rx'] if x['kind'] == 'block'}
     cases.append(('H06', '막힘 묶음마다 열쇠(때·제목·명령) — 경로가 든 글은 한 묶음(시간대 없는 시각 포함 3), denied 꼴 따로, 복사본 한 번',
                   bk.get(('PreToolUse', 'Before creating <경로>, present facts', '')) == 3 and bk.get(('PreToolUse', '위험한 명령', '')) == 1))
+    rp = run(os.path.join(PROJ, '.claude', 'settings.json'), 'echo PreToolUse')
+    cases.append(('H09', '프로젝트 설정의 훅은 그 폴더에서 돈 실행만(밖에서 돈 같은 명령은 계정·플러그인 훅 쪽에만)', rp.get('runs') == 1))
+    cases.append(('H10', '지금 설정에 없는 옛 명령의 실행은 어느 훅인지 모르므로 때별로 따로', T.get('hook_unmatched') == {'PreToolUse': 1}))
     pst = next((h['runs']['runs'] for h in T['hook_list'] if h['plugin'] == 'pl' and h['event'] == 'Stop'), None)
     cases.append(('H07', 'uuid 없는 옛 꼴 요약 줄이 이어 연 세션에 복사돼 있어도 한 번(상태 글 Stop 훅 실행 2 = uuid 줄 1 + 옛 꼴 1)', pst == 2))
+    dm = {d['path']: d for d in R['content']['docs']}
+    cases.append(('H11', '이 기간 실린 기록이 없는 기억 색인은 "매번 실림"이 아님(실린 것은 그대로)', dm.get(os.path.join(C, 'projects', '-y', 'memory', 'MEMORY.md'), {}).get('load') == 'not_loaded'
+                  and dm.get(MEM, {}).get('load') == 'always'))
     cases.append(('H08', '프로그램만 연 폴더의 문서는 구조에는 있되 내 문서 분석에서는 뺌(A6)', os.path.join(PROJ3, 'CLAUDE.md') in T['files']
                   and not any(d['path'].startswith(PROJ3 + '/') for d in R['content']['docs']) and any(d['path'] == os.path.join(PROJ, 'CLAUDE.md') for d in R['content']['docs'])))
     cases.append(('T11', '플러그인이 스스로 적은 설명(plugin.json description)', {p['name']: p for p in T['plugins']}['pl'].get('description') == '시험용 플러그인 설명'))

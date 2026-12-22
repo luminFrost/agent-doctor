@@ -328,7 +328,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                         elif at == 'hook_success' and inside:
                             ev = str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])
                             if ev not in SUMMARY_EVENTS:
-                                x = hook_runs[(ev, str(a.get('command') or ''))]
+                                x = hook_runs[(ev, str(a.get('command') or ''), str(e.get('cwd') or R['cwd'] or ''))]
                                 x['runs'] += 1
                                 x['ms'] += num(a.get('durationMs'))
                                 x['out_chars'] += len(str(a.get('content') or '').strip())
@@ -336,7 +336,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                             hook_async[str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])] += 1   # 명령이 적히지 않아 어느 훅인지 모름
                         elif at == 'hook_blocking_error' and inside:
                             be = a.get('blockingError') if isinstance(a.get('blockingError'), dict) else {}
-                            hook_runs[(str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0]), str(be.get('command') or ''))]['blocked'] += 1
+                            hook_runs[(str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0]), str(be.get('command') or ''), str(e.get('cwd') or R['cwd'] or ''))]['blocked'] += 1
                             answer_blocks.append((raw_ts or '', proj, str(a.get('hookEvent') or a.get('hookName') or '?'),
                                                   str(be.get('command') or ''), _first_sentence(str(be.get('blockingError') or ''), 60)))
                         for nm in names:
@@ -350,7 +350,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                     if e.get('subtype') == 'stop_hook_summary' and inside:     # 복사본은 위에서 uuid로 이미 걸렀다
                         for i in e.get('hookInfos') or []:
                             if isinstance(i, dict):
-                                x = hook_runs[(str(e.get('hookEvent') or 'Stop'), str(i.get('command') or ''))]
+                                x = hook_runs[(str(e.get('hookEvent') or 'Stop'), str(i.get('command') or ''), str(e.get('cwd') or R['cwd'] or ''))]
                                 x['runs'] += 1
                                 x['ms'] += num(i.get('durationMs'))
                     m = e.get('message')
@@ -484,7 +484,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 session_cwds=sorted({R['cwd'] for R in recs if R['cwd'] and R['inside']}), auto_sessions=dict(sorted(auto.items())),
                 all_program=bool(auto) and sessions == 0,
                 blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), use_keys={k: sorted(v) for k, v in sorted(use_keys.items())},
-                hook_runs=[dict(event=ev, command=c, **x) for (ev, c), x in sorted(hook_runs.items())], hook_async=dict(sorted(hook_async.items())), uses=dict(sorted(uses.items())),
+                hook_runs=[dict(event=ev, command=c, cwd=cw, **x) for (ev, c, cw), x in sorted(hook_runs.items())], hook_async=dict(sorted(hook_async.items())), uses=dict(sorted(uses.items())),
                 last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
                 injected=dict(sorted(injected.items())), maybe={k: sorted(v) for k, v in sorted(maybe.items())},
                 loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), cwds=sorted(cwds),
@@ -790,7 +790,7 @@ def file_trace(pdir):
                         inp = b.get('input') if isinstance(b.get('input'), dict) else {}
                         fp = inp.get('file_path') or inp.get('notebook_path')
                         if fp:
-                            txt = str(inp.get('content') or inp.get('new_string') or '') + ''.join(str(x.get('new_string') or '') for x in (inp.get('edits') or []) if isinstance(x, dict))
+                            txt = str(inp.get('content') or inp.get('new_string') or '') + ''.join(str(x.get('new_string') or '') for x in (inp.get('edits') if isinstance(inp.get('edits'), list) else []) if isinstance(x, dict))
                             calls[b['id']] = (os.path.normpath(str(fp)), _ts_day(e.get('timestamp')) or '', b['name'], txt, side, None if side else prompt)
                     elif b.get('type') == 'tool_result' and b.get('tool_use_id') in calls and b['tool_use_id'] not in done:
                         done.add(b['tool_use_id'])
@@ -1086,20 +1086,33 @@ def _hook_shell(h, raw, bash):
 
 
 def hook_run_of(hooks, runs):
-    """등록된 훅마다 기록의 실행 수: (때, 명령) 또는 (때, 상태 글)로 맞춘다. 같은 명령이 여러 곳에 등록되면 기록으로는 어느 것인지 몰라 겹친 수를 적는다"""
-    idx = {(r['event'], r['command']): r for r in runs or []}
+    """등록된 훅마다 기록의 실행 수: (때, 명령) 또는 (때, 상태 글)로 맞춘다. 프로젝트 설정의 훅은 그 폴더에서 돈 실행만.
+    같은 명령이 여러 곳에 등록되면 기록으로는 어느 것인지 몰라 겹친 수를 적는다. 어느 훅에도 맞지 않은 실행(지금 설정에 없는 옛 명령 등)은 때별로 따로 돌려준다"""
+    by = defaultdict(list)
+    for r in runs or []:
+        by[(r['event'], r['command'])].append(r)
     same = Counter((h['event'], h.get('raw') or h['text']) for h in hooks)
-    out = []
+    out, used = [], set()
     for h in hooks:
         raw = h.get('raw') or h['text']
         keys = [(h['event'], raw)] + ([(h['event'], h['status'])] if h.get('status') and h['status'] != raw else [])
+        proj = (h.get('project') or '').rstrip('/')
         x = dict(runs=0, ms=0, out_chars=0, blocked=0)
         for k in keys:
-            for f in x:
-                x[f] += (idx.get(k) or {}).get(f, 0)
+            for r in by.get(k, []):
+                cw = str(r.get('cwd') or '')
+                if proj and not (cw == proj or cw.startswith(proj + '/')):
+                    continue
+                used.add(id(r))
+                for f in x:
+                    x[f] += r.get(f, 0)
         x['shared'] = same[(h['event'], raw)]
         out.append(x)
-    return out
+    unmatched = Counter()
+    for r in runs or []:
+        if id(r) not in used and r.get('runs'):
+            unmatched[r['event']] += r['runs']
+    return out, dict(sorted(unmatched.items()))
 
 
 def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_cwds=(), bash=(), runs=()):
@@ -1124,7 +1137,8 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
         ps = {os.path.join(cd, nm) for cd in cds for nm in ('settings.json', 'settings.local.json')}
         nh = sum(1 for h in hooks if h.get('file') in ps)
         mf = os.path.join(cwd, '.mcp.json')
-        nm = len(((load_json(mf) or {}).get('mcpServers') or {}) if os.path.isfile(mf) else {})
+        ms = (load_json(mf) or {}).get('mcpServers') if os.path.isfile(mf) else None
+        nm = len(ms) if isinstance(ms, dict) else 0                                      # 남이 만든 이상한 꼴은 0
         projects.append(dict(cwd=cwd, sessions=n, chain=chain, kinds=dict(kinds), hooks=nh, mcp=nm, program_only=cwd not in cwd_sessions))
         if cwd not in cwd_sessions:
             continue                     # 프로그램 세션만 연 폴더: 따로 보이되 사람 세션 합계에는 넣지 않음
@@ -1168,7 +1182,8 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
     for p in _files(os.path.join(config, 'projects'), '*/memory/*.md'):
         files[p] = dict(_file_info(p, trace, gcache, True, bash), kind='기억')
     hook_list = []
-    for h, hr in zip(hooks, hook_run_of(hooks, runs)):
+    hrs, hook_unmatched = hook_run_of(hooks, runs)
+    for h, hr in zip(hooks, hrs):
         cmd = h['text']
         raw = h.get('raw') or cmd
         ai = None
@@ -1193,7 +1208,7 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
         nm = str((load_json(pj) or {}).get('name') or os.path.basename(root))
         _plugin_kinds(root)
         mcp_list += [dict(name=n, key='plugin:' + norm_server(nm), scope='plugin', plugin=nm, on=True, synced=True) for n in PLUGIN_MCP.get(root, [])]
-    return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, mcp_list=mcp_list, load_note=LOAD_NOTE, files=files, hook_list=hook_list)
+    return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, mcp_list=mcp_list, hook_unmatched=hook_unmatched, load_note=LOAD_NOTE, files=files, hook_list=hook_list)
 
 
 # ---------------- hook 후보 ----------------
@@ -1729,6 +1744,9 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
             return False
         return next((po for c, po in prj if p.startswith(c + os.sep)), False)
     content = doc_facts({p: x for p, x in structure['files'].items() if not _prog_only(p)})
+    for d in content['docs']:            # 기억 색인은 이 기간 사람 세션에 실제로 실렸을 때만 "매번 실림"
+        if d['kind'] == '기억' and d['load'] == 'always' and d['path'] not in S['start_docs']:
+            d['load'] = 'not_loaded'
     review = content_review(content, reviewer) if do_review else None
     return dict(scan=S, structure=structure, content=content, review=review, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
