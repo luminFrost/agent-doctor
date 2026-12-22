@@ -904,7 +904,7 @@ def _repo_place(p, cache):
 
 
 def doc_facts(files):
-    """내가 둔 문서(claude.ai에서 받은 skill 제외)의 크기·실리는 방식·조건부 규칙, 여러 파일에 같거나 비슷한 줄 묶음"""
+    """내가 둔 문서(claude.ai에서 받은 skill 제외)의 크기·실리는 방식·조건부 규칙, 같은 줄(기호·띄어쓰기·번호만 다름) 묶음"""
     docs, units = [], []
     for p, x in sorted(files.items()):
         if '/skills/synced/' in p.replace(os.sep, '/') or not os.path.isfile(p):
