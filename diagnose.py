@@ -1156,6 +1156,11 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
         pl['files'] = {k: sorted(v) for k, v in names.items()}
     mcp_list = [dict(name=orig, key=k, scope=sc, plugin=None, on=True) for k, (orig, sc) in sorted(servers.items())]
     mcp_list += [dict(name=n, key='plugin:' + norm_server(pl['name']), scope='plugin', plugin=pl['name'], on=pl['on']) for pl in plist for n in pl['mcp_names']]
+    for pj in sorted(glob.glob(os.path.join(glob.escape(config), 'plugins', 'synced', '*', '*', '.claude-plugin', 'plugin.json'))):   # claude.ai에서 받은 플러그인
+        root = os.path.dirname(os.path.dirname(pj))
+        nm = str((load_json(pj) or {}).get('name') or os.path.basename(root))
+        _plugin_kinds(root)
+        mcp_list += [dict(name=n, key='plugin:' + norm_server(nm), scope='plugin', plugin=nm, on=True, synced=True) for n in PLUGIN_MCP.get(root, [])]
     return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, mcp_list=mcp_list, load_note=LOAD_NOTE, files=files, hook_list=hook_list)
 
 

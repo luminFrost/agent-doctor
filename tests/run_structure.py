@@ -90,6 +90,9 @@ def main():
     w(os.path.join(PL, 'skills', 'node_modules', 'z', 'SKILL.md'), '받아 온 꾸러미 안')
     w(os.path.join(C, 'plugins', 'installed_plugins.json'), json.dumps({'plugins': {'pl@m': [{'scope': 'user', 'installPath': PL}],
                                                                                    'off@m': [{'scope': 'user', 'installPath': OFF}]}}))
+    SYN = os.path.join(C, 'plugins', 'synced', 'h1', 'p1')                       # claude.ai에서 받은 플러그인(안에 MCP 서버)
+    w(os.path.join(SYN, '.claude-plugin', 'plugin.json'), json.dumps({'name': 'design'}))
+    w(os.path.join(SYN, '.mcp.json'), json.dumps({'mcpServers': {'slack': {}, 'figma': {}}}))
     w(os.path.join(H, '.claude.json'), json.dumps({'mcpServers': {'usersrv': {}, 'user2': {}}}))
     # 프로젝트
     w(os.path.join(WORK, 'CLAUDE.md'), '상위 폴더 지시')
@@ -263,9 +266,11 @@ def main():
     cases.append(('H04', '같은 명령이 여러 곳에 등록되면 어느 것인지 모름(겹친 수 표시), 기록 없는 훅은 0번, 명령 없이 적힌 비동기 실행은 때별로 따로',
                   (r4.get('runs'), r4.get('shared')) == (1, 3) and run(PLH, 'echo PostToolUse').get('runs') == 0 and S.get('hook_async') == {'PreToolUse': 1}))
     ml = {(m['name'], m['scope'], m.get('plugin')): m['on'] for m in T.get('mcp_list') or []}
-    cases.append(('T10', 'MCP 서버 목록: 이름·범위(사용자·프로젝트·플러그인)·켬 여부, 꺼 둔 플러그인의 서버는 꺼짐',
+    cases.append(('T10', 'MCP 서버 목록: 이름·범위(사용자·프로젝트·플러그인)·켬 여부, 꺼 둔 플러그인의 서버는 꺼짐, claude.ai에서 받은 플러그인의 서버도(받은 것 표시)',
                   ml == {('usersrv', 'user', None): True, ('user2', 'user', None): True, ('projsrv', 'project', None): True,
-                         ('plsrv', 'plugin', 'pl'): True, ('pl2', 'plugin', 'pl'): True, ('offsrv', 'plugin', 'off'): False}))
+                         ('plsrv', 'plugin', 'pl'): True, ('pl2', 'plugin', 'pl'): True, ('offsrv', 'plugin', 'off'): False,
+                         ('slack', 'plugin', 'design'): True, ('figma', 'plugin', 'design'): True}
+                  and all(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'design') and not any(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'pl')))
     pn = {p['name']: p for p in T['plugins']}['pl']
     cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0
