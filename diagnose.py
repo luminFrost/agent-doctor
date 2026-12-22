@@ -836,6 +836,200 @@ def _writes_to(c, forms, depth=0):
     return False
 
 
+# ---------------- 내 문서 내용: 같거나 비슷한 줄, 조건부 규칙, Claude 내용 분석 ----------------
+UNIT_MIN = 10                     # 기호를 뺀 글자가 이보다 짧은 줄은 내용 줄로 세지 않는다
+SIMILAR = 0.5                     # 세 글자 조각 겹침(자카드)이 이 이상이면 비슷한 줄
+COND_RE = re.compile(r'(할 때|하면|이면|일 때|경우|때는|때만|\bwhen\b|\bif\b|\bbefore\b|\bafter\b)', re.I)
+BULLET_RE = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+')
+
+
+def _norm_unit(s):
+    return re.sub(r'[\W_]+', '', s.lower())
+
+
+def _doc_units(text):
+    """(줄 번호, 글) — 앞머리·코드 블록·제목·짧은 줄 제외"""
+    lines = text.splitlines()
+    i, out, fence = 0, [], False
+    if lines and lines[0].strip() == '---':
+        for j in range(1, len(lines)):
+            if lines[j].strip() == '---':
+                i = j + 1
+                break
+    for n in range(i, len(lines)):
+        ln = lines[n]
+        if ln.strip().startswith('```'):
+            fence = not fence
+            continue
+        if fence or ln.lstrip().startswith('#'):
+            continue
+        t = BULLET_RE.sub('', ln).strip()
+        if len(_norm_unit(t)) >= UNIT_MIN:
+            out.append((n + 1, t))
+    return out
+
+
+def _load_mode(p, kind):
+    if kind == '지시 문서':
+        return 'always'
+    if kind == '조건부 지시 문서':
+        return 'conditional'
+    if kind == '기억':
+        return 'always' if os.path.basename(p) == 'MEMORY.md' else 'on_demand'
+    return 'on_demand'
+
+
+def _repo_key(p, cache):
+    d = os.path.dirname(p)
+    if d not in cache:
+        try:
+            r = subprocess.run(['git', '-C', d, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True, timeout=10)
+            cache[d] = os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+        except (OSError, subprocess.TimeoutExpired):
+            cache[d] = None
+    return cache[d]
+
+
+def _grams(n):
+    return {n[i:i + 3] for i in range(max(1, len(n) - 2))}
+
+
+def doc_facts(files):
+    """내가 둔 문서(claude.ai에서 받은 skill 제외)의 크기·실리는 방식·조건부 규칙, 여러 파일에 같거나 비슷한 줄 묶음"""
+    docs, units = [], []
+    for p, x in sorted(files.items()):
+        if '/skills/synced/' in p.replace(os.sep, '/') or not os.path.isfile(p):
+            continue
+        try:
+            text = open(p, encoding='utf8', errors='replace').read()
+        except OSError:
+            continue
+        us = _doc_units(text)
+        load = _load_mode(p, x.get('kind'))
+        cond = [t for _, t in us if COND_RE.search(t)] if load == 'always' else []
+        docs.append(dict(path=p, kind=x.get('kind'), load=load, chars=len(text), units=len(us), cond_units=len(cond), cond_chars=sum(len(t) for t in cond)))
+        units += [(p, n, t, _norm_unit(t)) for n, t in us]
+    # 같거나 비슷한 줄: 세 글자 조각으로 후보를 좁힌 뒤 자카드(같은 파일 안의 반복도 잇는다)
+    G = [_grams(u[3]) for u in units]
+    idx = defaultdict(set)
+    for i, g in enumerate(G):
+        for k in g:
+            idx[k].add(i)
+    parent = list(range(len(units)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    edges = {}
+    for i, g in enumerate(G):
+        cand = Counter()
+        for k in g:
+            for j in idx[k]:
+                if j > i:
+                    cand[j] += 1
+        for j, inter in cand.items():
+            sc = 1.0 if units[i][3] == units[j][3] else inter / float(len(g | G[j]))
+            if sc >= SIMILAR:
+                edges[(i, j)] = sc
+                parent[find(i)] = find(j)
+    comp = defaultdict(list)
+    for i in range(len(units)):
+        comp[find(i)].append(i)
+    rcache, dups = {}, []
+    for root, mem in comp.items():
+        if len(mem) < 2:
+            continue
+        scs = [sc for (a, b), sc in edges.items() if find(a) == root]
+        repos = {_repo_key(units[i][0], rcache) for i in mem}
+        dups.append(dict(kind='same' if len({units[i][3] for i in mem}) == 1 else 'similar', score=round(sum(scs) / len(scs), 2),
+                         copies=len({units[i][0] for i in mem}) > 1 and len(repos) == 1 and None not in repos, one_file=len({units[i][0] for i in mem}) == 1,
+                         items=[dict(path=units[i][0], line=units[i][1], text=units[i][2]) for i in sorted(mem, key=lambda i: (units[i][0], units[i][1]))]))
+    dups.sort(key=lambda d: (d['copies'], -len(d['items']), d['items'][0]['path'], d['items'][0]['line']))
+    return dict(docs=docs, dups=dups)
+
+
+REVIEW_TYPES = ('merge', 'to_skill', 'to_account', 'shorten', 'conflict', 'move')
+REVIEW_MAX = 120000                # Claude에게 보내는 문서 글자 상한(넘는 문서는 빼고 그 사실을 적는다)
+
+
+def review_prompt(R):
+    parts, left, skipped = [], REVIEW_MAX, []
+    for d in sorted(R['docs'], key=lambda d: (d['load'] != 'always', d['path'])):
+        try:
+            t = open(d['path'], encoding='utf8', errors='replace').read()
+        except OSError:
+            continue
+        if len(t) > left:
+            skipped.append(d['path'])
+            continue
+        left -= len(t)
+        parts.append('=== 파일: %s (종류: %s, 실리는 방식: %s, %d자) ===\n%s' % (d['path'], d['kind'], d['load'], len(t), t))
+    head = ('아래는 한 사람의 Claude Code 문서(지시 문서·규칙·기억·skill)입니다. 내용을 읽고, 더 적게 읽히고 덜 겹치게 고칠 제안을 하세요.\n'
+            '- 종류: merge(여러 파일의 같은 뜻을 한곳으로), to_account(여러 프로젝트에 같은 규칙 → 계정 지시 문서 ~/.claude/CLAUDE.md로), '
+            'to_skill(매번 실리는 문서 속 특정 작업에만 필요한 절차 → skill로 옮겨 필요할 때만 읽게), shorten(길지만 줄일 수 있음), conflict(서로 어긋나는 규칙), move(다른 곳이 맞음)\n'
+            '- 근거는 파일에 있는 문장을 그대로 인용하세요(quotes의 text는 원문 일부를 그대로). 인용 없는 제안은 버려집니다.\n'
+            '- 같은 저장소의 다른 작업 폴더(worktree)에 있는 같은 파일은 사본이니 합치라고 하지 마세요.\n'
+            '- 한국어로, JSON 하나만 답하세요: {"suggestions":[{"type":"…","title":"한 줄","why":"근거 설명","change":"무엇을 어떻게","effect":"기대 효과(줄어드는 글자·파일 수 등)","quotes":[{"file":"전체 경로","text":"원문 그대로"}]}]}\n\n')
+    return head + '\n\n'.join(parts), skipped
+
+
+def review_runner(prompt):
+    exe = shutil.which('claude')
+    if not exe:
+        return ''
+    cwd = tempfile.mkdtemp(prefix='ad-review-')
+    cmd = [exe, '-p', '--output-format', 'json', '--no-session-persistence', '--settings', json.dumps({'disableAllHooks': True})]
+    try:
+        p = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True, timeout=900, env=safe_env())
+        if p.returncode != 0:
+            return ''
+        try:
+            return str(json.loads(p.stdout).get('result') or '')
+        except ValueError:
+            return p.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    finally:
+        shutil.rmtree(cwd, ignore_errors=True)
+
+
+def content_review(R, runner=review_runner):
+    """Claude 내용 분석. 근거 인용이 그 파일에 실제로 있는 제안만 남긴다(없는 인용은 버림)"""
+    prompt, skipped = review_prompt(R)
+    out = runner(prompt) or ''
+    a, b = out.find('{'), out.rfind('}')
+    try:
+        data = json.loads(out[a:b + 1]) if a >= 0 and b > a else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get('suggestions'), list):
+        return dict(suggestions=[], error='Claude 답을 읽지 못함', skipped=skipped)
+    paths = {d['path'] for d in R['docs']}
+    texts, keep, dropped, dq = {}, [], 0, 0
+    for sg in data['suggestions']:
+        if not isinstance(sg, dict):
+            dropped += 1
+            continue
+        good = []
+        for q in sg.get('quotes') or []:
+            f, t = (q.get('file'), q.get('text')) if isinstance(q, dict) else (None, None)
+            if f in paths and isinstance(t, str) and len(_norm_unit(t)) >= 8:
+                if f not in texts:
+                    texts[f] = _norm_unit(open(f, encoding='utf8', errors='replace').read())
+                if _norm_unit(t) in texts[f]:
+                    good.append(dict(file=f, text=t))
+                    continue
+            dq += 1
+        if not good:
+            dropped += 1
+            continue
+        keep.append(dict(type=sg.get('type') if sg.get('type') in REVIEW_TYPES else 'other', title=str(sg.get('title') or ''), why=str(sg.get('why') or ''),
+                         change=str(sg.get('change') or ''), effect=str(sg.get('effect') or ''), quotes=good))
+    return dict(suggestions=keep, dropped=dropped, dropped_quotes=dq, skipped=skipped)
+
+
 def git_info(path, cache):
     """그 파일의 커밋 기록: 저장소가 아니면 None, 커밋 안 됐으면 tracked False, 있으면 처음·마지막 날짜·횟수·Claude 공동 작성 표시 수"""
     if path in cache:
@@ -1403,7 +1597,7 @@ def find_claude_json(config):
     return inner if os.path.isfile(inner) else os.path.join(os.path.dirname(os.path.normpath(config)), '.claude.json')
 
 
-def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None):
+def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner):
     """config: Claude 설정 폴더(기본 ~/.claude, CLAUDE_CONFIG_DIR). 결과 dict"""
     pdir = os.path.join(config, 'projects')
     if not glob.glob(os.path.join(pdir, '*', '*.jsonl')):
@@ -1458,7 +1652,9 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         head.append('읽지 못한 설정 파일: %s' % ', '.join(unread))
     ftrace, bash = file_trace(pdir)
     structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks, ftrace, S['cwds'], bash, S['hook_runs'])
-    return dict(scan=S, structure=structure, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
+    content = doc_facts(structure['files'])
+    review = content_review(content, reviewer) if do_review else None
+    return dict(scan=S, structure=structure, content=content, review=review, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 
 
@@ -1469,7 +1665,8 @@ def main(argv=None):
     ap.add_argument('--days', type=int, default=30)
     ap.add_argument('--until')
     ap.add_argument('--measure', action='store_true', help='끈 효과를 claude -p로 실측(기본 끔, 사용량이 듦)')
-    ap.add_argument('--yes', action='store_true', help='--measure에서 실행 계획을 보고 동의함')
+    ap.add_argument('--review', action='store_true', help='내 문서 내용을 Claude(claude -p)로 분석(기본 끔, 사용량이 듦, 문서 내용을 Claude에게 보냄)')
+    ap.add_argument('--yes', action='store_true', help='--measure·--review에서 실행 계획을 보고 동의함')
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
     try:
@@ -1486,7 +1683,13 @@ def main(argv=None):
                   '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
                   % (plan['runs'], len(cands), ', '.join(cands) or '없음'))
             return
-        res = run(a.config, a.days, a.until, a.measure)
+        if a.review and not a.yes:
+            res = run(a.config, a.days, a.until)
+            pr, sk = review_prompt(res['content'])
+            print('내용 분석 계획: 내 문서 %d개(약 %s자)를 claude -p로 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
+                  % (len(res['content']['docs']) - len(sk), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''))
+            return
+        res = run(a.config, a.days, a.until, a.measure, do_review=a.review)
     except ValueError as ex:
         sys.exit(str(ex))
     json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1, default=str)

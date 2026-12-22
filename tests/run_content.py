@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""내 문서 내용 분석 정답 시험: 같은 줄·비슷한 줄이 여러 파일에 있는지, 같은 저장소의 다른 작업 폴더 사본은 따로인지,
+매번 실리는 문서의 조건부 규칙("~할 때"), 실리는 방식, Claude 내용 분석의 근거 인용 확인(없는 인용은 버림).
+  python3 tests/run_content.py   → 하나라도 틀리면 종료 코드 1"""
+import json, os, subprocess, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import diagnose as D
+
+
+def w(p, s):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, 'w', encoding='utf8').write(s)
+
+
+def main():
+    root = os.path.realpath(tempfile.mkdtemp(prefix='ad-content-'))
+    A, B = os.path.join(root, 'a'), os.path.join(root, 'b')
+    X, WT = os.path.join(root, 'x'), os.path.join(root, 'x-wt')
+    C = os.path.join(root, 'home', '.claude')
+    w(os.path.join(A, 'CLAUDE.md'), '---\nname: 앞머리는 세지 않음 앞머리는 세지 않음\n---\n## 테스트 규칙과 배포 규칙을 모은 절\n- 사람에게 보이는 답은 모두 한국어로 쓴다.\n- 테스트를 먼저 쓰고 실패를 본 뒤 구현한다.\n'
+      '- 배포할 때는 태그와 서명을 먼저 확인한다.\n```\n코드 블록 안의 줄은 세지 않는다 코드 블록\n```\n짧은 줄\n')
+    w(os.path.join(B, 'CLAUDE.md'), '1. 테스트를 먼저 쓰고, 실패를 본 뒤 구현한다!\n2. 사람에게 보이는 답은 전부 한국어로 쓴다\n- 코드 블록 안의 줄은 세지 않는다 코드 블록\n- 커밋 메시지는 짧게 한 줄로 쓴다\n- 커밋 메시지는 짧게 한 줄로 쓴다\n')
+    g = lambda *a: subprocess.run(['git'] + list(a), capture_output=True, check=True,
+                                  env=dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@e', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@e'))
+    w(os.path.join(X, '.claude', 'rules', 'dev.md'), '- 커밋 전에 린트와 타입 검사를 모두 돌린다.\n')
+    g('-C', X, 'init', '-q')
+    g('-C', X, 'add', '.')
+    g('-C', X, 'commit', '-q', '-m', 'x')
+    g('-C', X, 'worktree', 'add', '-q', WT)
+    Y = os.path.join(root, 'y')
+    w(os.path.join(Y, 'CLAUDE.md'), '- 린트는 커밋하기 전에 꼭 돌려 본다\n- 린트는 커밋하기 전에 꼭 돌려 본다\n')
+    g('-C', Y, 'init', '-q')
+    MEMI = os.path.join(C, 'projects', '-a', 'memory', 'MEMORY.md')
+    MEMF = os.path.join(C, 'projects', '-a', 'memory', 'm.md')
+    w(MEMI, '- [m](m.md) — 기억 하나\n')
+    w(MEMF, '---\nname: m\n---\n사람에게 보이는 답은 모두 한국어로 쓴다(진행 한 줄도).\n기억을 고칠 때는 날짜를 함께 적는다\n')
+    SY = os.path.join(C, 'skills', 'synced', 'h', 's', 'SKILL.md')
+    w(SY, '- 테스트를 먼저 쓰고 실패를 본 뒤 구현한다.\n')
+    files = {os.path.join(A, 'CLAUDE.md'): dict(kind='지시 문서'), os.path.join(B, 'CLAUDE.md'): dict(kind='지시 문서'),
+             os.path.join(X, '.claude', 'rules', 'dev.md'): dict(kind='지시 문서'), os.path.join(WT, '.claude', 'rules', 'dev.md'): dict(kind='지시 문서'),
+             os.path.join(Y, 'CLAUDE.md'): dict(kind='지시 문서'), MEMI: dict(kind='기억'), MEMF: dict(kind='기억'), SY: dict(kind='skill'),
+             os.path.join(root, 'nope.md'): dict(kind='지시 문서')}
+    R = D.doc_facts(files)
+    docs = {d['path']: d for d in R['docs']}
+    cases = []
+    cases.append(('C01', '내 문서만(claude.ai에서 받은 skill·없는 파일 제외), 실리는 방식: 지시 문서·기억 색인=늘, 기억 파일=필요할 때',
+                  SY not in docs and os.path.join(root, 'nope.md') not in docs and docs[MEMI]['load'] == 'always' and docs[MEMF]['load'] == 'on_demand'
+                  and docs[os.path.join(A, 'CLAUDE.md')]['load'] == 'always'))
+    da = docs[os.path.join(A, 'CLAUDE.md')]
+    cases.append(('C02', '내용 줄 수: 앞머리·코드 블록·제목·짧은 줄 제외(3줄), 글자 수는 파일 전체', da['units'] == 3 and da['chars'] == len(open(os.path.join(A, 'CLAUDE.md'), encoding='utf8').read())))
+    cases.append(('C03', '매번 실리는 문서의 조건부 규칙("~할 때")은 따로 셈', da['cond_units'] == 1 and da['cond_chars'] == len('배포할 때는 태그와 서명을 먼저 확인한다.')))
+    groups = R['dups']
+    same = [x for x in groups if x['kind'] == 'same' and not x['copies'] and not x['one_file']]
+    one = [x for x in groups if x['one_file']]
+    sim = [x for x in groups if x['kind'] == 'similar']
+    cop = [x for x in groups if x['copies']]
+    files_of = lambda x: sorted({i['path'] for i in x['items']})
+    cases.append(('C04', '같은 줄(기호·띄어쓰기·번호만 다름)이 다른 파일에: 같은 내용 묶음, 줄 번호까지',
+                  len(same) == 1 and files_of(same[0]) == sorted([os.path.join(A, 'CLAUDE.md'), os.path.join(B, 'CLAUDE.md')])
+                  and sorted(i['line'] for i in same[0]['items']) == [1, 6]))
+    cases.append(('C05', '비슷한 줄(낱말 조금 다름)은 비슷한 내용 묶음 — 기억 파일까지 한 묶음, 점수 붙임',
+                  len(sim) == 1 and len(files_of(sim[0])) == 3 and MEMF in files_of(sim[0]) and 0.5 <= sim[0]['score'] < 1))
+    cases.append(('C06', '같은 저장소의 다른 작업 폴더에 있는 같은 줄은 "사본"으로 따로(중복으로 세지 않음)',
+                  len(cop) == 1 and files_of(cop[0]) == sorted([os.path.join(X, '.claude', 'rules', 'dev.md'), os.path.join(WT, '.claude', 'rules', 'dev.md')])))
+    cases.append(('C11', '같은 파일 안에서 같은 말 반복도 묶음(한 파일 표시, 저장소 안 파일이어도 사본 아님), 매번 실리지 않는 문서의 "~할 때"는 조건부로 세지 않음',
+                  len(one) == 2 and sorted([i['line'] for i in x['items']] for x in one) == [[1, 2], [4, 5]] and not any(x['copies'] for x in one) and docs[MEMF]['cond_units'] == 0))
+    cases.append(('C07', '코드 블록 안의 줄과 같은 줄이 다른 파일에 있어도 묶지 않음', not any('코드 블록' in i['text'] for x in groups for i in x['items'])))
+
+    # Claude 내용 분석: 근거 인용이 실제 파일에 있는 제안만 남김
+    seen = {}
+
+    def fake(prompt):
+        seen['p'] = prompt
+        return json.dumps({'suggestions': [
+            {'type': 'to_account', 'title': '한국어 규칙을 계정 지시 문서로', 'why': '세 곳에 같은 규칙', 'change': '~/.claude/CLAUDE.md에 한 번', 'effect': '세 곳에서 지움',
+             'quotes': [{'file': os.path.join(A, 'CLAUDE.md'), 'text': '사람에게 보이는 답은 모두 한국어로 쓴다'}, {'file': MEMF, 'text': '사람에게 보이는 답은 모두 한국어로 쓴다'}]},
+            {'type': 'merge', 'title': '없는 인용', 'why': 'x', 'change': 'y', 'effect': 'z', 'quotes': [{'file': os.path.join(B, 'CLAUDE.md'), 'text': '이런 문장은 이 파일 어디에도 없다'}]},
+            {'type': 'shorten', 'title': '반은 맞는 인용', 'why': 'x', 'change': 'y', 'effect': 'z',
+             'quotes': [{'file': os.path.join(B, 'CLAUDE.md'), 'text': '테스트를 먼저 쓰고 실패를 본 뒤 구현한다'}, {'file': os.path.join(B, 'CLAUDE.md'), 'text': '지어낸 문장이라서 파일에 없는 인용'}, {'file': SY, 'text': '테스트를 먼저 쓰고 실패를 본 뒤 구현한다'}]}]})
+    rv = D.content_review(R, runner=fake)
+    sug = rv.get('suggestions') or []
+    cases.append(('C08', 'Claude에게 보내는 글에 내 문서 경로·내용이 들어감(받은 skill은 빠짐)', all(d in seen.get('p', '') for d in docs) and '테스트를 먼저 쓰고' in seen.get('p', '') and SY not in seen.get('p', '')))
+    cases.append(('C09', '근거 인용이 파일에 없는 제안은 버리고, 일부만 맞으면 맞는 인용만 남김(분석 대상 밖 파일 인용도 버림, 버린 수 기록)',
+                  [s['title'] for s in sug] == ['한국어 규칙을 계정 지시 문서로', '반은 맞는 인용'] and len(sug[1]['quotes']) == 1 and rv.get('dropped') == 1 and rv.get('dropped_quotes') == 3))
+    bad = D.content_review(R, runner=lambda p: '이건 JSON이 아님')
+    cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
+    fails = 0
+    for cid, desc, ok in cases:
+        print(('통과' if ok else '실패'), cid, desc)
+        fails += not ok
+    if fails:
+        print(json.dumps(dict(R=R, rv=rv), ensure_ascii=False, indent=1, default=str)[:4000])
+    print('%d/%d 통과' % (len(cases) - fails, len(cases)))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()
