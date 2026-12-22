@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """진단(새 검사 기준): 대화 기록에서 실제로 일어난 일만 센다.
-  - 막힘: hook이 Claude의 도구 호출을 막은 횟수, 답을 다시 쓰게 한 횟수 — 주인은 단정하지 않고 "등록된 hook 후보와 근거"
+  - 막힘: hook이 Claude의 도구 호출을 막은 횟수, 답을 다시 쓰게 한 횟수 — 막은 곳을 단정하지 않고 "그 글이 든 파일·등록된 hook"
   - 사용: 플러그인·MCP 서버마다 실제로 부른 횟수(Claude가 부른 skill·agent·도구·MCP 자료 + 사람이 친 /명령)
   - 실림: 그 출처가 사람이 연 세션의 시작 목록에 올라온 수
   - 시작 토큰: 사람이 연 세션마다 첫 응답이 읽은 입력 토큰(실측)
   - 끈 효과(선택, 기본 끔): 동의(--yes) 뒤에만, hook을 모두 끈 한 번용 설정으로 `claude -p`를 실행해 실측
 프로그램이 띄운 세션(entrypoint sdk-*, 또는 같은 첫 글로 3번 이상 시작)은 따로 센다(실제 사용·막힘은 센다).
-"끄기"는 확실할 때만(켜 둔 것, 부르지 않아도 도는 기능 없음, 대화 기록·입력 기록 어디에도 흔적 없음, 이름 모호함 없음).
+판정(끄기·주인)은 내지 않는다: 사실·근거·주의할 점만, 판단은 사용자가 한다(사람 결정 2026-12-22).
 결정 기록: docs/plan/diagnose-decisions.md(이 PC). 표준 라이브러리만(파이썬 3.9). 파일은 읽기만 한다.
   python3 diagnose.py [--days 30] [--until ISO] [--measure [--yes]] --out result.json"""
 import argparse, fnmatch, glob, hashlib, json, os, re, shutil, statistics, subprocess, sys, tempfile
@@ -21,7 +21,7 @@ LIST_RE = re.compile(r'^- ([\w.-]+:[\w.:-]+|[\w.-]+)(?=[:\s]|$)')   # 목록 한
 GENERIC = {'hook', 'hooks', 'blocked', 'block', 'error', 'warn', 'warning', 'blocked by hook', 'denied', 'info', 'note'}
 SKIP_DIRS = ('node_modules', '.git', 'tests', 'test', '__tests__', 'fixtures')
 SCRIPT_EXT = ('.js', '.mjs', '.cjs', '.ts', '.py', '.sh', '.rb', '.ps1', '.cmd')
-TS_RE = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)?$')
+TS_RE = re.compile(r'(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(\.\d+)?\s?(Z|[+-]\d\d:?\d\d)?$')
 AUTO_REPEAT = 3   # 같은 첫 글로 이만큼 이상 시작한 세션은 프로그램이 띄운 것으로 본다
 
 
@@ -38,11 +38,11 @@ def parse_ts(ts):
     m = TS_RE.match(str(ts or '').strip())
     if not m:
         return None
-    frac = (m.group(2) or '.0')[1:7].ljust(6, '0')
-    tz = m.group(3) or 'Z'
+    frac = (m.group(3) or '.0')[1:7].ljust(6, '0')
+    tz = m.group(4) or 'Z'
     tz = '+00:00' if tz == 'Z' else (tz if ':' in tz else tz[:3] + ':' + tz[3:])
     try:
-        return datetime.fromisoformat('%s.%s%s' % (m.group(1), frac, tz))
+        return datetime.fromisoformat('%sT%s.%s%s' % (m.group(1), m.group(2), frac, tz))
     except ValueError:
         return None
 
@@ -60,7 +60,7 @@ def usage_total(u):
 
 def load_json(p, want=dict):
     try:
-        d = json.load(open(p, encoding='utf8'))
+        d = json.load(open(p, encoding='utf-8-sig'))
     except (OSError, ValueError):
         return None
     return d if isinstance(d, want) else None
@@ -102,7 +102,9 @@ def _text(c):
 
 
 def _first_sentence(s, n=40):
-    return re.split(r'[.。!?\n]', s.strip(), maxsplit=1)[0].strip()[:n]
+    t = re.split(r'[.!?](?:\s|$)|[。\n]', s.strip(), maxsplit=1)[0].strip()
+    t = re.sub(r'\s*\((?:denial|attempt) #\d+[^)]*\)\s*$', '', t)
+    return re.sub(r'(?<![\w])(?:~|\.{0,2})?/[^\s,;:)]+', '<경로>', t)[:n]   # 글 속 경로는 묶어 센다(파일마다 다른 항목이 되지 않게)
 
 
 def parse_block(txt):
@@ -123,7 +125,7 @@ def parse_block(txt):
         return m.group(1), m.group(2), title, cmd
     m = DENY_RE.match(t)
     if m:
-        return m.group(1), m.group(2), '', None
+        return m.group(1), m.group(2), _first_sentence(t[m.end():].lstrip(': ')), None   # "…denied this tool: 이유"면 이유를 제목으로
     return None
 
 
@@ -209,7 +211,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     blocks, answer_blocks = [], []
     uses, last_used, invoked, injected = Counter(), {}, Counter(), Counter()
     maybe = defaultdict(set)     # 사용됐을 수도 있음(이름이 모호한 /명령 등): 출처 → 이유
-    bare_typed = Counter()
+    bare_seen = []
     bare_owner, plain_names, orig_names, cwds = defaultdict(set), set(), {}, set()
     recs = []
     seen_ids = set()
@@ -227,7 +229,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         rel = f.replace(os.sep, '/')
         sub = '/subagents/' in rel or os.path.basename(f).startswith('agent-')
         proj = rel.split('/')[-4] if '/subagents/' in rel else rel.split('/')[-2]
-        R = dict(source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
+        R = dict(cwd=None, talk=False, source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
                  started=first_ts_of.get(f))
         tool_by_id = {}
         try:
@@ -256,8 +258,10 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                         continue                 # 시각 없는 줄은 기간을 알 수 없어 세지 않는다
                     inside = t is not None and begin <= t <= end
                     R['inside'] = R['inside'] or inside
-                    if e.get('cwd') and inside:
-                        cwds.add(str(e['cwd']))
+                    if e.get('cwd'):
+                        R['cwd'] = R['cwd'] or str(e['cwd'])
+                        if inside:
+                            cwds.add(str(e['cwd']))
                     side = bool(e.get('isSidechain')) or sub
                     if R['first_text'] is None and not side:
                         R['first_text'] = _first_user_text(e)
@@ -269,8 +273,9 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                         at = a.get('type')
                         cov['attachments'][str(at)] += 1
                         names = []
-                        if at == 'skill_listing' and not side:
+                        if at in ('skill_listing', 'agent_listing_delta', 'deferred_tools_delta', 'mcp_instructions_delta') and not side:
                             cov['listings'] += 1
+                        if at == 'skill_listing' and not side:
                             names = [m.group(1).rstrip(':') for ln in str(a.get('content') or '').splitlines() for m in [LIST_RE.match(ln)] if m]
                             names += [str(x) for x in (a.get('names') or [])]
                         elif at == 'agent_listing_delta' and not side:
@@ -306,6 +311,12 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                     m = e.get('message')
                     if not isinstance(m, dict):
                         continue
+                    if e.get('type') == 'assistant' and not side:
+                        R['talk'] = True
+                    elif e.get('type') == 'user' and not side and not e.get('isMeta'):
+                        tx = _text(m.get('content')) if not isinstance(m.get('content'), list) else ''
+                        if tx.strip() and not re.match(r'\s*<command-name>/?(mcp|plugin|config|login|logout|status|help|doctor|reload-plugins|clear)</command-name>', tx):
+                            R['talk'] = True
                     if e.get('type') == 'assistant':
                         if R['first'] is None and not side and usage_total(m.get('usage')) > 0:
                             R['first'] = usage_total(m.get('usage'))   # 합성 응답(토큰 0)은 건너뛰고 다음 진짜 응답
@@ -340,8 +351,8 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                         use('mcp:' + cmd[len('mcp__'):].split('__', 1)[0], raw_ts, inside)
                                     elif ':' in cmd:
                                         use(src(cmd), raw_ts, inside)
-                                    elif inside:
-                                        bare_typed[cmd] += 1
+                                    else:
+                                        bare_seen.append((cmd, raw_ts, inside))
                         if isinstance(c, list) and inside:
                             for b in c:
                                 if not (isinstance(b, dict) and b.get('type') == 'tool_result' and b.get('is_error')):
@@ -356,23 +367,27 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                     continue
                                 nm, inp = tool_by_id.get(tid, (pb[1], {}))
                                 tgt = os.path.basename(str(inp.get('file_path') or '')) or str(inp.get('command') or '')[:60]
-                                blocks.append((raw_ts or '', proj, nm, tgt, pb[2], pb[3] or '', pb[0], str(inp.get('command') or '')))
+                                blocks.append((raw_ts or '', proj, nm, tgt, pb[2], pb[3] or '', pb[0], str(inp.get('command') or ''), str(e.get('cwd') or R['cwd'] or '')))
                 except (AttributeError, TypeError, ValueError, KeyError):
                     cov['lines_skipped'] += 1
         recs.append(R)
     # 접두 없이 친 /명령: 목록에서 주인이 하나뿐이고 내 skill·기본 명령과 겹치지 않을 때만 그 플러그인의 사용. 모호하면 "사용됐을 수도"
-    for cmd, n in sorted(bare_typed.items()):
+    nin = Counter(c for c, _, ins in bare_seen if ins)
+    for cmd, ts, ins in bare_seen:
         own = bare_owner.get(cmd) or set()
         if len(own) == 1 and cmd not in plain_names:
-            uses['plugin:' + next(iter(own))] += n
-        else:
+            use('plugin:' + next(iter(own)), ts, ins)
+        elif ins:
             for o in own:
-                maybe['plugin:' + o].add('같은 이름의 /%s 명령을 %d번 침(어느 쪽인지 모름)' % (cmd, n))
+                maybe['plugin:' + o].add('같은 이름의 /%s 명령을 %d번 침(어느 쪽인지 모름)' % (cmd, nin[cmd]))
     # 사람 세션 / 프로그램이 띄운 세션
     firsts = Counter(R['first_text'] for R in recs if not R['sub'] and R['inside'] and R['first_text'])
-    sessions, auto, starts, loaded = 0, Counter(), [], Counter()
+    sessions, auto, starts, loaded, empty = 0, Counter(), [], Counter(), 0
     for R in recs:
         if R['sub'] or not R['inside']:
+            continue
+        if not R['talk']:
+            empty += 1                     # 입력·응답이 없는 세션(열기만 함, /mcp 같은 관리 명령만)
             continue
         ent = str(R['entry'] or R['entry_any'] or '')
         prog = ent.startswith('sdk') or R['source'] == 'sdk'
@@ -390,7 +405,8 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     known = [t for t in first_ts_of.values() if t]
     cov['earliest_log'] = min(known).isoformat() if known else None
     cov['window_covered'] = bool(known) and min(known) <= begin
-    return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, auto_sessions=dict(sorted(auto.items())),
+    return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, empty_sessions=empty,
+                session_cwds=sorted({R['cwd'] for R in recs if R['cwd'] and R['inside']}), auto_sessions=dict(sorted(auto.items())),
                 all_program=bool(auto) and sessions == 0,
                 blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), uses=dict(sorted(uses.items())),
                 last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
@@ -400,39 +416,63 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
 
 
 # ---------------- 설치 정보 ----------------
+USER_FILES = set()   # run()이 채운다: 사용자·관리 설정 파일(프로젝트 것이 아님)
+
+
+def project_of(sf):
+    """설정 파일이 프로젝트 것이면 그 프로젝트 폴더(…/<프로젝트>/.claude/settings*.json), 아니면 None"""
+    if sf in USER_FILES:
+        return None
+    d = os.path.dirname(sf)
+    return os.path.dirname(d) if os.path.basename(d) == '.claude' else None
+
+
 def installed_plugins(plugins_json, settings_files):
-    """플러그인 이름 → {ids, enabled, paths, scopes, features, hook_files}. 켜짐은 설정 파일들의 enabledPlugins(나중 것이 이긴다)"""
-    enabled = {}
+    """플러그인 이름 → {ids, enabled, enabled_by, user_on, proj_on, paths, scopes, features, hook_files}.
+    켜짐은 범위별: 사용자·관리 설정(나중 것이 이김) 위에 프로젝트 설정이 그 프로젝트에서만 덮는다"""
+    enabled, enabled_by, proj_vals = {}, defaultdict(list), defaultdict(dict)
     for sf in settings_files:
         s = load_json(sf) or {}
         ep = s.get('enabledPlugins')
+        pd = project_of(sf)
         for k, v in (ep.items() if isinstance(ep, dict) else []):
-            enabled[str(k)] = bool(v)
+            if pd:
+                proj_vals[str(k)][pd] = bool(v)
+            else:
+                enabled[str(k)] = bool(v)
+            if v:
+                enabled_by[str(k)].append(sf)
     d = load_json(plugins_json) or {}
     out = {}
     pl = d.get('plugins') if isinstance(d.get('plugins'), dict) else {}
     for pid, recs in sorted(pl.items()):
         if not isinstance(recs, list):
             continue
-        P = out.setdefault(norm_server(pid.split('@', 1)[0]), dict(ids=[], enabled=False, paths=[], scopes=set()))
+        P = out.setdefault(norm_server(pid.split('@', 1)[0]), dict(ids=[], enabled=False, user_on=False, proj_on={}, enabled_by=[], paths=[], scopes=set()))
         P['ids'].append(pid)
-        P['enabled'] = P['enabled'] or enabled.get(pid, False)
+        P['user_on'] = P['user_on'] or enabled.get(pid, False)
+        for pd, v in proj_vals.get(pid, {}).items():
+            P['proj_on'][pd] = P['proj_on'].get(pd, False) or v
+        P['enabled'] = P['user_on'] or any(P['proj_on'].values())
+        P['enabled_by'] += enabled_by.get(pid, [])
         for r in recs:
             if isinstance(r, dict) and r.get('installPath'):
                 P['paths'].append(str(r['installPath']))
                 P['scopes'].add(str(r.get('scope') or 'user'))
     for k, v in sorted(enabled.items()):     # 설치 기록에 없어도 켜 둔 것
         if v:
-            P = out.setdefault(norm_server(k.split('@', 1)[0]), dict(ids=[], enabled=True, paths=[], scopes={'user'}))
-            P['enabled'] = True
+            P = out.setdefault(norm_server(k.split('@', 1)[0]), dict(ids=[], enabled=True, user_on=True, proj_on={}, enabled_by=[], paths=[], scopes={'user'}))
+            P['enabled'] = P['user_on'] = True
             if k not in P['ids']:
                 P['ids'].append(k)
+                P['enabled_by'] += enabled_by.get(k, [])
     for P in out.values():
         P['scopes'] = sorted(P['scopes'])
-        P['hook_files'], feats = [], set()
+        P['hook_files'], P['inline_hooks'], feats = [], [], set()
         for p in P['paths']:
-            hf, fs = _plugin_parts(p)
+            hf, fs, inl = _plugin_parts(p)
             P['hook_files'] += hf
+            P['inline_hooks'] += [(p, x) for x in inl]
             feats |= fs
         P['features'] = sorted(feats)
     return out
@@ -440,7 +480,7 @@ def installed_plugins(plugins_json, settings_files):
 
 def _plugin_parts(path):
     """플러그인 폴더 → (hook 정의 파일들, 부르지 않아도 도는 기능)"""
-    hf, f = [], set()
+    hf, f, inline = [], set(), []
     pj = load_json(os.path.join(path, '.claude-plugin', 'plugin.json')) or {}
     h = pj.get('hooks')
     cand = [os.path.join(path, 'hooks', 'hooks.json')]
@@ -449,6 +489,7 @@ def _plugin_parts(path):
             cand.append(os.path.normpath(os.path.join(path, x)))
         elif isinstance(x, dict) and x:
             f.add('hook')
+            inline.append(x)                # plugin.json에 바로 적은 hook 정의
     for c in cand:
         if os.path.isfile(c) and c not in hf:
             hf.append(c)
@@ -459,7 +500,11 @@ def _plugin_parts(path):
         f.add('출력 스타일')
     if pj.get('statusLine'):
         f.add('상태 줄')
-    return hf, f
+    if os.path.isdir(os.path.join(path, 'monitors')) or pj.get('monitors'):
+        f.add('감시(monitor)')
+    if pj.get('dependencies'):
+        f.add('다른 플러그인에 기댐')
+    return hf, f, inline
 
 
 def mcp_servers(claude_json, project_mcp_files=()):
@@ -508,17 +553,23 @@ def registered_hooks(plugins, settings_files, project_dirs=()):
     """실제로 등록된 hook 목록: [{owner, file, event, matcher, if, text, scripts}] 와 읽지 못한 설정 파일"""
     hooks, unread = [], []
 
-    def add(owner, file, defn, root=None, proj=None):
+    def add(owner, file, defn, root=None, proj=None, plugin=None):
         for ev, mt, x in _hook_entries(defn):
             parts = [str(x.get('command') or '')] + [str(a) for a in (x.get('args') or []) if isinstance(x.get('args'), list)]
             text = _expand(' '.join(parts), root, proj)
-            scripts = sorted({t for t in re.findall(r'[^\s\'"`;|&<>()]+', text) if '/' in t and os.path.isfile(t)})
+            toks = re.findall(r'"([^"]+)"|\'([^\']+)\'|([^\s\'"`;|&<>()]+)', text)
+            paths = [a or b or c for a, b, c in toks]
+            if proj:
+                paths += [os.path.join(proj, p) for p in paths if p and not os.path.isabs(p)]
+            scripts = sorted({t for t in paths if '/' in t and os.path.isfile(t)})
             hooks.append(dict(owner=owner, file=file, event=ev, matcher=mt, cond=x.get('if'), status=str(x.get('statusMessage') or ''),
-                              text=text, scripts=scripts, root=root))
+                              text=text, scripts=scripts, root=root, project=proj, plugin=plugin))
 
     for name, P in sorted(plugins.items()):
         if not P['enabled']:
             continue
+        for root, inl in P.get('inline_hooks', []):
+            add('plugin:' + name, os.path.join(root, '.claude-plugin', 'plugin.json'), {'hooks': inl}, root, plugin=name)
         for hf in P['hook_files']:
             d = load_json(hf)
             if d is None:
@@ -528,7 +579,7 @@ def registered_hooks(plugins, settings_files, project_dirs=()):
             for p in P['paths']:
                 if hf.startswith(p):
                     root = p
-            add('plugin:' + name, hf, d, root)
+            add('plugin:' + name, hf, d, root, plugin=name)
     for sf in settings_files:
         if not os.path.exists(sf):
             continue
@@ -536,12 +587,23 @@ def registered_hooks(plugins, settings_files, project_dirs=()):
         if d is None:
             unread.append(sf)
             continue
-        proj = None
-        for pd in project_dirs:
-            if sf.startswith(os.path.join(pd, '.claude') + os.sep):
-                proj = pd
-        add('설정:' + sf, sf, d, None, proj)
+        add('설정:' + sf, sf, d, None, project_of(sf))
     return hooks, unread
+
+
+def applies(h, cwd, plugins):
+    """그 hook이 그 폴더의 세션에 걸리는가: 프로젝트 설정 hook은 그 프로젝트 안에서만, 플러그인 hook은 그 폴더에서 켜져 있을 때만"""
+    c = (cwd or '').rstrip('/') + '/'
+    if h.get('project') and not c.startswith(h['project'].rstrip('/') + '/'):
+        return False
+    if h.get('plugin'):
+        P = plugins.get(h['plugin']) or {}
+        on = P.get('user_on', P.get('enabled', False))
+        for pd, v in sorted((P.get('proj_on') or {}).items(), key=lambda x: len(x[0])):
+            if c.startswith(pd.rstrip('/') + '/'):
+                on = v
+        return on
+    return True
 
 
 def _matches(h, event, tool, command):
@@ -559,7 +621,9 @@ def _matches(h, event, tool, command):
     if isinstance(cond, str):
         m = re.match(r'(\w+)\((.*)\)$', cond.strip())
         parts = [p.strip() for p in re.split(r'&&|\|\||;|\||\n', command or '') if p.strip()]   # "cd x && git push"도 그 부분으로
-        if m and (m.group(1) != tool or (command and not any(fnmatch.fnmatchcase(p, m.group(2)) for p in parts))):
+        pat = m.group(2) if m else ''
+        pat = pat[:-2] + '*' if pat.endswith(':*') else pat          # 권한 규칙 꼴 "git push:*" = 그 접두로 시작
+        if m and (m.group(1) != tool or (command and not any(fnmatch.fnmatchcase(p, pat) for p in parts))):
             return False
     return True
 
@@ -663,29 +727,58 @@ def text_found_in(text, plugins, hooks, cache):
     t = (text or '').strip()
     if len(t) < 6 or t.lower() in GENERIC:
         return []
-    out = set()
-    for name, P in plugins.items():
-        if P['enabled']:
-            for p in _plugin_scripts(P['paths'], cache):
-                if t in _read(p, cache):
-                    out.add(p)
-    for h in hooks:
-        if h['owner'].startswith('설정:'):
+    def look(t):
+        out = set()
+        for name, P in plugins.items():
+            if P['enabled']:
+                for p in _plugin_scripts(P['paths'], cache):
+                    if t in _read(p, cache):
+                        out.add(p)
+        for h in hooks:
             if t in h['text'] or t == h['status']:
                 out.add(h['file'])
             for sc in h['scripts']:
                 if t in _read(sc, cache):
                     out.add(sc)
-    return sorted(out)
+        return sorted(out)
+    return look(t)
+
+
+def text_found_prefix(text, plugins, hooks, cache):
+    """글 전체가 없을 때(코드가 조각을 이어 붙여 만든 글): 앞 두세 낱말(12자 이상)이 든 파일"""
+    words = (text or '').split()
+    for k in (3, 2):
+        p = ' '.join(words[:k])
+        if len(p) >= 12 and p != text:
+            r = text_found_in(p, plugins, hooks, cache)
+            if r:
+                return p, r
+    return None, []
 
 
 CAUTION = '기록으로 알 수 없는 것: 다른 플러그인이 이것에 기대는지, 관리자·팀 설정이 켰는지, 다른 기기·웹에서 쓰는지'
+HOOK_LIMITS = '등록 목록에 없을 수 있는 곳: skill·agent 앞머리의 hook, 원격·MDM 관리 설정, --settings로 넘긴 hook, SDK 코드 안의 hook'
+KNOWN_LIMITS = [
+    'skill·agent 앞머리(frontmatter)에 적은 hook, 원격·MDM 관리 설정, SDK 코드 안의 hook은 읽지 않습니다.',
+    '플러그인 사이의 의존(다른 플러그인이 기대는지)은 알 수 없습니다.',
+    '웹·데스크톱 앱·다른 기기에서 쓴 것은 이 PC의 기록에 없습니다.',
+    'Windows는 확인하지 않았습니다.',
+    '이 PC에서 본 적 없는 기록 꼴은 세지 못할 수 있습니다(읽은 파일·건너뛴 줄 수를 함께 봅니다).',
+]
+EVENT_NOTE = {'Stop': 'Claude가 답을 끝내려 할 때 hook이 다시 하게 했습니다.', 'SubagentStop': '하위 에이전트가 끝내려 할 때 hook이 다시 하게 했습니다.',
+              'UserPromptSubmit': '사람이 보낸 글을 hook이 막았습니다.'}
+
+
+def _in_dir(p, root):
+    return bool(root) and (p == root or p.startswith(root.rstrip('/') + '/'))
 
 
 def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None, app_usage=None, synced=()):
     """단정하지 않는다(사람 결정 2026-12-22). 항목마다 사실과 근거, 주의할 점만. 판단은 사용자가 한다"""
     cache = {} if cache is None else cache
     app_usage = app_usage or {}
+    cov = S['coverage']
+    span = None if cov.get('window_covered') else '대화 기록은 %s부터만 있어 요청한 %d일을 다 덮지 못함' % ((cov.get('earliest_log') or '?')[:10], S['days'])
     rx = []
     groups = defaultdict(list)
     for b in S['blocks']:
@@ -693,22 +786,31 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
     for (ev, title, cmd), bs in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0])):
         cands = set()
         for b in bs:
-            cands |= {h['owner'] for h in hooks if _matches(h, ev, b[2], b[7])}
+            cands |= {h['owner'] for h in hooks if applies(h, b[8], plugins) and _matches(h, ev, b[2], b[7])}
+        found = text_found_in(cmd or title, plugins, hooks, cache)
+        pre, pfound = (None, []) if found else text_found_prefix(title, plugins, hooks, cache)
         rx.append(dict(kind='block', title=title or '(이유 없이 막음)', event=ev, command=cmd or None, count=len(bs), conf='실측',
                        by_tool=sorted(Counter(b[2] for b in bs).items(), key=lambda x: (-x[1], x[0])),
                        by_project=sorted(Counter(b[1] for b in bs).items(), key=lambda x: (-x[1], x[0])),
                        recent=[list(b[:4]) for b in bs[-3:]],
-                       found_in=text_found_in(cmd or title, plugins, hooks, cache),
-                       registered=sorted(cands), unread_settings=unread,
+                       found_in=found, found_prefix=pre, found_prefix_in=pfound,
+                       found_note=None if (found or pfound) else '이 글이 든 파일을 찾지 못함(코드가 조각을 이어 만든 글이거나, 읽지 못한 곳에 있을 수 있음)',
+                       registered=sorted(cands), registered_note=None if cands else '이 때·도구에 걸리게 등록된 hook을 찾지 못함',
+                       unread_settings=unread, limits=HOOK_LIMITS,
                        note='막는 hook은 실수를 지키는 장치일 수 있습니다. "들어 있는 파일"은 그 글이 있는 곳일 뿐, 막은 곳이라고 단정하지 않습니다.'))
     ag = defaultdict(list)
     for b in S['answer_blocks']:
         ag[(b[2], b[3])].append(b)
     for (ev, name), bs in sorted(ag.items(), key=lambda x: (-len(x[1]), x[0])):
-        rx.append(dict(kind='answer_block', title=(name if len(name) <= 60 else '(%s hook)' % ev), event=ev, count=len(bs), conf='실측',
-                       sample=bs[-1][4], found_in=text_found_in(name, plugins, hooks, cache),
-                       note='Claude가 답을 끝내려 할 때 hook이 다시 쓰게 했습니다. 일부러 둔 검사라면 그대로 두세요.'))
+        regs = sorted({h['owner'] for h in hooks if h['event'] == ev})
+        found = text_found_in(name, plugins, hooks, cache)
+        rx.append(dict(kind='answer_block', title=(name if len(name) <= 60 else '(%s hook)' % ev), command=name or None, event=ev, count=len(bs), conf='실측',
+                       sample=bs[-1][4], found_in=found, registered=regs, limits=HOOK_LIMITS,
+                       found_note=None if found else '이 이름이 든 파일을 찾지 못함',
+                       note=EVENT_NOTE.get(ev, '%s 때 hook이 Claude를 다시 하게 했습니다.' % ev)))
     saved = {r['source']: r for r in (ab or {}).get('rows', [])}
+    blk_files = [(f, r['count']) for r in rx if r['kind'] == 'block' for f in r['found_in']]
+    names = {s[7:] for s in S['loaded'] if s.startswith('plugin:')} & {s[4:] for s in S['loaded'] if s.startswith('mcp:')}
     for s, n in S['loaded'].items():
         if S['uses'].get(s, 0) or S['invoked'].get(s, 0):
             continue
@@ -720,20 +822,28 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
         facts, notes = [], []
         if S['last_used'].get(s):
             facts.append('대화 기록상 마지막 사용 %s' % S['last_used'][s][:10])
-        h = hist_trace(s, hist)
-        if h:
-            facts.append('입력 기록에 흔적(마지막 %s)' % h)
-        au = app_usage.get(s)
-        if au:
-            facts.append('앱이 센 사용 %s번, 마지막 %s(hook 실행이 섞여 셀 수 있음)' % (au[0], au[1] or '?'))
+        cmd_t, men_t = hist_trace(s, hist)
+        if cmd_t:
+            facts.append('입력 기록에 이 이름의 /명령을 친 흔적(마지막 %s)' % cmd_t)
+        if men_t:
+            facts.append('입력 기록에 이름이 나옴(마지막 %s, 쓴 것인지는 모름)' % men_t)
+        for label, c, day in app_usage.get(s, []):
+            facts.append('앱이 남긴 %s: %s번, 마지막 %s(기간과 무관한 누적 값, 지금도 바뀜)' % (label, c, day or '?'))
         if P:
+            hits = sum(c for f, c in blk_files if any(_in_dir(f, p) for p in P['paths']))
+            if hits:
+                facts.append('이 플러그인 파일에 이 기간 막힘 글이 있음(막힘 %d번)' % hits)
             notes += ['%s 있음(부르지 않아도 돎, 끄면 함께 꺼짐)' % f for f in P['features']]
             if len(P['ids']) > 1:
                 notes.append('같은 이름 플러그인이 %d개(%s)' % (len(P['ids']), ', '.join(P['ids'])))
-            if any(sc != 'user' for sc in P['scopes']):
-                notes.append('프로젝트 범위로 설치됨')
+            if any(sc != 'user' for sc in P['scopes']) or not P.get('user_on', True):
+                notes.append('프로젝트 범위로 켜짐')
+            if P.get('enabled_by'):
+                notes.append('켠 설정: %s' % ', '.join(sorted(set(P['enabled_by']))))
             if s[7:] in synced:
                 notes.append('claude.ai에서 받은 같은 이름 플러그인도 있음(하나를 꺼도 같은 기능이 남을 수 있음)')
+        if s.split(':', 1)[1] in names:
+            notes.append('같은 이름의 플러그인과 MCP 서버가 함께 있음(명령이 어느 쪽 것인지 섞일 수 있음)')
         if S['injected'].get(s):
             notes.append('세션 시작 글을 %d번 넣음' % S['injected'][s])
         notes += S['maybe'].get(s, [])
@@ -741,6 +851,8 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
             notes.append('claude.ai 계정 연결: 웹·데스크톱에서 쓴 것은 이 PC 기록에 없음. 끄면 계정 전체에 적용될 수 있음')
         elif s.startswith('mcp:') and servers.get(s[4:], ('', 'user'))[1] != 'user':
             notes.append('프로젝트에만 넣은 서버')
+        if span:
+            notes.append(span)
         m = saved.get(s) or {}
         rx.append(dict(kind='idle', source=s, title=s, sessions_loaded=n, sessions=S['sessions'], uses=0, conf_uses='실측',
                        facts=facts, notes=notes + [CAUTION], saved=m.get('saved'),
@@ -749,19 +861,22 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
 
 
 def hist_trace(s, hist):
-    """입력 기록에서 그 출처를 쓴(또는 말한) 흔적: '/이름:'·'/mcp__서버__' 명령이나 이름 언급의 마지막 날짜"""
+    """입력 기록의 흔적: (이 이름의 /명령을 친 마지막 날짜, 이름이 나온 마지막 날짜). 설치·관리 명령은 빼고"""
     name = s.split(':', 1)[1]
-    pats = ['/%s:' % name, '/mcp__%s__' % name] if s.startswith('plugin:') or s.startswith('mcp:') else []
-    words = [name] if len(name) >= 3 and not name.startswith('claude_ai_') else [name.replace('claude_ai_', '').replace('_', ' ')]
-    last = None
+    pats = ['/%s:' % name.lower(), '/mcp__%s__' % name.lower()]
+    word = name.replace('claude_ai_', '').replace('_', ' ').lower()
+    last_cmd = last_men = None
     for t, txt in hist:
         low = txt.lower()
         if re.match(r'\s*/(plugin|mcp|reload-plugins|config)\b', low):
             continue                       # 설치·관리 명령은 쓴 흔적이 아니다
-        if any(p.lower() in low for p in pats) or any(re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(w.lower()), low) for w in words if len(w) >= 3):
-            if t and (last is None or t > last):
-                last = t
-    return last.date().isoformat() if last else None
+        if t is None:
+            continue
+        if any(p in low for p in pats) or re.match(r'\s*/%s(\s|$)' % re.escape(name.lower()), low):
+            last_cmd = max(filter(None, [last_cmd, t]))
+        elif len(word) >= 3 and re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(word), low):
+            last_men = max(filter(None, [last_men, t]))
+    return (last_cmd.date().isoformat() if last_cmd else None, last_men.date().isoformat() if last_men else None)
 
 
 def settings_files_for(config, cwds):
@@ -769,32 +884,37 @@ def settings_files_for(config, cwds):
     fs = [os.path.join(config, 'settings.json'), os.path.join(config, 'settings.local.json')]
     for c in cwds:
         fs += [os.path.join(c, '.claude', 'settings.json'), os.path.join(c, '.claude', 'settings.local.json')]
-    fs += ['/Library/Application Support/ClaudeCode/managed-settings.json', '/etc/claude-code/managed-settings.json']
+    fs += MANAGED
     return fs
 
 
+MANAGED = ['/Library/Application Support/ClaudeCode/managed-settings.json', '/etc/claude-code/managed-settings.json']
+
+
+def _day(ms):
+    try:
+        return datetime.fromtimestamp(num(ms) / 1000, timezone.utc).date().isoformat() if num(ms) else None
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def app_usage(claude_json, plugins):
-    """~/.claude.json에 앱이 남긴 사용 기록(pluginUsage·skillUsage): 출처 → (횟수, 마지막 날짜)"""
+    """~/.claude.json에 앱이 남긴 사용 기록: 출처 → [(무슨 기록, 횟수, 마지막 날짜)]. 서로 다른 기록을 섞어 더하지 않는다"""
     d = load_json(claude_json) or {}
-    out = {}
+    out = defaultdict(list)
     pu = d.get('pluginUsage') if isinstance(d.get('pluginUsage'), dict) else {}
-    for pid, v in pu.items():
+    for pid, v in sorted(pu.items()):
         if isinstance(v, dict):
-            ms = num(v.get('lastUsedAt'))
-            out['plugin:' + norm_server(str(pid).split('@', 1)[0])] = (num(v.get('usageCount')), datetime.fromtimestamp(ms / 1000, timezone.utc).date().isoformat() if ms else None)
+            out['plugin:' + norm_server(str(pid).split('@', 1)[0])].append(('플러그인 기록(%s)' % pid, num(v.get('usageCount')), _day(v.get('lastUsedAt'))))
     su = d.get('skillUsage') if isinstance(d.get('skillUsage'), dict) else {}
-    for sk, v in su.items():
+    for sk, v in sorted(su.items()):
         if isinstance(v, dict) and ':' in str(sk):
-            key = 'plugin:' + norm_server(str(sk).split(':', 1)[0])
-            ms = num(v.get('lastUsedAt'))
-            day = datetime.fromtimestamp(ms / 1000, timezone.utc).date().isoformat() if ms else None
-            c, d0 = out.get(key, (0, None))
-            out[key] = (c + num(v.get('usageCount')), max(filter(None, [d0, day]), default=None))
-    return out
+            out['plugin:' + norm_server(str(sk).split(':', 1)[0])].append(('skill 기록(%s)' % sk, num(v.get('usageCount')), _day(v.get('lastUsedAt'))))
+    return dict(out)
 
 
-def measure_candidates(rx, servers):
-    """실측 대상: 부른 기록이 없는 것 중 빈 폴더에서 잴 수 있는 것(사용자 범위). 프로젝트 범위는 재지 않음"""
+def measure_candidates(rx, servers, plugins=None):
+    """실측 대상: 부른 기록이 없는 것 중 빈 폴더에서 잴 수 있는 것 — 사용자 범위로 켠 플러그인·사용자 MCP. 프로젝트·관리자 범위는 재지 않음"""
     out = []
     for r in rx:
         if r['kind'] != 'idle':
@@ -802,16 +922,31 @@ def measure_candidates(rx, servers):
         s = r['source']
         if s.startswith('mcp:') and servers.get(s[4:], ('', 'user'))[1] != 'user':
             continue
+        if s.startswith('plugin:') and plugins is not None:
+            P = plugins.get(s[7:]) or {}
+            if not P.get('user_on') or any(f in MANAGED for f in P.get('enabled_by', [])):
+                continue
         out.append(s)
     return out
+
+
+def find_claude_json(config):
+    """설정 폴더에 맞는 .claude.json: 그 폴더 안에 있으면 그것(CLAUDE_CONFIG_DIR·--config), 없으면 그 상위(기본 ~/.claude → ~/.claude.json)"""
+    inner = os.path.join(config, '.claude.json')
+    return inner if os.path.isfile(inner) else os.path.join(os.path.dirname(os.path.normpath(config)), '.claude.json')
 
 
 def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None):
     """config: Claude 설정 폴더(기본 ~/.claude, CLAUDE_CONFIG_DIR). 결과 dict"""
     pdir = os.path.join(config, 'projects')
+    if not glob.glob(os.path.join(pdir, '*', '*.jsonl')):
+        raise ValueError('읽을 대화 기록이 없습니다: %s (Claude 설정 폴더가 맞는지 확인하세요 — --config 또는 CLAUDE_CONFIG_DIR)' % pdir)
+    if days <= 0 or days > 3650:
+        raise ValueError('기간(--days)은 1~3650일이어야 합니다: %r' % days)
+    USER_FILES.clear()
+    USER_FILES.update([os.path.join(config, 'settings.json'), os.path.join(config, 'settings.local.json')] + MANAGED)
+    cj = claude_json or find_claude_json(config)
     plugins0 = installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), settings or [os.path.join(config, 'settings.json')])
-    cj = claude_json or (os.path.join(config, '.claude.json') if os.environ.get('CLAUDE_CONFIG_DIR') and os.path.isfile(os.path.join(config, '.claude.json'))
-                         else os.path.join(os.path.dirname(os.path.normpath(config)), '.claude.json'))
     S = scan(pdir, days, until, plugins0.keys(), mcp_servers(cj).keys())
     sfiles = settings or settings_files_for(config, S['cwds'])
     plugins = installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), sfiles)
@@ -820,7 +955,8 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         if n.startswith('claude_ai_') and n not in servers:
             servers[n] = (orig, 'user')
     hooks, unread = registered_hooks(plugins, sfiles, S['cwds'])
-    hist = read_history(history or os.path.join(config, 'history.jsonl'))
+    hp = history or os.path.join(config, 'history.jsonl')
+    hist = read_history(hp)
     cache = {}
     au = app_usage(cj, plugins)
     synced = set()
@@ -831,16 +967,30 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     rx = prescriptions(S, plugins, servers, hooks, unread, hist, None, cache, au, synced)
     ab = None
     if do_measure:
-        cands = measure_candidates(rx, servers)
-        ab = measure(cands, plugins, servers, runner)
+        ab = measure(measure_candidates(rx, servers, plugins), plugins, servers, runner)
         rx = prescriptions(S, plugins, servers, hooks, unread, hist, ab, cache, au, synced)
     for t, n in sorted(S['auto_sessions'].items()):
         if n >= AUTO_REPEAT:
             rx.append(dict(kind='auto', title=t, found_in=text_found_in(t[:30], plugins, hooks, cache), count=n, conf='실측',
-                           how='프로그램이 Claude를 따로 실행한 횟수입니다. 이 실행에도 사용량이 듭니다. 띄운 곳의 설정을 보세요.'))
+                           note='프로그램이 Claude를 따로 실행한 횟수입니다. 이 실행에도 사용량이 듭니다. "들어 있는 파일"은 그 첫 글이 있는 곳일 뿐입니다.'))
     order = {'block': 0, 'answer_block': 1, 'idle': 2, 'auto': 3}
     rx.sort(key=lambda r: (order[r['kind']], -(r.get('count') or 0), -(r.get('saved') or 0), -(r.get('sessions_loaded') or 0), r.get('source') or r.get('title') or ''))
-    return dict(scan=S, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread)
+    cov = S['coverage']
+    head = []
+    if not cov.get('listings'):
+        head.append('이 기록에는 세션 시작 목록이 남아 있지 않아, 무엇이 실렸는지(부른 기록 없는 플러그인·연결)를 알 수 없습니다.')
+    if not cov.get('window_covered'):
+        head.append('대화 기록은 %s부터만 있습니다. 요청한 %d일보다 짧습니다.' % ((cov.get('earliest_log') or '?')[:10], days))
+    if S['all_program']:
+        head.append('모든 세션이 프로그램(SDK 등)이 띄운 것이라 사람 세션 기준 숫자를 낼 수 없습니다. SDK 코드 안의 hook·설정은 이 기록으로 알 수 없습니다.')
+    if not hist:
+        head.append('입력 기록(%s)이 없어 오래전 사용 흔적은 보지 못했습니다.' % hp)
+    if cov.get('files_failed') or cov.get('lines_skipped'):
+        head.append('읽지 못한 기록 파일 %d개, 건너뛴 줄 %d개가 있습니다.' % (cov.get('files_failed', 0), cov.get('lines_skipped', 0)))
+    if unread:
+        head.append('읽지 못한 설정 파일: %s' % ', '.join(unread))
+    return dict(scan=S, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
+                read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 
 
 def main(argv=None):
@@ -856,9 +1006,15 @@ def main(argv=None):
     try:
         if a.measure and not a.yes:
             res = run(a.config, a.days, a.until)
-            cands = measure_candidates(res['rx'], {})
+            P = installed_plugins(os.path.join(a.config, 'plugins', 'installed_plugins.json'), res['read']['settings'])
+            servers = mcp_servers(res['read']['claude_json'], [os.path.join(c, '.mcp.json') for c in res['scan']['cwds']])
+            for n, orig in res['scan']['server_names'].items():
+                if n.startswith('claude_ai_') and n not in servers:
+                    servers[n] = (orig, 'user')
+            cands = measure_candidates(res['rx'], servers, P)
             plan = measure_plan(cands)
-            print('실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). hook은 끄고, 기록은 남기지 않습니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
+            print('실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 hook은 끄고(관리자 설정의 hook은 꺼지지 않을 수 있음), '
+                  '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
                   % (plan['runs'], len(cands), ', '.join(cands) or '없음'))
             return
         res = run(a.config, a.days, a.until, a.measure)
@@ -867,6 +1023,8 @@ def main(argv=None):
     json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1, default=str)
     s = res['scan']
     print(json.dumps(dict(sessions=s['sessions'], auto=sum(s['auto_sessions'].values()), start_median=s['start_median'], blocks=len(s['blocks']), rx=len(res['rx'])), ensure_ascii=False))
+    for h in res['notices']:
+        print('알림:', h)
 
 
 if __name__ == '__main__':

@@ -78,6 +78,7 @@ def build(root):
     P = os.path.join(C, 'projects')
     H = os.path.join(root, 'home')
     PROJ = os.path.join(root, 'proj')
+    PROJ2 = os.path.join(root, 'proj2')
     os.environ['AD_TEST_HOME'] = H
     s1 = [user(IN, '시작', cwd=PROJ)] + LISTS(IN) + [
         asst(IN, [('t1', 'Write', {'file_path': '/a/x.py'}), ('t2', 'Edit', {'file_path': '/a/y.md'})], usage=U(1000), uid='s1-a1'),
@@ -99,7 +100,9 @@ def build(root):
         asst(IN, [('h1', 'Bash', {'command': 'tmux'}), ('h2', 'Bash', {'command': 'x'}), ('h3', 'Bash', {'command': 'git push'}),
                   ('h4', 'Bash', {'command': 'rm -rf a'}), ('h5', 'Bash', {'command': 'y'}), ('h6', 'Edit', {'file_path': '/a/z'}),
                   ('h7', 'Bash', {'command': 'cd /a && git push origin main'}), ('h8', 'Bash', {'command': 'w'}), ('h9', 'Bash', {'command': 'v'}),
-                  ('h10', 'Bash', {'command': 'u'}), ('h11', 'Bash', {'command': 't'})], usage={'input_tokens': 'n/a'}),
+                  ('h10', 'Bash', {'command': 'u'}), ('h11', 'Bash', {'command': 't'}),
+                  ('h12', 'Bash', {'command': 'cd /a && git push origin main'}), ('h13', 'Bash', {'command': 's'}), ('h14', 'Bash', {'command': 'r'}),
+                  ('h15', 'Write', {'file_path': '/a/f0.py'}), ('h16', 'Write', {'file_path': '/a/f1.py'}), ('h17', 'Write', {'file_path': '/b/f2.md'})], usage={'input_tokens': 'n/a'}),
         res(IN, ('h1', 'PreToolUse:Bash hook error: [Hook] tmux 안에서 실행하세요', True),
             ('h2', 'PreToolUse:Bash hook error: Blocked by hook', True),
             ('h3', 'PreToolUse:Bash hook error: [%s/guard.sh]: main으로 push 금지' % H, True),
@@ -110,7 +113,13 @@ def build(root):
             ('h8', 'PreToolUse:Bash hook error: [No Main Push] main 금지', True),
             ('h9', 'PreToolUse:Bash hook error: [Proj Rule] 프로젝트 규칙', True),
             ('h10', 'PreToolUse:Bash hook error: [Home Rule] 홈 규칙', True),
-            ('h11', 'PreToolUse:Bash hook error: [Twin Rule] 둘 다 가진 글', True)),
+            ('h11', 'PreToolUse:Bash hook error: [Twin Rule] 둘 다 가진 글', True),
+            ('h12', 'PreToolUse:Bash hook error: main branch 직접 push는 막혀 있습니다. 대신 PR', True),
+            ('h13', 'PreToolUse:Bash hook error: [Inline Guard] 막음', True),
+            ('h14', 'PreToolUse:Bash hook error: [Push Guard] main 금지', True),
+            ('h15', 'PreToolUse:Write hook error: [Path Gate] Before creating /a/f0.py, present facts (denial #3 this session)', True),
+            ('h16', 'PreToolUse:Write hook error: Before creating /a/f1.py, present facts (denial #4 this session)', True),
+            ('h17', 'PreToolUse:Write hook error: Before creating /b/f2.md, present facts', True)),
         att(IN, {'type': 'hook_blocking_error', 'hookName': 'Stop', 'hookEvent': 'Stop', 'blockingError': {'blockingError': '한국어로 다시 쓰세요. 이유', 'command': '한국어 답인지 확인'}}),
         res(IN, ('t1', GATE, True)),                                   # 같은 호출 id의 막힘을 다른 줄에 또
         dict(res(IN, ('nt1', GATE, True)), timestamp=None),           # 시각 없는 줄
@@ -145,6 +154,11 @@ def build(root):
     # 옛 꼴(promptSource 없음): 같은 /명령을 인자만 바꿔 세 번 시작 → 사람 세션(명령으로 시작한 글은 반복 기준에서 뺌)
     for i in range(3):
         jl(f'{P}/-u-gamma/cmd{i}.jsonl', [user(IN, '<command-message>aif:work</command-message>\n<command-name>/aif:work</command-name>\n<command-args>task-%d</command-args>' % i)])
+    # 빈 세션·관리 명령만 친 세션: 사람 세션으로 세지 않음
+    jl(f'{P}/-u-gamma/empty1.jsonl', [att(IN, {'type': 'hook_success'})])
+    jl(f'{P}/-u-gamma/empty2.jsonl', [user(IN, '<command-name>/mcp</command-name>')])
+    # 다른 프로젝트(PROJ2): 거기 설정의 hook은 PROJ에서 일어난 막힘에 걸리지 않음, 거기서만 끈 플러그인은 PROJ에선 켜짐
+    jl(f'{P}/-u-p2/s6.jsonl', [user(IN, '두 번째 프로젝트', cwd=PROJ2), asst(IN, usage=U(1500), cwd=PROJ2)])
     # 프로그램이 띄운 세션 ②: 사람이 맡긴 무인 작업 — 실제 사용·막힘은 센다
     jl(f'{P}/-u-beta/job.jsonl', [user(IN, '무인 실행: 대시보드 고쳐', entry='sdk-cli'), asst(IN, [('j1', 'mcp__srvauto__go', {}), ('j2', 'Write', {})], usage=U(30000), entry='sdk-cli'),
                                  res(IN, ('j2', GATE, True), entry='sdk-cli')])
@@ -176,7 +190,13 @@ def build(root):
         'aaa': {'tests/gate.test.js': "'Gate Keeper'"},
         'offp': {'hooks/hooks.json': pre('*'), 'g.js': "'main으로 push 금지' 'Gate Keeper'"},
         'tool@a': {}, 'tool@b': {},
+        'colon': {'hooks/hooks.json': json.dumps({'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'if': 'Bash(git push:*)', 'command': 'node x.js'}]}]}),
+                  'x.js': "const a='main branch 직접 push'; m=a+'는 막혀 있습니다'"},
+        'inl': {'g.js': "'[Inline Guard] 막음'"},
+        'realg': {'hooks/hooks.json': json.dumps({'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': "echo '[Push Guard] main 금지' >&2; exit 2"}]}]})},
+        'projoff': {'hooks/hooks.json': pre('Bash')}, 'projon': {'hooks/hooks.json': pre('Bash')},
     }
+    plugin_json['inl'] = {'name': 'inl', 'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'node ${CLAUDE_PLUGIN_ROOT}/g.js'}]}]}}
     plugin_json['comp'] = {'name': 'comp', 'hooks': './plugin/hooks/hooks.json'}
     for name, files in spec.items():
         pid = name if '@' in name else name + '@mkt'
@@ -192,16 +212,19 @@ def build(root):
     w(os.path.join(H, 'guard2.sh'), "echo '[Home Rule] 홈 규칙'")
     en = {pid: True for pid in paths}
     en['offp@mkt'] = False
+    en['projon@mkt'] = False
     w(os.path.join(C, 'settings.json'), json.dumps({'enabledPlugins': en, 'hooks': {
         'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'bash %s/guard.sh' % H},
                                                      {'type': 'command', 'command': "jq . && { echo '[No Main Push] main 금지' >&2; exit 2; }"},
                                                      {'type': 'command', 'command': 'bash $AD_TEST_HOME/guard2.sh'}]}],
         'Stop': [{'hooks': [{'type': 'command', 'command': 'python3 k.py', 'statusMessage': '한국어 답인지 확인'}, {'type': 'command', 'command': 'other'}]}]}}))
     w(os.path.join(C, 'settings.local.json'), json.dumps({'enabledPlugins': ['모양이 틀린 값']}))
-    w(os.path.join(PROJ, '.claude', 'settings.json'), json.dumps({'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'bash ${CLAUDE_PROJECT_DIR}/rule.sh'}]}]}}))
+    w(os.path.join(PROJ, '.claude', 'settings.json'), json.dumps({'enabledPlugins': {'projon@mkt': True}, 'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'bash ${CLAUDE_PROJECT_DIR}/rule.sh'}]}]}}))
     w(os.path.join(PROJ, 'rule.sh'), "echo '[Proj Rule] 프로젝트 규칙'")
+    w(os.path.join(PROJ2, '.claude', 'settings.json'), json.dumps({'enabledPlugins': {'projoff@mkt': False},
+        'hooks': {'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': 'echo p2'}]}]}}))
     w(os.path.join(C, 'plugins', 'synced', 'acct', 'x1', '.claude-plugin', 'plugin.json'), json.dumps({'name': 'histp'}))
-    w(os.path.join(root, '.claude.json'), json.dumps({'pluginUsage': {'quiet@mkt': {'usageCount': 5, 'lastUsedAt': 1796000000000}},
+    w(os.path.join(root, '.claude.json'), json.dumps({'pluginUsage': {'quiet@mkt': {'usageCount': 5, 'lastUsedAt': 1796000000000}, 'quiet@inline': {'usageCount': 2, 'lastUsedAt': 1e20}},
                                                       'mcpServers': {'srv': {}, 'usedsrv': {}, 'docs': {}, 'notes': {}, 'srv2': {}, 'mentioned': {}},
                                                       'projects': {'/a': {'mcpServers': {'my-srv': {}, 'projsrv': {}}}}}))
     return C, bad
@@ -226,7 +249,7 @@ def main():
     C, bad = build(root)
     calls = []
     runner = fake_runner(calls, {'"plain@mkt": false': 7000, 'claude.ai Canva': 9000, '"srv"': 9900})
-    st = [os.path.join(C, 'settings.json'), os.path.join(C, 'settings.local.json'), os.path.join(root, 'proj', '.claude', 'settings.json')]
+    st = [os.path.join(C, 'settings.json'), os.path.join(C, 'settings.local.json'), os.path.join(root, 'proj', '.claude', 'settings.json'), os.path.join(root, 'proj2', '.claude', 'settings.json')]
     R = D.run(C, days=30, until=UNTIL, do_measure=True, runner=runner, settings=st)
     S = R['scan']
     B = S['blocks']
@@ -242,7 +265,7 @@ def main():
     cases = [
         # 막힘
         ('B01', '한 줄의 동시 막힘을 모두 셈(Gate Keeper: 동시 2 + 무인 작업 1 + 하위 에이전트 1)', by_title.get('Gate Keeper') == 4),
-        ('B02', '명령 출력·Claude 글·사람 글 속 hook 글, 실행 뒤(PostToolUse) 알림은 막힘 아님', len(B) == 14 and 'Lint Note' not in by_title),
+        ('B02', '명령 출력·Claude 글·사람 글 속 hook 글, 실행 뒤(PostToolUse) 알림은 막힘 아님', len(B) == 20 and 'Lint Note' not in by_title),
         ('B03', 'API 요청 사본·같은 호출 id의 재기록·시각 없는 줄·이어 연 세션 복사본은 다시 세지 않음', sum(1 for b in B if b[4] == 'Gate Keeper' and b[1] == '-u-alpha') == 2),
         ('B04', '등록된 hook 목록·글이 든 파일: 꺼진 플러그인·tests 폴더는 넣지 않음', 'plugin:offp' not in blk['Gate Keeper']['registered'] and not any('offp' in p or '/tests/' in p for p in blk['Gate Keeper']['found_in'])),
         ('B05', '막을 때 나온 글이 든 파일을 보여 줌(도구가 달라도 제목별 항목 하나)', [p.split('/')[-1] for p in blk['Gate Keeper']['found_in']] == ['gate.js'] and sum(1 for r in rx if r.get('title') == 'Gate Keeper') == 1 and dict(blk['Gate Keeper']['by_tool']).get('Write') == 3),
@@ -270,17 +293,27 @@ def main():
         ('U10', '점(.) 든 플러그인 이름: 목록·설치가 같은 키', S['loaded'].get('plugin:my_tool') and kinds.get('plugin:my_tool') == 'idle'),
         # 세션
         ('S01', '프로그램이 띄운 세션: sdk든 앱이든 같은 첫 글 3번이면 따로, 무인 작업의 실제 사용·막힘은 셈', sum(S['auto_sessions'].values()) == 4 and S['uses'].get('mcp:srvauto') == 1 and '같은 요청을 다시' not in S['auto_sessions']),
-        ('S02', '사람 세션 수(하위·옛 꼴 agent-*·프로그램 제외, 기간에 걸친 세션 포함, 이어 연 세션 포함)', S['sessions'] == 12),
-        ('S03', '시작 토큰: 기간 안에서 새로 시작한 세션의 첫 진짜 응답만(이어 연 세션은 이름 순서와 무관하게 제외)', sorted(S['starts']) == [1000, 2000, 3000, 4000, 4001, 4002] and S['start_median'] == 3500),
+        ('S02', '사람 세션 수(하위·옛 꼴 agent-*·프로그램 제외, 기간에 걸친 세션 포함, 이어 연 세션 포함)', S['sessions'] == 13),
+        ('S03', '시작 토큰: 기간 안에서 새로 시작한 세션의 첫 진짜 응답만(이어 연 세션은 이름 순서와 무관하게 제외)', sorted(S['starts']) == [1000, 1500, 2000, 3000, 4000, 4001, 4002] and S['start_median'] == 3000),
         ('S04', '실림: 사람 세션 수(기간 전에만 실린 목록도 그 세션이 기간 안이면 셈, 복사된 목록은 안 셈)', S['loaded'].get('plugin:gp') == 3 and S['loaded'].get('mcp:srv') == 2),
         ('S05', '같은 첫 글로 뜬 세션: 그 글이 든 파일을 보여 줌', any(r['kind'] == 'auto' and any(p.endswith('sum.js') for p in r['found_in']) and r['count'] == 3 for r in rx)),
         ('S06', '읽을 수 없는 기록 파일은 건너뛰고 세어 알림, 이상한 줄은 건너뜀', (S['coverage']['files_failed'] >= 1 or os.geteuid() == 0) and S['coverage']['lines_skipped'] >= 1),
         # 처방
         ('R01', 'hook 있는 플러그인·시작 글을 넣는 플러그인: 주의에 적음', 'hook 있음' in notes('plugin:gp') and '시작 글' in notes('plugin:quiet')),
         ('R02', '부른 기록 없는 켜진 플러그인·사용자 MCP·claude.ai 연결은 사실만(부른 0번·실린 세션 수)', all(kinds.get(k) == 'idle' and rxs[('idle', k)]['uses'] == 0 and rxs[('idle', k)]['sessions_loaded'] for k in ['plugin:plain', 'mcp:srv', 'mcp:claude_ai_Canva']) and facts('plugin:plain') == ''),
-        ('R08', '앱이 남긴 사용 기록(~/.claude.json)·claude.ai에서 받은 같은 이름 플러그인을 사실·주의로', '앱이 센 사용 5번' in facts('plugin:quiet') and 'claude.ai에서 받은 같은 이름' in notes('plugin:histp')),
+        ('R08', '앱이 남긴 사용 기록(~/.claude.json)·claude.ai에서 받은 같은 이름 플러그인을 사실·주의로', 'quiet@mkt): 5번' in facts('plugin:quiet') and 'quiet@inline): 2번' in facts('plugin:quiet') and 'claude.ai에서 받은 같은 이름' in notes('plugin:histp')),
         ('S07', '데스크톱 앱 사람 세션(origin 사람)·같은 /명령으로 시작한 세션은 사람 세션', '데스크톱에서 직접' not in str(S['auto_sessions']) and 'aif:work' not in str(S['auto_sessions'])),
         ('S08', '가장 이른 기록 날짜와 그것이 기간을 덮는지 알림', S['coverage']['earliest_log'].startswith('2026-10-01') and S['coverage']['window_covered'] is True),
+        ('N01', '빈 세션·관리 명령만 친 세션은 사람 세션 아님(따로 셈)', S['empty_sessions'] >= 2),
+        ('N02', '다른 프로젝트 설정의 hook은 그 막힘의 등록 목록에 없음, 거기서만 끈 플러그인은 이 프로젝트에선 있음', not any('proj2' in o for o in blk['Hook']['registered']) and 'plugin:projoff' in blk['Hook']['registered'] and 'plugin:projon' in blk['Hook']['registered']),
+        ('N03', '조각을 이어 만든 글: 앞 낱말이 든 파일을 따로 보여 줌', blk['main branch 직접 push는 막혀 있습니다']['found_in'] == [] and blk['main branch 직접 push는 막혀 있습니다']['found_prefix'] and any(p.endswith('x.js') for p in blk['main branch 직접 push는 막혀 있습니다']['found_prefix_in'])),
+        ('N04', 'if의 "git push:*" 꼴도 접두로 맞춤', 'plugin:colon' in blk['main branch 직접 push는 막혀 있습니다']['registered']),
+        ('N05', 'plugin.json에 바로 적은 hook도 등록 목록에', 'plugin:inl' in blk['Inline Guard']['registered'] and any(p.endswith('g.js') for p in blk['Inline Guard']['found_in'])),
+        ('N06', 'hooks.json 명령에 바로 쓴 글도 찾음', any(p.endswith('hooks.json') and 'realg' in p for p in blk['Push Guard']['found_in'])),
+        ('N07', '제목: 글 속 경로·(denial #N) 꼬리가 달라도 한 항목으로', by_title.get('Path Gate') == 1 and by_title.get('Before creating <경로>, present facts') == 2),
+        ('N08', '입력 기록: /명령 흔적과 이름 언급을 나눔', '/명령' in facts('plugin:histp') and '이름이 나옴' not in facts('plugin:histp') and '이름이 나옴' in facts('mcp:mentioned')),
+        ('N09', '답 막힘에 등록된 hook·명령 이름', 'plugin:sumr' in rxs[('answer_block', '한국어 답인지 확인')]['registered'] and rxs[('answer_block', '한국어 답인지 확인')]['command'] == '한국어 답인지 확인'),
+        ('N10', '알려진 한계·읽은 파일을 결과에 밝힘', R['known_limits'] and R['read']['claude_json'].endswith('.claude.json')),
         ('R03', '끌 수 없는 것(앱 도구·꺼 둔 플러그인)은 처방 없음', 'mcp:ccd_app' in S['loaded'] and 'mcp:ccd_app' not in kinds and 'plugin:offp' not in kinds),
         ('R04', '기간 전에 쓴 것·입력 기록 흔적은 사실로 날짜와 함께', '2026-10-01' in facts('plugin:oldp') and '입력 기록' in facts('plugin:histp') and '입력 기록' in facts('mcp:mentioned')),
         ('R05', 'claude.ai 연결은 웹 사용을 모른다는 주의, 프로젝트 MCP는 그 사실', 'claude.ai 계정' in notes('mcp:claude_ai_Drive') and '프로젝트에만' in notes('mcp:projsrv')),
@@ -344,6 +377,18 @@ def main():
     only = os.path.join(root, 'only-sdk', 'projects')
     jl(os.path.join(only, '-u-x', 'a.jsonl'), [user(IN, '앱이 연 세션', entry='sdk-ts'), asst(IN, usage=U(100), entry='sdk-ts')])
     cases.append(('X05', '모든 세션이 프로그램 세션이면 "사람 세션을 구별 못 함" 표시', D.scan(only, 30, UNTIL)['all_program'] is True))
+    mini = os.path.join(root, 'mini', '.claude')
+    jl(os.path.join(mini, 'projects', '-u-m', 'm.jsonl'), [user(IN, '목록 없는 옛 기록'), asst(IN, usage=U(100))])
+    w(os.path.join(mini, '.claude.json'), json.dumps({'mcpServers': {'insidesrv': {}}}))
+    Rm = D.run(mini, 30, UNTIL)
+    cases.append(('N11', '시작 목록 기록이 없으면 맨 위에 "알 수 없음" 알림, 부른 기록 없는 항목을 내지 않음', any('시작 목록' in h for h in Rm['notices']) and not any(r['kind'] == 'idle' for r in Rm['rx'])))
+    cases.append(('N12', '설정 폴더 안의 .claude.json을 먼저 읽음(--config·CLAUDE_CONFIG_DIR)', Rm['read']['claude_json'] == os.path.join(mini, '.claude.json')))
+    try:
+        D.run(os.path.join(root, '없는폴더'), 30, UNTIL)
+        nolog = False
+    except ValueError as ex:
+        nolog = '대화 기록이 없습니다' in str(ex)
+    cases.append(('N13', '기록이 없는(틀린) 설정 폴더는 "문제 없음"이 아니라 오류', nolog))
     os.chmod(bad, 0o600)
     fails = 0
     for cid, desc, ok in cases:
