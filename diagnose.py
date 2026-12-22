@@ -1111,7 +1111,7 @@ def hook_run_of(hooks, runs):
     unmatched = Counter()
     for r in runs or []:
         if id(r) not in used and r.get('runs'):
-            unmatched[r['event']] += r['runs']
+            unmatched['callback' if r['command'] == 'callback' else r['event']] += r['runs']   # callback = Claude 앱 내부 훅(명령이 없음)
     return out, dict(sorted(unmatched.items()))
 
 

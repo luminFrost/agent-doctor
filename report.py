@@ -533,7 +533,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('<table><tr><th>문서</th><th><span style="color:#257de0">■</span> 실리는 글 <span style="color:#f47230">■</span> 그중 "~할 때" 규칙</th><th class="n">실리는 글</th><th class="n">"~할 때" 규칙</th><th></th></tr>%s</table>' % ''.join(rows))
     nl = sorted(d['path'] for d in DOCS if d['load'] == 'not_loaded')
     if nl:
-        w('<div class="dim" style="margin:4px 0">이 기간 실린 세션이 없는 기억 색인 %d개(그 폴더에서 세션을 열지 않음 — "매번 실림"에서 뺌): %s</div>' % (len(nl), ', '.join(E(plabel(p)) for p in nl)))
+        w('<div class="dim" style="margin:4px 0">이 기간 사람 세션에 실린 기록이 없는 기억 색인 %d개("매번 실림"에서 뺌 — 그 폴더에서 세션을 열지 않았거나 자동 기억이 꺼졌을 수 있음): %s</div>' % (len(nl), ', '.join(E(plabel(p)) for p in nl)))
     w('<div class="dim">"~할 때" 규칙은 특정 작업 때만 필요한 규칙일 수 있습니다 — 많으면 skill이나 경로 조건부 규칙(paths)으로 옮길 후보입니다. HTML 주석은 Claude에게 실리지 않습니다(기록에서 확인).</div>')
 
     # 기계 분석: 같은 내용 여러 곳
@@ -565,7 +565,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         for s in sorted(sg, key=lambda s: order.index(s['type']) if s['type'] in order else 9):
             lab, col = TYPEK.get(s['type'], TYPEK['other'])
             fs = sorted({q['file'] for q in s['quotes']})
-            facts = ' · '.join('%s 실리는 글 %s자(%s)' % (E(plabel(f)), num(DM[f]['chars'] - DM[f].get('comment_chars', 0)), {'always': '매번 실림', 'on_demand': '필요할 때', 'conditional': '조건부'}.get(DM[f]['load'], '')) for f in fs if f in DM)
+            facts = ' · '.join('%s 실리는 글 %s자(%s)' % (E(plabel(f)), num(DM[f]['chars'] - DM[f].get('comment_chars', 0)), {'always': '매번 실림', 'on_demand': '필요할 때', 'conditional': '조건부', 'not_loaded': '이 기간 사람 세션에 실린 기록 없음'}.get(DM[f]['load'], '실리는 방식 모름')) for f in fs if f in DM)
             quotes = ''.join('<li><span class="mono dim">%s</span> “%s” <span style="color:#1a7f37">✓</span></li>' % (E(plabel(q['file'])), E(q['text'][:90] + ('…' if len(q['text']) > 90 else ''))) for q in s['quotes'][:4])
             w('<details class="sg"><summary>%s <b>%s</b></summary><div class="row"><span class="k">왜</span><div>%s</div></div><div class="row"><span class="k">어떻게</span><div>%s</div></div>'
               '<div class="row"><span class="k">기대 효과</span><div>%s <span class="dim">(Claude 어림)</span>%s</div></div>'
@@ -769,7 +769,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     EVK = {'SessionStart': '세션 시작', 'SessionEnd': '세션 끝', 'UserPromptSubmit': '사람이 글 보낼 때', 'PreToolUse': '도구 쓰기 직전', 'PostToolUse': '도구 쓴 뒤',
            'PostToolUseFailure': '도구 실패 뒤', 'PostToolBatch': '도구 묶음 뒤', 'Stop': '답 끝날 때', 'SubagentStart': '하위 에이전트 시작', 'SubagentStop': '하위 에이전트 끝',
            'StopFailure': '답 실패 때', 'PreCompact': '대화 줄이기 전', 'PostCompact': '대화 줄인 뒤', 'Notification': '알림 때', 'PermissionRequest': '권한 물을 때',
-           'PermissionDenied': '권한 거부 뒤', 'TeammateIdle': '팀원 쉴 때', 'Elicitation': 'MCP가 물을 때', 'ElicitationResult': 'MCP 답 뒤'}
+           'PermissionDenied': '권한 거부 뒤', 'callback': 'Claude 앱 내부 훅(callback, 명령이 기록에 없음)', 'TeammateIdle': '팀원 쉴 때', 'Elicitation': 'MCP가 물을 때', 'ElicitationResult': 'MCP 답 뒤'}
     CAN = {'PreToolUse': '도구를 막을 수 있음', 'PermissionRequest': '권한을 대신 정할 수 있음', 'Stop': '답을 다시 쓰게 할 수 있음', 'SubagentStop': '다시 하게 할 수 있음',
            'UserPromptSubmit': '글을 막거나 Claude에게 글을 더함', 'SessionStart': 'Claude에게 글을 더함'}
     GENERIC = {'plugin-hook-bootstrap', 'run-with-flags', 'node', 'bash', 'sh', 'python3', 'python'}
@@ -868,8 +868,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                   "      if not isinstance(e,dict): continue\n      t=parse_ts(e.get('timestamp'))\n      try: k=str(_line_key(e) or l)\n      except (TypeError, AttributeError): continue\n      if t and B<=t<=N: yield e, k\n"
                   "def D(x): return x if isinstance(x,dict) else {}\ndef L(x): return x if isinstance(x,list) else []\n") % (PROJ_DIR, S['begin'], S['end']))
     BLK = ("ids=set()\nfor e,k in lines():\n  if e.get('type')!='user': continue\n  for i,b in enumerate(L(D(e.get('message')).get('content'))):\n"
-           "    if isinstance(b,dict) and b.get('type')=='tool_result' and b.get('is_error') and isinstance(b.get('tool_use_id',''),str):\n      pb=parse_block(_text(b.get('content')))\n"
-           "      if pb and pb[0] in BLOCKING and %s: ids.add(b.get('tool_use_id') or (k,i))\nprint(len(ids))")
+           "    if isinstance(b,dict) and b.get('type')=='tool_result' and b.get('is_error') and not isinstance(b.get('tool_use_id'),(list,dict)):\n      pb=parse_block(_text(b.get('content')))\n"
+           "      if pb and pb[0] in BLOCKING and %s: ids.add(str(b.get('tool_use_id')) if b.get('tool_use_id') else (k,i))\nprint(len(ids))")
     RC = []
     PSS = S.get('person_sessions') or []
     if PSS:
@@ -938,11 +938,11 @@ print(sum(c[(ev,raw)]+(c[(ev,st)] if st and st!=raw else 0) for ev,raw,st in H))
             RC.append(('%s 플러그인을 부른 기록 — 엔진이 센 호출이 기록에 있는지 확인(분류는 확인 안 함)' % big_name, big['uses'], RC_HEAD + ('''K=set(%r)
 found=set()
 for e,k in lines():
-  if e.get('type')=='user' and isinstance(e.get('uuid'),str): found.add(e['uuid'])
+  if e.get('type')=='user' and e.get('uuid') is not None and not isinstance(e.get('uuid'),(list,dict)): found.add(str(e['uuid']))
   for b in L(D(e.get('message')).get('content')):
     if isinstance(b,dict) and b.get('type')=='tool_use':
       i=b.get('id') or e.get('uuid')
-      if isinstance(i,str): found.add(i)
+      if i is not None and not isinstance(i,(list,dict)): found.add(str(i))
 print(len(K & found))''' % sorted(keys))))
     w('</div>')
     w('\x00SEC:trust')

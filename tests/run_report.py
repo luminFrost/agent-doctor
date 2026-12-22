@@ -274,7 +274,9 @@ def main():
     cases.append(('R42', '시작 글 넣은 횟수는 "플러그인 이름이 적힌 기록만" 센 값이라고 밝힘', bool(m42) and '시작 글 넣음 5번' in m42.group(1) and '이름이 적힌 기록만' in m42.group(1)))
     cases.append(('R43', '지금 설정에 없는 옛 명령의 훅 실행은 때별로 따로 보임', ('지금 설정에 없는 명령' in h) and ('도구 쓰기 직전 1번' in h.split('지금 설정에 없는 명령')[1][:200])))
     alw_tbl = h.split('매번 실리는 문서')[1].split('</table>')[0] if '매번 실리는 문서' in h else ''
-    cases.append(('R44', '이 기간 실리지 않은 기억 색인은 "매번 실리는 문서" 표에 없고 따로 표시', '-y' not in alw_tbl and '실린 세션이 없는' in h))
+    ymem = os.path.join(P['C'], 'projects', '-y', 'memory', 'MEMORY.md')
+    cases.append(('R44', '이 기간 실리지 않은 기억 색인은 "매번 실리는 문서" 표에 없고 따로 표시, 제안 칸에도 빈 괄호 없음', ymem not in alw_tbl and '사람 세션에 실린 기록이 없는' in h and '자()' not in h))
+    cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)
