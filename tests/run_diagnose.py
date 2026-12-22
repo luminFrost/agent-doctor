@@ -140,6 +140,11 @@ def build(root):
     # 사람이 같은 요청을 세 번 직접 친 세션: 사람 세션(promptSource typed)
     for i in range(3):
         jl(f'{P}/-u-gamma/same{i}.jsonl', [dict(user(IN, '같은 요청을 다시'), promptSource='typed'), asst(IN, usage=U(4000 + i))])
+    # 데스크톱 앱에서 사람이 친 세션: promptSource는 sdk지만 origin이 사람 → 사람 세션
+    jl(f'{P}/-u-gamma/desk.jsonl', [dict(user(IN, '데스크톱에서 직접', entry='claude-desktop'), promptSource='sdk', origin={'kind': 'human'})])
+    # 옛 꼴(promptSource 없음): 같은 /명령을 인자만 바꿔 세 번 시작 → 사람 세션(명령으로 시작한 글은 반복 기준에서 뺌)
+    for i in range(3):
+        jl(f'{P}/-u-gamma/cmd{i}.jsonl', [user(IN, '<command-message>aif:work</command-message>\n<command-name>/aif:work</command-name>\n<command-args>task-%d</command-args>' % i)])
     # 프로그램이 띄운 세션 ②: 사람이 맡긴 무인 작업 — 실제 사용·막힘은 센다
     jl(f'{P}/-u-beta/job.jsonl', [user(IN, '무인 실행: 대시보드 고쳐', entry='sdk-cli'), asst(IN, [('j1', 'mcp__srvauto__go', {}), ('j2', 'Write', {})], usage=U(30000), entry='sdk-cli'),
                                  res(IN, ('j2', GATE, True), entry='sdk-cli')])
@@ -195,7 +200,9 @@ def build(root):
     w(os.path.join(C, 'settings.local.json'), json.dumps({'enabledPlugins': ['모양이 틀린 값']}))
     w(os.path.join(PROJ, '.claude', 'settings.json'), json.dumps({'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'bash ${CLAUDE_PROJECT_DIR}/rule.sh'}]}]}}))
     w(os.path.join(PROJ, 'rule.sh'), "echo '[Proj Rule] 프로젝트 규칙'")
-    w(os.path.join(root, '.claude.json'), json.dumps({'mcpServers': {'srv': {}, 'usedsrv': {}, 'docs': {}, 'notes': {}, 'srv2': {}, 'mentioned': {}},
+    w(os.path.join(C, 'plugins', 'synced', 'acct', 'x1', '.claude-plugin', 'plugin.json'), json.dumps({'name': 'histp'}))
+    w(os.path.join(root, '.claude.json'), json.dumps({'pluginUsage': {'quiet@mkt': {'usageCount': 5, 'lastUsedAt': 1796000000000}},
+                                                      'mcpServers': {'srv': {}, 'usedsrv': {}, 'docs': {}, 'notes': {}, 'srv2': {}, 'mentioned': {}},
                                                       'projects': {'/a': {'mcpServers': {'my-srv': {}, 'projsrv': {}}}}}))
     return C, bad
 
@@ -230,23 +237,24 @@ def main():
     for b in B:
         by_title[b[4]] = by_title.get(b[4], 0) + 1
     kinds = {r.get('source'): r['kind'] for r in rx if r.get('source')}
-    reasons = lambda s: ' '.join(rxs.get(('check', s), {}).get('reasons', []))
+    notes = lambda s: ' '.join(rxs.get(('idle', s), {}).get('notes', []))
+    facts = lambda s: ' '.join(rxs.get(('idle', s), {}).get('facts', []))
     cases = [
         # 막힘
         ('B01', '한 줄의 동시 막힘을 모두 셈(Gate Keeper: 동시 2 + 무인 작업 1 + 하위 에이전트 1)', by_title.get('Gate Keeper') == 4),
         ('B02', '명령 출력·Claude 글·사람 글 속 hook 글, 실행 뒤(PostToolUse) 알림은 막힘 아님', len(B) == 14 and 'Lint Note' not in by_title),
         ('B03', 'API 요청 사본·같은 호출 id의 재기록·시각 없는 줄·이어 연 세션 복사본은 다시 세지 않음', sum(1 for b in B if b[4] == 'Gate Keeper' and b[1] == '-u-alpha') == 2),
-        ('B04', '주인 후보: 등록된 hook만(꺼진 플러그인·hook 없는 플러그인의 같은 글·tests 폴더 무시)', 'plugin:offp' not in blk['Gate Keeper']['candidates'] and 'plugin:copyp' not in str(blk) and 'plugin:aaa' not in str(blk)),
-        ('B05', '유력: 막을 때 나온 글이 후보 하나에만 있을 때(도구가 달라도 제목별 처방 하나)', blk['Gate Keeper']['likely'] == 'plugin:gp' and '이 후보에만' in blk['Gate Keeper']['basis'] and sum(1 for r in rx if r.get('title') == 'Gate Keeper') == 1 and dict(blk['Gate Keeper']['by_tool']).get('Write') == 3),
-        ('B06', '흔한 제목([Hook]·Blocked by hook)·후보 여럿은 유력 없음(후보만)', blk['Hook']['likely'] is None and blk['Blocked by hook']['likely'] is None and len(blk['Hook']['candidates']) >= 2 and 'plugin:gp' not in blk['Hook']['candidates']),
-        ('B07', '"[명령]: 글" 꼴은 그 명령을 둔 설정이 유력', str(blk['main으로 push 금지']['likely']).startswith('설정:') and blk['main으로 push 금지']['likely'].endswith('settings.json')),
-        ('B08', '설정에 직접 쓴 hook 명령의 글로 그 설정이 유력(같은 글만 가진 플러그인은 후보 아님)', str(blk['No Main Push']['likely']).startswith('설정:')),
-        ('B09', '조합된 문구: if(Bash(git push*))가 맞는 플러그인은 후보, 안 맞는 플러그인(never)은 아님, 유력은 없음', 'plugin:comp' in blk['조합된 push 막힘 문구']['candidates'] and 'plugin:never' not in blk['조합된 push 막힘 문구']['candidates'] and blk['조합된 push 막힘 문구']['likely'] is None),
-        ('B10', '$변수·${CLAUDE_PROJECT_DIR}로 적은 hook 스크립트도 읽음', str(blk['Home Rule']['likely']).endswith('settings.json') and str(blk['Proj Rule']['likely']).endswith(os.path.join('proj', '.claude', 'settings.json'))),
-        ('B11', '같은 글이 등록된 두 플러그인에 있으면 유력 없음', 'plugin:tw1' in blk['Twin Rule']['candidates'] and 'plugin:tw2' in blk['Twin Rule']['candidates'] and blk['Twin Rule']['likely'] is None),
+        ('B04', '등록된 hook 목록·글이 든 파일: 꺼진 플러그인·tests 폴더는 넣지 않음', 'plugin:offp' not in blk['Gate Keeper']['registered'] and not any('offp' in p or '/tests/' in p for p in blk['Gate Keeper']['found_in'])),
+        ('B05', '막을 때 나온 글이 든 파일을 보여 줌(도구가 달라도 제목별 항목 하나)', [p.split('/')[-1] for p in blk['Gate Keeper']['found_in']] == ['gate.js'] and sum(1 for r in rx if r.get('title') == 'Gate Keeper') == 1 and dict(blk['Gate Keeper']['by_tool']).get('Write') == 3),
+        ('B06', '흔한 제목([Hook]·Blocked by hook)은 파일을 찾지 않음(아무 데나 걸림)', blk['Hook']['found_in'] == [] and blk['Blocked by hook']['found_in'] == [] and 'plugin:gp' not in blk['Hook']['registered']),
+        ('B07', '"[명령]: 글" 꼴은 그 명령이 적힌 설정 파일을 보여 줌', any(p.endswith(os.path.join('.claude', 'settings.json')) for p in blk['main으로 push 금지']['found_in'])),
+        ('B08', '설정에 직접 쓴 hook 명령의 글: 설정 파일과 같은 글을 가진 플러그인 파일을 모두 보여 줌(단정 없음)', any(p.endswith('settings.json') for p in blk['No Main Push']['found_in']) and any(p.endswith('notes.js') for p in blk['No Main Push']['found_in'])),
+        ('B09', '등록된 hook: if(Bash(git push*))가 맞는 것은 넣고, 안 맞는 것(never)은 뺌', 'plugin:comp' in blk['조합된 push 막힘 문구']['registered'] and 'plugin:never' not in blk['조합된 push 막힘 문구']['registered']),
+        ('B10', '$변수·${CLAUDE_PROJECT_DIR}로 적은 hook 스크립트 안의 글도 찾음(플러그인 tests 폴더는 아님)', any(p.endswith('guard2.sh') for p in blk['Home Rule']['found_in']) and any(p.endswith('rule.sh') for p in blk['Proj Rule']['found_in']) and not any('/tests/' in p for p in blk['Proj Rule']['found_in'])),
+        ('B11', '같은 글이 두 플러그인에 있으면 둘 다 보여 줌', sorted(p.split('/')[-1] for p in blk['Twin Rule']['found_in']) == ['a.js', 'b.js']),
         ('B12', 'JSON으로 막은 hook도 막힘, 글 뒤쪽 [괄호]는 제목 아님', by_title.get('') == 1 and by_title.get('rm 금지') == 1),
-        ('B13', '막힘·답 막힘 처방은 모두 "확인"', all(r['act'] == '확인' for r in rx if r['kind'] in ('block', 'answer_block'))),
-        ('B14', '답을 다시 쓰게 한 hook: statusMessage로 그 설정이 유력', rxs.get(('answer_block', '한국어 답인지 확인'), {}).get('likely', '').endswith('settings.json')),
+        ('B13', '단정하는 처방(끄기·유력 주인)이 없음', not any('act' in r or 'likely' in r for r in rx) and not any(r['kind'] in ('unused', 'check') for r in rx)),
+        ('B14', '답을 다시 쓰게 한 hook: statusMessage가 적힌 설정 파일을 보여 줌', any(p.endswith('settings.json') for p in rxs.get(('answer_block', '한국어 답인지 확인'), {}).get('found_in', []))),
         ('B15', '기간 밖 막힘은 세지 않음', all(b[0] == IN for b in B)),
         # 사용
         ('U01', 'skill·agent·MCP(일반·하이픈·하위 에이전트) 호출은 사용', all(S['uses'].get(k) == 1 for k in ['plugin:used', 'plugin:ag', 'mcp:usedsrv', 'mcp:my-srv', 'mcp:srvsub'])),
@@ -255,30 +263,33 @@ def main():
         ('U04', 'claude.ai 연결 이름 바꾸기가 Claude Code와 같음', S['uses'].get('mcp:claude_ai_Notion_beta') == 1 and S['loaded'].get('mcp:claude_ai_Notion_beta')),
         ('U05', 'MCP 자료 읽기(일반 서버·플러그인 서버)도 사용', S['uses'].get('mcp:docs') == 1 and S['uses'].get('plugin:docsp') == 1),
         ('U06', '불린 기록(invoked_skills)이 있으면 사용(이상한 모양 항목에도 멈추지 않음)', 'plugin:inv' not in kinds and S['invoked'].get('plugin:inv') == 1),
-        ('U07', '접두 없이 친 /명령: 주인이 하나면 사용, 여럿이면 "사용됐을 수도"(끄기 아님)', S['uses'].get('plugin:watchx') == 1 and kinds.get('plugin:twa') == 'check' and '/review' in reasons('plugin:twa')),
+        ('U07', '접두 없이 친 /명령: 주인이 하나면 사용, 여럿이면 "사용됐을 수도"를 주의에 적음', S['uses'].get('plugin:watchx') == 1 and kinds.get('plugin:twa') == 'idle' and '/review' in notes('plugin:twa')),
         ('U08', 'MCP 명령(/mcp__서버__…, /서버:…)은 그 서버의 사용', S['uses'].get('mcp:notes') == 1 and S['uses'].get('mcp:srv2') == 1),
-        ('U11', '입력 기록의 설치·관리 명령(/plugin install)은 쓴 흔적 아님', kinds.get('plugin:plain') == 'unused'),
+        ('U11', '입력 기록의 설치·관리 명령(/plugin install)은 쓴 흔적 아님', '입력 기록' not in facts('plugin:plain')),
         ('U09', '목록·글에 이름만 나온 것은 사용 아님', all(k not in S['uses'] for k in ['plugin:gp', 'mcp:srv', 'plugin:plain'])),
-        ('U10', '점(.) 든 플러그인 이름: 목록·설치가 같은 키', S['loaded'].get('plugin:my_tool') and kinds.get('plugin:my_tool') == 'unused'),
+        ('U10', '점(.) 든 플러그인 이름: 목록·설치가 같은 키', S['loaded'].get('plugin:my_tool') and kinds.get('plugin:my_tool') == 'idle'),
         # 세션
         ('S01', '프로그램이 띄운 세션: sdk든 앱이든 같은 첫 글 3번이면 따로, 무인 작업의 실제 사용·막힘은 셈', sum(S['auto_sessions'].values()) == 4 and S['uses'].get('mcp:srvauto') == 1 and '같은 요청을 다시' not in S['auto_sessions']),
-        ('S02', '사람 세션 수(하위·옛 꼴 agent-*·프로그램 제외, 기간에 걸친 세션 포함, 이어 연 세션 포함)', S['sessions'] == 8),
+        ('S02', '사람 세션 수(하위·옛 꼴 agent-*·프로그램 제외, 기간에 걸친 세션 포함, 이어 연 세션 포함)', S['sessions'] == 12),
         ('S03', '시작 토큰: 기간 안에서 새로 시작한 세션의 첫 진짜 응답만(이어 연 세션은 이름 순서와 무관하게 제외)', sorted(S['starts']) == [1000, 2000, 3000, 4000, 4001, 4002] and S['start_median'] == 3500),
         ('S04', '실림: 사람 세션 수(기간 전에만 실린 목록도 그 세션이 기간 안이면 셈, 복사된 목록은 안 셈)', S['loaded'].get('plugin:gp') == 3 and S['loaded'].get('mcp:srv') == 2),
-        ('S05', '같은 첫 글로 뜬 세션은 그 글을 가진 플러그인이 띄운 것으로', any(r['kind'] == 'auto' and r['owner'] == 'plugin:sumr' and r['count'] == 3 for r in rx)),
+        ('S05', '같은 첫 글로 뜬 세션: 그 글이 든 파일을 보여 줌', any(r['kind'] == 'auto' and any(p.endswith('sum.js') for p in r['found_in']) and r['count'] == 3 for r in rx)),
         ('S06', '읽을 수 없는 기록 파일은 건너뛰고 세어 알림, 이상한 줄은 건너뜀', (S['coverage']['files_failed'] >= 1 or os.geteuid() == 0) and S['coverage']['lines_skipped'] >= 1),
         # 처방
-        ('R01', 'hook 있는 플러그인·시작 글을 넣는 플러그인은 "확인"', kinds.get('plugin:gp') == 'check' and 'hook 있음' in reasons('plugin:gp') and kinds.get('plugin:quiet') == 'check'),
-        ('R02', '확실한 것만 "끄기"(켜진 플러그인·사용자 MCP·원래 이름 아는 claude.ai 연결)', kinds.get('plugin:plain') == 'unused' and kinds.get('mcp:srv') == 'unused' and kinds.get('mcp:claude_ai_Canva') == 'unused'),
+        ('R01', 'hook 있는 플러그인·시작 글을 넣는 플러그인: 주의에 적음', 'hook 있음' in notes('plugin:gp') and '시작 글' in notes('plugin:quiet')),
+        ('R02', '부른 기록 없는 켜진 플러그인·사용자 MCP·claude.ai 연결은 사실만(부른 0번·실린 세션 수)', all(kinds.get(k) == 'idle' and rxs[('idle', k)]['uses'] == 0 and rxs[('idle', k)]['sessions_loaded'] for k in ['plugin:plain', 'mcp:srv', 'mcp:claude_ai_Canva']) and facts('plugin:plain') == ''),
+        ('R08', '앱이 남긴 사용 기록(~/.claude.json)·claude.ai에서 받은 같은 이름 플러그인을 사실·주의로', '앱이 센 사용 5번' in facts('plugin:quiet') and 'claude.ai에서 받은 같은 이름' in notes('plugin:histp')),
+        ('S07', '데스크톱 앱 사람 세션(origin 사람)·같은 /명령으로 시작한 세션은 사람 세션', '데스크톱에서 직접' not in str(S['auto_sessions']) and 'aif:work' not in str(S['auto_sessions'])),
+        ('S08', '가장 이른 기록 날짜와 그것이 기간을 덮는지 알림', S['coverage']['earliest_log'].startswith('2026-10-01') and S['coverage']['window_covered'] is True),
         ('R03', '끌 수 없는 것(앱 도구·꺼 둔 플러그인)은 처방 없음', 'mcp:ccd_app' in S['loaded'] and 'mcp:ccd_app' not in kinds and 'plugin:offp' not in kinds),
-        ('R04', '기간 전에 쓴 것·입력 기록에 흔적 있는 것은 "확인"(이유와 날짜)', kinds.get('plugin:oldp') == 'check' and '2026-10-01' in reasons('plugin:oldp') and kinds.get('plugin:histp') == 'check' and '입력 기록' in reasons('plugin:histp') and kinds.get('mcp:mentioned') == 'check'),
-        ('R05', '원래 이름 모르는 claude.ai 연결·프로젝트 MCP는 "확인"', kinds.get('mcp:claude_ai_Drive') == 'check' and kinds.get('mcp:projsrv') == 'check'),
-        ('R06', '끄기·확인마다 끄는 곳·되돌리는 법', all(r.get('how', {}).get('off') and r['how'].get('undo') for r in rx if r['kind'] in ('unused', 'check')) and 'claude.ai' in rxs[('unused', 'mcp:claude_ai_Canva')]['how']['off'] and 'claude.ai Canva' in rxs[('unused', 'mcp:claude_ai_Canva')]['how']['off']),
-        ('R07', '처방 순서: 막힘 → 답 막힘 → 끄기(줄어드는 양 큰 순) → 확인 → 프로그램 세션', [r['kind'] for r in rx] == sorted([r['kind'] for r in rx], key=['block', 'answer_block', 'unused', 'check', 'auto'].index) and next(r for r in rx if r['kind'] == 'unused')['source'] == 'plugin:plain'),
+        ('R04', '기간 전에 쓴 것·입력 기록 흔적은 사실로 날짜와 함께', '2026-10-01' in facts('plugin:oldp') and '입력 기록' in facts('plugin:histp') and '입력 기록' in facts('mcp:mentioned')),
+        ('R05', 'claude.ai 연결은 웹 사용을 모른다는 주의, 프로젝트 MCP는 그 사실', 'claude.ai 계정' in notes('mcp:claude_ai_Drive') and '프로젝트에만' in notes('mcp:projsrv')),
+        ('R06', '모든 항목에 기록으로 알 수 없는 것(의존·관리자 설정·다른 기기) 주의', all(D.CAUTION in r['notes'] for r in rx if r['kind'] == 'idle')),
+        ('R07', '순서: 막힘 → 답 막힘 → 부른 기록 없는 것(줄어드는 양 큰 순) → 프로그램 세션', [r['kind'] for r in rx] == sorted([r['kind'] for r in rx], key=['block', 'answer_block', 'idle', 'auto'].index) and next(r for r in rx if r['kind'] == 'idle')['source'] == 'plugin:plain'),
         # 실측
         ('M01', '끄는 설정: claude.ai 연결은 원래 이름, 플러그인은 설정의 전체 이름', {'deniedMcpServers': [{'serverName': 'claude.ai Canva'}]} in calls and {'enabledPlugins': {'plain@mkt': False}} in calls),
-        ('M02', '실측: 기준 앞뒤 + 출처마다 2번, 0인 응답 건너뜀, "끄기" 대상만', calls[0] == {} and calls[-1] == {} and calls.count({'enabledPlugins': {'plain@mkt': False}}) == 2 and rxs[('unused', 'plugin:plain')]['saved'] == 3000 and not any('gp@mkt' in json.dumps(c) for c in calls)),
-        ('M03', '흔들림(2%) 안의 차이는 "알 수 없음"과 이유', rxs[('unused', 'mcp:srv')]['saved'] is None and rxs[('unused', 'mcp:srv')]['measure_note'] == '흔들림보다 작은 차이'),
+        ('M02', '실측: 기준 앞뒤 + 출처마다 2번, 0인 응답 건너뜀', calls[0] == {} and calls[-1] == {} and calls.count({'enabledPlugins': {'plain@mkt': False}}) == 2 and rxs[('idle', 'plugin:plain')]['saved'] == 3000 and rxs[('idle', 'plugin:plain')]['conf_saved'] == '실측'),
+        ('M03', '흔들림(2%) 안의 차이는 "알 수 없음"과 이유', rxs[('idle', 'mcp:srv')]['saved'] is None and rxs[('idle', 'mcp:srv')]['measure_note'] == '흔들림보다 작은 차이'),
     ]
     U2 = lambda v: json.dumps({'type': 'assistant', 'message': {'usage': U(v)}})
     pl = {'plain': {'ids': ['plain@mkt']}}
@@ -339,10 +350,10 @@ def main():
         print(('통과' if ok else '실패'), cid, desc)
         fails += not ok
     if fails:
-        print(json.dumps(dict(blocks=[(b[4], b[6], b[2]) for b in B], blk={k: (v['candidates'], v['likely'], v['basis']) for k, v in blk.items()},
+        print(json.dumps(dict(blocks=[(b[4], b[6], b[2]) for b in B], blk={k: (v['registered'], v['found_in']) for k, v in blk.items()},
                               uses=S['uses'], loaded=S['loaded'], sessions=S['sessions'], auto=S['auto_sessions'], starts=S['starts'],
-                              kinds=kinds, reasons={r['source']: r['reasons'] for r in rx if r['kind'] == 'check'}, calls=calls[:6], cov=S['coverage'],
-                              answer=[(r['title'], r['likely'], r['candidates']) for r in rx if r['kind'] == 'answer_block']), ensure_ascii=False, indent=1, default=str))
+                              kinds=kinds, notes={r['source']: (r['facts'], r['notes'][:-1]) for r in rx if r['kind'] == 'idle'}, calls=calls[:6], cov=S['coverage'],
+                              answer=[(r['title'], r['found_in']) for r in rx if r['kind'] == 'answer_block']), ensure_ascii=False, indent=1, default=str))
     print(f'{len(cases) - fails}/{len(cases)} 통과')
     sys.exit(1 if fails else 0)
 
