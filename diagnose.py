@@ -479,7 +479,8 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov,
                 start_docs=dict(sorted(start_docs.items())), cwd_sessions=dict(sorted(cwd_sessions.items())),
                 start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']),
-                                per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), chars=_med(v['chars']), tools=_med(v['tools']), sessions=len(v['skills'])) for k, v in sorted(per_src.items())},
+                                per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), chars=_med(v['chars']), tools=_med(v['tools']), sessions=len(v['skills']),
+                                                  chars_all=_med(v['chars'] + [0] * max(0, len(per['skills']) - len(v['chars'])))) for k, v in sorted(per_src.items())},
                                 **{k + '_median': _med(per[k]) for k in ('docs', 'doc_chars', 'skills', 'skill_chars', 'agents', 'tools')}))
 
 
@@ -678,7 +679,8 @@ def _plugin_kinds(path):
     if isinstance(pm, dict):
         mcp.update(pm.keys())
     elif isinstance(pm, str):
-        mcp.update(((load_json(os.path.normpath(os.path.join(path, pm))) or {}).get('mcpServers') or {}).keys())
+        mm = (load_json(os.path.normpath(os.path.join(path, pm))) or {}).get('mcpServers')   # 남이 만든 파일: 꼴이 다르면 건너뜀
+        mcp.update(mm.keys() if isinstance(mm, dict) else [])
     PLUGIN_MCP[path] = sorted(mcp)
     hf, _, inline = _plugin_parts(path)
     nh = sum(len(_hook_entries(load_json(f) or {})) for f in hf) + sum(len(_hook_entries({'hooks': x})) for x in inline)
@@ -1130,8 +1132,8 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
             for k, c in p['kinds'].items():
                 totals[k] += c
     totals['hook'] = account['hooks'] + len(seen['hook']) + sum(p['hooks'] for p in plist if p['on'])
-    mcp = Counter(sc for _, sc in servers.values())
-    mcp = dict(user=mcp.get('user', 0), project=mcp.get('project', 0), plugin=sum(p['mcp'] for p in plist if p['on']))
+    mcp = Counter('claude_ai' if k.startswith('claude_ai_') else sc for k, (_, sc) in servers.items())   # claude.ai 연결은 사용자 설정과 따로
+    mcp = dict(user=mcp.get('user', 0), project=mcp.get('project', 0), plugin=sum(p['mcp'] for p in plist if p['on']), claude_ai=mcp.get('claude_ai', 0))
     trace = trace or {}
     gcache, files = {}, {}
     mine = list(account['kinds'].items()) + [(k, v) for pr in projects for k, v in pr['kinds'].items()] + [('지시 문서', pr['chain']) for pr in projects]
@@ -1624,6 +1626,10 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     for n, orig in S['server_names'].items():   # claude.ai 연결: 설정 파일에 없고 시작 목록에만 원래 이름이 있다
         if n.startswith('claude_ai_') and n not in servers:
             servers[n] = (orig, 'user')
+    ever = (load_json(cj) or {}).get('claudeAiMcpEverConnected') if cj else None   # claude.ai 연결 목록(앱이 남김)
+    for orig in ever if isinstance(ever, list) else []:
+        if isinstance(orig, str) and norm_server(orig) not in servers:
+            servers[norm_server(orig)] = (orig, 'user')
     hooks, unread = registered_hooks(plugins, sfiles, S['cwds'])
     hp = history or os.path.join(config, 'history.jsonl')
     hist = read_history(hp)

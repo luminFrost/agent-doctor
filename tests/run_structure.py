@@ -95,7 +95,10 @@ def main():
     SYN = os.path.join(C, 'plugins', 'synced', 'h1', 'p1')                       # claude.ai에서 받은 플러그인(안에 MCP 서버)
     w(os.path.join(SYN, '.claude-plugin', 'plugin.json'), json.dumps({'name': 'design'}))
     w(os.path.join(SYN, '.mcp.json'), json.dumps({'mcpServers': {'slack': {}, 'figma': {}}}))
-    w(os.path.join(H, '.claude.json'), json.dumps({'mcpServers': {'usersrv': {}, 'user2': {}}}))
+    w(os.path.join(H, '.claude.json'), json.dumps({'mcpServers': {'usersrv': {}, 'user2': {}}, 'claudeAiMcpEverConnected': ['claude.ai Canva']}))
+    BAD = os.path.join(C, 'plugins', 'synced', 'h2', 'badp')                       # 남이 만든 이상한 플러그인 파일: mcpServers가 리스트
+    w(os.path.join(BAD, '.claude-plugin', 'plugin.json'), json.dumps({'name': 'badp', 'mcpServers': './m.json'}))
+    w(os.path.join(BAD, 'm.json'), json.dumps({'mcpServers': ['x', 'y']}))
     # 프로젝트
     w(os.path.join(WORK, 'CLAUDE.md'), '상위 폴더 지시')
     w(os.path.join(PROJ, 'CLAUDE.md'), '프로젝트 지시')
@@ -225,7 +228,10 @@ def main():
     cases.append(('S08', '폴더별 사람 세션 수', S['cwd_sessions'] == {PROJ: 1, SUB: 1, WORK: 1, H: 1}))
     ps = z['per_source']
     cases.append(('S09', '플러그인별로 Claude 목록에 실제로 뜬 skill·명령·agent 수(실렸을 때 중앙값), 접두 없는 것은 따로',
-                  ps.get('plugin:pl') == {'skills': 2, 'agents': 1, 'chars': 22, 'tools': 0, 'sessions': 1} and ps.get('(접두 없음)', {}).get('skills') == 1 and ps.get('(접두 없음)', {}).get('sessions') == 2))
+                  ps.get('plugin:pl') == {'skills': 2, 'agents': 1, 'chars': 22, 'tools': 0, 'sessions': 1, 'chars_all': 11} and ps.get('(접두 없음)', {}).get('skills') == 1 and ps.get('(접두 없음)', {}).get('sessions') == 2))
+    pss = ps.get('plugin:pl') or {}
+    cases.append(('S11', '출처별 목록 글자의 "모든 목록 세션 기준" 중앙값(안 실린 세션은 0) — 결론 비율의 분자와 분모를 같은 세션 묶음으로',
+                  pss.get('chars_all') == 11 and z['list_sessions'] == 2))
     cases.append(('S10', '출처별 목록 글자 수(줄 길이+줄바꿈, 실렸을 때 중앙값: 9·20 → 14)와 MCP 서버별 도구 이름 수(mcp__ 아닌 도구는 빼고)',
                   ps.get('(접두 없음)', {}).get('chars') == 14 and {k for k in ps if k.startswith('mcp:')} == {'mcp:usersrv', 'mcp:plsrv', 'mcp:x'} and (ps.get('mcp:usersrv') or {}).get('tools') == 2 and (ps.get('mcp:plsrv') or {}).get('tools') == 1
                   and (ps.get('mcp:x') or {}).get('tools') == 1 and (ps.get('mcp:usersrv') or {}).get('sessions') == 1))
@@ -247,7 +253,7 @@ def main():
     cases.append(('T08', '꺼 둔 플러그인은 꺼짐으로 표시하고 합계에서 뺌', pl['off']['on'] is False and pl['off']['kinds'].get('skill') == 1))
     tot = T['totals']
     cases.append(('T09', '합계(켠 것만, 같은 파일은 한 번): 지시 문서 2+5, skill 2+1+3, hook 2+1+4, MCP 사용자 2·프로젝트 1·켠 플러그인 2',
-                  tot.get('지시 문서') == 7 and tot.get('skill') == 6 and tot.get('hook') == 7 and T['mcp'] == {'user': 2, 'project': 1, 'plugin': 2}))
+                  tot.get('지시 문서') == 7 and tot.get('skill') == 6 and tot.get('hook') == 7 and T['mcp'] == {'user': 2, 'project': 1, 'plugin': 2, 'claude_ai': 1}))
     F = T['files']
     t = lambda p: F.get(p, {}).get('ai') or {}
     cases.append(('O01', 'AI가 새로 만든 기록: 날짜·직전 사람 요청, 복사본은 한 번', t(RR).get('created') == 1 and t(RR).get('first') == '2026-10-01' and t(RR).get('prompt') == '규칙 파일 만들어 줘'))
@@ -289,7 +295,7 @@ def main():
     cases.append(('T10', 'MCP 서버 목록: 이름·범위(사용자·프로젝트·플러그인)·켬 여부, 꺼 둔 플러그인의 서버는 꺼짐, claude.ai에서 받은 플러그인의 서버도(받은 것 표시)',
                   ml == {('usersrv', 'user', None): True, ('user2', 'user', None): True, ('projsrv', 'project', None): True,
                          ('plsrv', 'plugin', 'pl'): True, ('pl2', 'plugin', 'pl'): True, ('offsrv', 'plugin', 'off'): False,
-                         ('slack', 'plugin', 'design'): True, ('figma', 'plugin', 'design'): True}
+                         ('slack', 'plugin', 'design'): True, ('figma', 'plugin', 'design'): True, ('claude.ai Canva', 'user', None): True}
                   and all(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'design') and not any(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'pl')))
     cases.append(('H05', '사용 기록마다 센 열쇠(도구 호출 id)를 남김 — 직접 세어 보기에 씀', S.get('use_keys', {}).get('plugin:pl') == ['pu1', 'pu2']))
     bk = {tuple(x.get('key') or []): x['count'] for x in R['rx'] if x['kind'] == 'block'}
