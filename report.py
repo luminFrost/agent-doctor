@@ -7,6 +7,7 @@ from collections import Counter
 
 def render(r, report_path='(이 진단서 파일 경로)'):
     """결과(diagnose.run의 반환값) → HTML 문자열"""
+    CFGD = os.path.normpath(r['read']['config'])
     S, T = r['scan'], r['structure']
     Z, F = S['start_size'], T['files']
     E = html.escape
@@ -202,7 +203,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     .opt{display:grid;grid-template-columns:34px 1fr;gap:12px;border-top:1px solid var(--line);padding:12px 0}.opt .no{width:28px;height:28px;border-radius:50%;background:#191919;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
     .opt .ot{font-weight:700;font-size:15px;margin-bottom:4px}.row{display:grid;grid-template-columns:86px 1fr;gap:8px;font-size:13px;margin:3px 0}.row .k{color:var(--ink2)}
     table.mini{width:auto;margin-top:6px}table.mini td,table.mini th{padding:2px 10px 2px 0;border:0}.sg{border-top:1px solid var(--line);padding:8px 0}.sg summary{cursor:pointer;font-size:14px}.sg .chip{margin-right:6px}
-    .fx .chip{margin:0 4px 4px 0;display:inline-block}.how{border-top:1px solid var(--line);padding-top:10px;margin-top:6px;font-size:13px}.how button{font:inherit;padding:3px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
+    .meas{background:#eef7f1;border-radius:8px;padding:6px 10px;margin:6px 0;font-size:13px}.fx .chip{margin:0 4px 4px 0;display:inline-block}.how{border-top:1px solid var(--line);padding-top:10px;margin-top:6px;font-size:13px}.how button{font:inherit;padding:3px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
     .foot details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:8px 0}.foot summary{cursor:pointer;font-weight:600}
     .foot details details{border:0;padding:0;margin:4px 0;background:none}.foot details.grp{border-top:1px solid var(--line);border-radius:0;padding-top:6px}
     .foot summary .chip{font-weight:500;margin-left:4px}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}.warn{color:#c2410c}
@@ -223,7 +224,6 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     # ── 0. 왜 · 결론 · 개선안과 기대 효과 (기록에서 센 값으로만 계산, 바꾸는 것은 사람)
     HL0 = T['hook_list']
     U0 = S.get('uses') or {}
-    TOK = 4          # 목록 설명은 대부분 영문: 4자 ≈ 1토큰으로 어림
 
 
     def _under(f, roots):
@@ -250,10 +250,12 @@ def render(r, report_path='(이 진단서 파일 경로)'):
         return ns[-1] if ns else h['command'][:30]
 
 
-    imps = sorted((impact(p['name']) for p in T['plugins'] if p['on']), key=lambda x: -(x['chars'] + 50 * x['blocks'] + 50 * x['autos']))
-    big = imps[0]
-    tot_chars = Z['skill_chars_median']
-    idle_rest = [x for x in idle if x['source'] != 'plugin:' + big['name']]
+    # 결론 순서는 "세션마다 실리는 목록 글자"로만(가중치 없음, 기준 B2). 막힘·따로 실행·훅 시간은 나란히 보인다
+    imps = sorted((impact(p['name']) for p in T['plugins'] if p['on']), key=lambda x: (-x['chars'], x['name']))
+    big = imps[0] if imps and imps[0]['chars'] else None
+    tot_chars = Z.get('skill_chars_median') or 0
+    big_name = big['name'] if big else None
+    idle_rest = [x for x in idle if x['source'] != 'plugin:%s' % big_name]
 
 
     def idle_effect(x):
@@ -265,21 +267,34 @@ def render(r, report_path='(이 진단서 파일 경로)'):
         return 0, (PS.get(s) or {}).get('tools', 0)
 
 
+    def self_runs(src):
+        """부르지 않아도 저절로 돈 기록(기준 B1): 그 플러그인 훅의 실행(같은 명령이 여러 곳이면 어느 것인지 몰라 뺌)과 세션 시작 때 글을 넣은 횟수"""
+        if not src.startswith('plugin:'):
+            return 0, 0
+        hr = sum(h['runs']['runs'] for h in HL0 if h['plugin'] == src[7:] and h['runs'].get('shared', 1) == 1)
+        return hr, (S.get('injected') or {}).get(src, 0)
+
+
     ie = [(x, *idle_effect(x)) for x in idle_rest]
     idle_chars = sum(c for _, c, _ in ie)
     idle_tools = sum(t for _, _, t in ie)
-    keep = tot_chars - big['chars'] - idle_chars
-    gate = next((b for b in blocks if big['name'] and any(_under(f, next(p for p in T['plugins'] if p['name'] == big['name'])['paths']) for f in b.get('found_in') or [])), None)
-
+    big_chars = big['chars'] if big else 0
+    keep = max(0, tot_chars - big_chars - idle_chars)
+    big_paths = next((p['paths'] for p in T['plugins'] if p['name'] == big_name), [])
+    gate = next((b for b in blocks if big and any(_under(f, big_paths) for f in b.get('found_in') or [])), None)
     gate_hook = next((os.path.basename(f).rsplit('.', 1)[0] for f in (gate or {}).get('found_in') or []), '')
+    MEAS = [m for m in (r.get('measure') or {}).get('results') or [] if isinstance(m, dict)] if isinstance(r.get('measure'), dict) else []
     w('<div class="why"><b>이 진단서를 쓰는 이유</b> — Claude Code는 세션마다 켜 둔 플러그인·skill·MCP·훅·지시 문서를 먼저 읽고 시작합니다. 쌓일수록 ① 매번 읽는 양이 늘고 ② 훅이 일을 막거나 다시 하게 하며 ③ 무엇이 왜 도는지 알기 어려워집니다. '
       '이 진단서는 이 PC의 대화 기록으로 그것을 세어 <b>줄일 곳과 줄였을 때의 효과</b>를 보여 줍니다. 파일은 바꾸지 않습니다 — 바꾸는 것은 당신입니다.</div>')
 
     w('<h2>결론 <small>최근 %d일 기록 기준</small></h2><div class="card concl">' % S['days'])
-    w('<div class="one"><b>%s 플러그인은 켜져 있고 훅이 매 세션 돌고 있습니다</b> — %d일 동안 훅이 <b>%s번</b> 실행돼 도구를 <b>%s번</b> 막고 Claude를 <b>%s번</b> 따로 실행했습니다. '
-      '반면 세션마다 읽는 skill·명령 목록의 <b>%d%%</b>를 차지하는 %s의 skill·명령·agent는 <b>한 번도 불리지 않았습니다</b>(부른 기록 %s번).</div>'
-      % (E(big['name']), S['days'], num(big['hook_runs']), num(big['blocks']), num(big['autos']), round(100 * big['chars'] / (tot_chars or 1)), E(big['name']), num(big['uses'])))
-    # 전후 막대: 세션마다 읽는 목록 글자
+    if big:
+        w('<div class="one"><b>세션마다 읽는 skill·명령 목록의 %d%%가 %s 플러그인입니다.</b> %s의 skill·명령·agent를 부른 기록은 %d일 동안 <b>%s번</b>입니다. '
+          '이 플러그인은 켜져 있어 훅이 <b>%s번</b> 실행됐고%s%s.</div>'
+          % (round(100 * big_chars / (tot_chars or 1)), E(big_name), E(big_name), S['days'], num(big['uses']), num(big['hook_runs']),
+             (', 도구를 <b>%s번</b> 막았고' % num(big['blocks'])) if big['blocks'] else '', (', Claude를 <b>%s번</b> 따로 실행했습니다' % num(big['autos'])) if big['autos'] else ''))
+    else:
+        w('<div class="one">세션마다 읽는 skill·명령 목록을 크게 차지하는 켠 플러그인이 없습니다.</div>')
     W = 760
 
 
@@ -289,16 +304,25 @@ def render(r, report_path='(이 진단서 파일 경로)'):
             ww = W * v / (tot_chars or 1)
             if ww < 1:
                 continue
-            out.append('<rect x="%.1f" y="0" width="%.1f" height="18" rx="3" fill="%s"><title>%s %s자</title></rect>' % (x, max(1, ww - 2), c, lab, num(v)))
+            out.append('<rect x="%.1f" y="0" width="%.1f" height="18" rx="3" fill="%s"><title>%s %s자</title></rect>' % (x, max(1, ww - 2), c, E(lab), num(v)))
             x += ww
         return '<svg width="%d" height="18">%s</svg>' % (W, ''.join(out))
 
 
-    w('<div class="ba"><div class="bl">지금</div>%s<div class="bv">%s자 <span class="dim">≈%s토큰</span></div>' % (seg([(big['chars'], '#f47230', big['name']), (idle_chars, '#6a4ce2', '안 쓰는 다른 것'), (keep, '#257de0', '쓰는 것')]), num(tot_chars), num(round(tot_chars / TOK))))
-    w('<div class="bl">개선안 1</div>%s<div class="bv">%s자 <span class="dim">−%d%%</span></div>' % (seg([(idle_chars, '#6a4ce2', '안 쓰는 다른 것'), (keep, '#257de0', '쓰는 것')]), num(tot_chars - big['chars']), round(100 * big['chars'] / (tot_chars or 1))))
-    w('<div class="bl">1 + 2</div>%s<div class="bv">%s자 <span class="dim">−%d%%</span></div></div>' % (seg([(keep, '#257de0', '쓰는 것')]), num(keep), round(100 * (big['chars'] + idle_chars) / (tot_chars or 1))))
-    w('<div class="dim" style="margin:2px 0 8px">첫 답 전에 읽는 %s만 토큰 가운데 이 목록은 약 %s토큰입니다. 나머지(Claude Code 기본 안내·도구 설명·지시 문서 등)는 기록으로 나눌 수 없습니다.</div>' % ('%.1f' % (S['start_median'] / 10000), num(round(tot_chars / TOK))))
-    w('<div class="legend"><span><i style="background:#f47230"></i>%s</span><span><i style="background:#6a4ce2"></i>실리지만 %d일 동안 안 부른 다른 것</span><span><i style="background:#257de0"></i>쓰는 것·내 skill</span><span>· 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값). 토큰은 영문 4자≈1토큰 어림</span></div>' % (E(big['name']), S['days']))
+    if tot_chars:
+        bars = [('지금', [(big_chars, '#f47230', big_name or ''), (idle_chars, '#6a4ce2', '안 쓰는 다른 것'), (keep, '#257de0', '쓰는 것')], tot_chars)]
+        if big:
+            bars.append(('개선안 1', [(idle_chars, '#6a4ce2', '안 쓰는 다른 것'), (keep, '#257de0', '쓰는 것')], tot_chars - big_chars))
+        if idle_chars:
+            bars.append(('1 + 2' if big else '개선안 2', [(keep, '#257de0', '쓰는 것')], keep))
+        w('<div class="ba">%s</div>' % ''.join('<div class="bl">%s</div>%s<div class="bv">%s자%s</div>' % (lab, seg(parts), num(v), (' <span class="dim">−%d%%</span>' % round(100 * (tot_chars - v) / tot_chars)) if v != tot_chars else '')
+                                             for lab, parts, v in bars))
+        w('<div class="dim" style="margin:2px 0 8px">첫 답 전에 읽는 양은 %s만 토큰입니다(기록의 실제 값). 이 목록이 그중 몇 토큰인지는 글자로만 셀 수 있어, 끈 설정으로 실측했을 때만 토큰으로 보입니다.</div>' % ('%.1f' % ((S.get('start_median') or 0) / 10000)))
+        w('<div class="legend">%s<span><i style="background:#6a4ce2"></i>실리지만 %d일 동안 안 부른 다른 것</span><span><i style="background:#257de0"></i>쓰는 것·내 skill</span><span>· 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값)</span></div>'
+          % (('<span><i style="background:#f47230"></i>%s</span>' % E(big_name)) if big else '', S['days']))
+    for m in MEAS:
+        w('<div class="meas"><b>실측</b> — %s를 끈 설정으로 Claude를 %d번 돌림: 첫 답 전 토큰 %s → %s (%s)</div>' % (
+            E(str(m.get('source'))), m.get('runs', 0), num(m.get('base')), num(m.get('off')), ('−%s' % num(m['base'] - m['off'])) if isinstance(m.get('base'), int) and isinstance(m.get('off'), int) else '차이를 재지 못함'))
 
     # 개선안 카드
     def card(no, title, facts, effects, lose, how, alt=''):
@@ -310,32 +334,43 @@ def render(r, report_path='(이 진단서 파일 경로)'):
                                          ('<div class="row"><span class="k">되돌리기</span><div>%s</div></div>' % how) if how else '', alt)
 
 
-    eff1 = [('세션마다 목록', '−%s자 (≈%s토큰)' % (num(big['chars']), num(round(big['chars'] / TOK)))), ('skill·명령 이름', '−%d개' % big['entries']), ('agent 이름', '−%d개' % big['agents']),
-            ('MCP 도구 이름', '−%d개' % big['tools']), ('막힘', '−%s번/%d일' % (num(big['blocks']), S['days'])), ('Claude 따로 실행', '−%s번/%d일' % (num(big['autos']), S['days'])),
-            ('훅 실행 시간', '−%s/%d일 (합)' % (dur(big['hook_ms']), S['days']))]
     fx = lambda pairs: ' '.join(chip('%s <b>%s</b>' % (a, b), '#fdecdf', '#9a3412') for a, b in pairs if not b.startswith('−0'))
-    w(card('1', '%s 플러그인 끄기 (전부)' % E(big['name']),
-           '목록 %d개·%s자 실림 · 훅 %d개 · 막힘 %s번(그 글이 이 플러그인 스크립트에 있음) · 따로 실행 %s번(첫 글이 이 플러그인 파일에 있음) · 부른 기록 %s번' % (big['entries'], num(big['chars']), big['hooks'], num(big['blocks']), num(big['autos']), num(big['uses'])),
-           fx(eff1),
-           '지금 돌고 있는 훅 %d개의 일 — 실행이 많은 순: %s%s. skill·명령·agent는 부른 기록이 없어 잃는 것이 기록상 없음. 다른 플러그인이 기대는지는 기록으로 알 수 없음' % (
-               sum(1 for h in big['hook_list'] if h['runs']['runs']),
-               ', '.join('%s %s번' % (E(_hn(h)), num(h['runs']['runs'])) for h in sorted(big['hook_list'], key=lambda h: -h['runs']['runs'])[:6] if h['runs']['runs']),
-               ' · 따로 실행 %s번(세션 기록 요약용으로 보이는 첫 글)' % num(big['autos']) if big['autos'] else ''),
-           '다시 켜면 그대로 돌아옴(파일은 남아 있음)',
-           ('<div class="row"><span class="k">다른 선택지</span><div><b>막힘 훅 하나만 끄기</b>(%s) — 막힘 글에 끄는 방법이 적혀 있음. 기대 효과: %s · 나머지(목록·다른 훅·따로 실행)는 그대로</div></div>'
-            % (E(gate_hook), fx([('막힘', '−%s번/%d일' % (num(big['blocks']), S['days']))]))) if gate else ''))
-    rows2 = ''.join('<tr><td><b>%s</b></td><td class="n">%s</td><td class="n">%s</td><td class="dim">%d/%d 세션에 실림</td></tr>' % (
-        E(src_label(x['source'])), ('−%s자' % num(c)) if c else '–', ('−%d개' % t) if t else '–', x['sessions_loaded'], x['sessions']) for x, c, t in sorted(ie, key=lambda r: -(r[1] + r[2] * 30)))
-    w(card('2', '실리지만 %d일 동안 안 부른 것 %d개 정리' % (S['days'], len(ie)),
-           '3절 표 — 세션마다 실리지만 부른 기록 0번',
-           fx([('세션마다 목록', '−%s자 (≈%s토큰)' % (num(idle_chars), num(round(idle_chars / TOK)))), ('MCP 도구 이름', '−%d개' % idle_tools)]) + '<table class="mini"><tr><th></th><th class="n">목록 글자</th><th class="n">도구 이름</th><th></th></tr>%s</table>' % rows2,
-           '그 기능. 훅처럼 부르지 않고 도는 기능, 다른 기기·웹에서 쓰는 것은 기록에 없음',
-           '다시 켜거나 다시 연결하면 돌아옴'))
+    no = 0
+    if big:
+        no += 1
+        eff1 = [('세션마다 목록', '−%s자' % num(big_chars)), ('skill·명령 이름', '−%d개' % big['entries']), ('agent 이름', '−%d개' % big['agents']),
+                ('MCP 도구 이름', '−%d개' % big['tools']), ('막힘', '−%s번/%d일' % (num(big['blocks']), S['days'])), ('Claude 따로 실행', '−%s번/%d일' % (num(big['autos']), S['days'])),
+                ('훅 실행 시간', '−%s/%d일 (합)' % (dur(big['hook_ms']), S['days']))]
+        first_auto = next((a['title'] for a in auto if any(_under(f, big_paths) for f in a.get('found_in') or [])), '')
+        w(card(str(no), '%s 플러그인 끄기 (전부)' % E(big_name),
+               '목록 %d개·%s자 실림 · 훅 %d개(실행 %s번) · 막힘 %s번(그 글이 이 플러그인 파일에 있음) · 따로 실행 %s번(첫 글이 이 플러그인 파일에 있음) · 부른 기록 %s번' % (
+                   big['entries'], num(big_chars), big['hooks'], num(big['hook_runs']), num(big['blocks']), num(big['autos']), num(big['uses'])),
+               fx(eff1),
+               '지금 돌고 있는 훅 %d개의 일 — 실행이 많은 순: %s%s. 부른 기록이 없는 skill·명령·agent는 기록상 잃는 것이 없음. 다른 플러그인이 기대는지는 기록으로 알 수 없음' % (
+                   sum(1 for h in big['hook_list'] if h['runs']['runs']),
+                   ', '.join('%s %s번' % (E(_hn(h)), num(h['runs']['runs'])) for h in sorted(big['hook_list'], key=lambda h: -h['runs']['runs'])[:6] if h['runs']['runs']) or '없음',
+                   (' · 따로 실행 %s번(첫 글 “%s…”)' % (num(big['autos']), E(first_auto[:30]))) if big['autos'] else ''),
+               '다시 켜면 그대로 돌아옴(파일은 남아 있음)',
+               ('<div class="row"><span class="k">다른 선택지</span><div><b>막힘을 낸 훅 하나만 끄기</b>(%s) — 기대 효과: %s · 나머지(목록·다른 훅·따로 실행)는 그대로</div></div>'
+                % (E(gate_hook), fx([('막힘', '−%s번/%d일' % (num(big['blocks']), S['days']))]))) if gate else ''))
+    if ie:
+        no += 1
+        rows2 = ''.join('<tr data-src="%s"><td><b>%s</b></td><td class="n">%s</td><td class="n">%s</td><td class="n">부른 기록 0</td><td class="n">%s</td><td class="dim">%d/%d 세션에 실림</td></tr>' % (
+            E(x['source']), E(src_label(x['source'])), ('−%s자' % num(c)) if c else '–', ('−%d개' % t) if t else '–',
+            ' · '.join(y for y in (('훅 실행 %s번' % num(sr[0])) if sr[0] else '', ('시작 글 넣음 %s번' % num(sr[1])) if sr[1] else '') if y) or '–',
+            x['sessions_loaded'], x['sessions']) for (x, c, t), sr in sorted(((e, self_runs(e[0]['source'])) for e in ie), key=lambda r: -(r[0][1] + r[0][2] * 30)))
+        w(card(str(no), '실리지만 %d일 동안 안 부른 것 %d개 정리' % (S['days'], len(ie)),
+               '3절 표 — 세션마다 실리지만 Claude가 부르거나 사람이 /명령으로 친 기록 0번. 부르지 않아도 저절로 돈 기록(훅 실행·시작 글 넣음)은 따로 적음',
+               fx([('세션마다 목록', '−%s자' % num(idle_chars)), ('MCP 도구 이름', '−%d개' % idle_tools)]) + '<table class="mini"><tr><th></th><th class="n">목록 글자</th><th class="n">도구 이름</th><th class="n">부른 기록</th><th class="n">저절로 돈 기록</th><th></th></tr>%s</table>' % rows2,
+               '그 기능. 저절로 돈 기록이 있는 것은 끄면 그 일도 멈춤. 다른 기기·웹에서 쓰는 것은 기록에 없음',
+               '다시 켜거나 다시 연결하면 돌아옴'))
     keepers = sorted(((k, v) for k, v in U0.items() if v), key=lambda kv: -kv[1])[:5]
-    w(card('3', '그대로 두기 — 쓰고 있거나 사람이 넣은 장치',
-           ' · '.join('%s %d번' % (E(src_label(k)), v) for k, v in keepers) + ' · 한국어 답 확인 훅(사람이 넣음): 답 %d번 다시 쓰게 함' % sum(a['count'] for a in answers),
-           '', '', ''))
-    w('<div class="dim" style="margin-top:8px">기대 효과는 이 기간 기록을 그대로 빼서 계산한 값입니다. 토큰은 어림이고, 정확한 값은 끈 설정으로 Claude를 실제로 돌려 잴 수 있습니다(사용량이 조금 듦).</div>')
+    kept = [' · '.join('%s %d번' % (E(src_label(k)), v) for k, v in keepers)] if keepers else []
+    kept += ['훅 “%s”: 답 %d번 다시 쓰게 함' % (E(a['title'][:30]), a['count']) for a in answers]
+    if kept:
+        no += 1
+        w(card(str(no), '그대로 두기 — 쓰고 있거나 일하고 있는 것', ' · '.join(kept), '', '', ''))
+    w('<div class="dim" style="margin-top:8px">기대 효과는 이 기간 기록을 그대로 빼서 계산한 값입니다(글자·횟수·시간). 끈 뒤 실제로 얼마나 주는지는 끈 설정으로 Claude를 돌려 잴 수 있습니다(실측, 사용량이 조금 듦).</div>')
     PROMPT = ('아래 진단서를 읽고 "결론"의 개선안 1·2를 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % HOME_REPORT)
     w('<div class="how"><b>바꾸는 법</b> — ① 직접: Claude Code에서 <code>/plugin</code>(플러그인 켜기·끄기), <code>/mcp</code>(MCP 서버) ② Claude에게 맡기기: 아래 글을 복사해 Claude Code에 붙여 넣기'
       '<pre id="ho">%s</pre><button onclick="navigator.clipboard.writeText(document.getElementById(\'ho\').innerText);this.textContent=\'복사됨\'">복사</button></div></div>' % E(PROMPT))
@@ -345,7 +380,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     RV = r.get('review')
     DOCS = CT['docs']
     PRJ = sorted((q['cwd'] for q in T['projects']), key=len, reverse=True)
-    CFG = os.path.join(HOME, '.claude')
+    CFG = os.path.normpath(r['read']['config'])       # 진단한 설정 폴더(--config로 바뀔 수 있음)
 
 
     def area_of(p):
@@ -361,13 +396,16 @@ def render(r, report_path='(이 진단서 파일 경로)'):
 
 
     AREAS = {}
-    for d in DOCS:
+    QD = [d for d in DOCS if d['load'] == 'always' or d['kind'] == '기억']      # 사분면은 매번 실리는 문서와 기억만(기준 B7)
+    ONDEM = [d for d in DOCS if d not in QD and d['load'] == 'on_demand']      # skill·agent·명령: 부를 때 본문을 읽음
+    for d in QD:
         a = AREAS.setdefault(area_of(d['path']), dict(n=0, chars=0, always=0))
         a['n'] += 1
         a['chars'] += d['chars'] - d.get('comment_chars', 0)
         a['always'] += (d['chars'] - d.get('comment_chars', 0)) if d['load'] == 'always' else 0
     tot_docs = len(DOCS)
     tot_always = sum(a['always'] for a in AREAS.values())
+    DEFER = []
     w('<h2>내 문서 분석 <small>지시 문서·규칙·기억·내 skill %d개 — 어떻게 고치면 좋아지나</small></h2><div class="card">' % tot_docs)
     w('<div class="dim" style="margin-bottom:8px">문서가 많거나 적은 것, 길거나 짧은 것 자체는 좋고 나쁨이 아닙니다. 보는 것은 세 가지입니다 — ① <b>매번 실리는 글</b>이 얼마인가(세션마다 읽음) ② <b>같은 내용이 여러 곳</b>에 있나(고칠 때 어긋남) ③ <b>특정 작업에만 필요한 내용</b>이 매번 실리나(skill로 옮기면 필요할 때만 읽음).</div>')
     # 사분면 산점도
@@ -405,12 +443,19 @@ def render(r, report_path='(이 진단서 파일 경로)'):
             svg.append('<text x="%.1f" y="%.1f" font-size="11" fill="#191919">%s</text>' % (x + rr + 3, y + 4, E(nm)))
     svg.append('</svg>')
     w('<div style="display:grid;grid-template-columns:%dpx 1fr;gap:18px;align-items:start">%s<div>' % (PW, ''.join(svg)))
-    w('<div class="legend"><span><i style="background:#f47230"></i>매번 실리는 글이 있는 곳(원 크기 = 그 양)</span><span><i style="background:#257de0"></i>필요할 때만 읽히는 곳</span></div>')
+    w('<div class="legend"><span><i style="background:#f47230"></i>매번 실리는 글이 있는 곳(원 크기 = 그 양)</span><span><i style="background:#257de0"></i>기억만 있는 곳(필요할 때 읽힘)</span></div>')
     w('<table class="mini"><tr><th>곳</th><th class="n">문서</th><th class="n">문서당</th><th class="n">매번 실림</th></tr>%s</table>' % ''.join(
         '<tr><td>%s</td><td class="n">%d</td><td class="n">%s자</td><td class="n">%s</td></tr>' % (E(nm), a['n'], num(round(a['chars'] / a['n'])), ('%s자' % num(a['always'])) if a['always'] else '–')
         for nm, a in sorted(AREAS.items(), key=lambda kv: (-kv[1]['always'], -kv[1]['n']))))
+    if ONDEM:
+        orow = ''.join('<tr data-doc="%s"><td class="mono" title="%s">%s</td><td>%s</td><td class="n">%s자</td><td>%s</td></tr>' % (
+            E(d['path']), E(d['path']), E(tail(d['path'], 3)), E(d['kind'] or ''), num(d['chars']), tag(origin(d['path'])) if d['path'] in F else tag('none'))
+            for d in sorted(ONDEM, key=lambda d: -d['chars']))
+        DEFER.append('<details class="more"><summary>부를 때 읽는 skill·agent·명령 %d개 — 사분면에서 뺀 것(부를 때만 본문을 읽음)</summary><table><tr><th>문서</th><th>종류</th><th class="n">크기</th><th>누가 만들었나</th></tr>%s</table></details>' % (len(ONDEM), orow))
     w('<div class="dim">네 칸 읽는 법 — <b>많고 짧다</b>: 잘게 나뉨(색인이 길어지고 같은 말이 흩어지기 쉬움) · <b>적고 길다</b>: 한 파일에 몰림(특정 작업용 절차가 매번 실리기 쉬움) · <b>많고 길다</b>: 둘 다 살펴볼 곳 · <b>적고 짧다</b>: 가벼움. 점선은 이 PC의 중앙값, 세로축은 로그 눈금. 이름이 겹치는 점은 마우스를 올리면 보입니다.</div></div></div>')
 
+    for x in DEFER:
+        w(x)
     # 기계 분석: 매번 실리는 문서
     alw = sorted((d for d in DOCS if d['load'] == 'always'), key=lambda d: -d['chars'])
     mxc = max([d['chars'] for d in alw] + [1])
@@ -447,7 +492,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
         sg = RV['suggestions']
         cnt = Counter(s['type'] for s in sg)
         w('<h3 style="margin-top:18px">Claude 내용 분석 — 제안 %d개 %s</h3>' % (len(sg), ' '.join(chip('%s %d' % (TYPEK.get(k, TYPEK['other'])[0], v), '#f0f2f5') for k, v in cnt.most_common())))
-        w('<div class="dim" style="margin-bottom:6px">Claude가 문서를 읽고 낸 제안입니다. <b>근거 인용은 모두 그 파일에 실제로 있는지 확인했습니다</b>(없는 인용 %d개는 버림). "기대 효과"의 글자 수는 Claude의 어림이고, 파일 크기·실리는 방식은 진단이 잰 값입니다.%s</div>'
+        w('<div class="dim" style="margin-bottom:6px">Claude가 문서를 읽고 낸 제안입니다. <b>근거 인용은 모두 그 파일에 실제로 있는지 확인했습니다</b>(없는 인용 %d개는 버림). "기대 효과"의 글자 수는 Claude 어림이고, 파일 크기·실리는 방식은 진단이 잰 값입니다.%s</div>'
           % (RV.get('dropped_quotes', 0), (' 너무 커서 보내지 않은 문서 %d개: %s.' % (len(RV.get('skipped') or []), ', '.join(E(tail(p, 3)) for p in RV.get('skipped') or []))) if RV.get('skipped') else ''))
         order = ['to_account', 'to_skill', 'merge', 'conflict', 'move', 'shorten', 'other']
         for s in sorted(sg, key=lambda s: order.index(s['type']) if s['type'] in order else 9):
@@ -628,16 +673,16 @@ def render(r, report_path='(이 진단서 파일 경로)'):
             return '기억 색인'
         if '/rules/' in p:
             return '규칙'
-        if ty == 'User' or p.startswith(os.path.join(HOME, '.claude') + '/'):
+        if ty == 'User' or p.startswith(CFGD + '/'):
             return '계정 지시'
         return '프로젝트 지시'
 
 
     on_disk = sorted(p for p, x in F.items() if x.get('kind') in ('지시 문서',) and p not in S['start_docs'])
-    drows = ''.join('<tr><td class="mono" title="%s">%s</td><td>%s</td><td style="white-space:nowrap">%s <span class="dim">%d/%d</span></td><td class="n">%s자 <span class="dim">≈%s토큰</span></td></tr>' % (
-        E(p), E(tail(p, 3)), dkind(p, x['type']), mbar(x['sessions'], NS), x['sessions'], NS, num(x['chars']), num(round(x['chars'] / 2.5))) for p, x in docs)
+    drows = ''.join('<tr><td class="mono" title="%s">%s</td><td>%s</td><td style="white-space:nowrap">%s <span class="dim">%d/%d</span></td><td class="n">%s자</td></tr>' % (
+        E(p), E(tail(p, 3)), dkind(p, x['type']), mbar(x['sessions'], NS), x['sessions'], NS, num(x['chars'])) for p, x in docs)
     w('<details><summary>세션 시작 때 Claude가 자동으로 읽은 지시 문서 %d개 %s %s</summary>' % (len(docs), chip('세션당 %d개 · 약 %s자' % (Z['docs_median'], num(Z['doc_chars_median']))), chip('디스크에만 있고 안 읽힌 것 %d개' % len(on_disk)) if on_disk else ''))
-    w('<div class="dim" style="margin:6px 0">CLAUDE.md·규칙·기억 색인 가운데 <b>기록에서 실제로 대화에 들어간 것</b>입니다. 디스크에 있어도 그 폴더에서 세션을 열지 않으면 읽히지 않습니다. 토큰은 글자÷2.5로 어림한 값.</div>')
+    w('<div class="dim" style="margin:6px 0">CLAUDE.md·규칙·기억 색인 가운데 <b>기록에서 실제로 대화에 들어간 것</b>입니다. 디스크에 있어도 그 폴더에서 세션을 열지 않으면 읽히지 않습니다.</div>')
     w('<table><tr><th>문서</th><th>종류</th><th>읽힌 사람 세션</th><th class="n">크기</th></tr>%s</table>' % drows)
     if on_disk:
         w('<details class="more"><summary>디스크에만 있고 최근 %d일 사람 세션에 읽힌 기록이 없는 지시 문서 %d개</summary><div class="mono" style="column-width:320px;margin-top:6px">%s</div></details>' % (S['days'], len(on_disk), '<br>'.join(short(p) for p in on_disk)))
@@ -675,7 +720,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
         if h['plugin']:
             return ('%s 플러그인' % h['plugin'], None)
         f = h['file']
-        return ('내 설정 · ' + short(f) if f.startswith(os.path.join(HOME, '.claude') + '/') else '프로젝트 설정 · ' + short(f.replace('/.claude/settings.json', '').replace('/.claude/settings.local.json', ' (local)')), f)
+        return ('내 설정 · ' + short(f) if f.startswith(CFGD + '/') else '프로젝트 설정 · ' + short(f.replace('/.claude/settings.json', '').replace('/.claude/settings.local.json', ' (local)')), f)
 
 
     def result(h):

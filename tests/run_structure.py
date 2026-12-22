@@ -185,6 +185,8 @@ def main():
         R = D.run(C, 30, UNTIL, claude_json=os.path.join(H, '.claude.json'))
     finally:
         os.environ['HOME'] = old_home
+    if os.environ.get('AD_DUMP'):                  # 진단서 시험(run_report.py)이 이 가짜 PC의 결과를 쓴다
+        json.dump(dict(R, _paths=dict(H=H, C=C, PROJ=PROJ, PL=PL)), open(os.environ['AD_DUMP'], 'w', encoding='utf8'), ensure_ascii=False, default=str)
     S = R['scan']
     T = R['structure']
     cases = []
