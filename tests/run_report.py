@@ -281,6 +281,15 @@ def main():
     cases.append(('R46', '한글은 띄어쓰기에서만 줄이 넘어감(본문 keep-all), 긴 경로는 넘치지 않음(overflow-wrap), 문단 끝 한 낱말 남김 줄임(text-wrap:pretty)', 'word-break:keep-all' in body_css and 'overflow-wrap:break-word' in body_css and 'text-wrap:pretty' in body_css))
     ba = re.findall(r'<div class="ba">.*?</svg>', h)
     cases.append(('R47', '효과 막대는 화면 폭에 맞춰 줄어듦(viewBox·폭 100%), 옆 숫자는 한 줄로 둠', bool(ba) and all('viewBox=' in b and 'width:100%' in b for b in ba) and re.search(r'\.bv\{[^}]*white-space:nowrap', css) is not None))
+    R48 = copy.deepcopy(R4)
+    R48['review']['at'] = '2026-12-21 11:05'
+    R48['measure'] = dict(base=10000, base_runs=[10000, 10000], stable=True, rows=[dict(source='plugin:pl', runs=[7000, 7000], saved=3000, why=None)], at='2026-12-20 09:30')
+    h48 = report.render(R48, out)
+    R48b = copy.deepcopy(R4)
+    R48b['review'] = dict(suggestions=[], error='claude 명령을 찾지 못했습니다(찾아본 곳: PATH)', skipped=[], at='2026-12-22 08:00')
+    h48b = report.render(R48b, out)
+    cases.append(('R48', '실측·내용 분석은 받은 날짜·시각을 보이고, 실패하면 그 까닭을 보임',
+                  '2026-12-21 11:05에 받은' in h48 and '2026-12-20 09:30에 잰' in h48 and 'claude 명령을 찾지 못했습니다' in h48b and '2026-12-22 08:00' in h48b))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

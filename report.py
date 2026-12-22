@@ -370,7 +370,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         else:
             body = '%s를 끈 설정으로 잼: 줄어든 양을 확정하지 못함(%s). 잰 값 — 지금 설정 %s · 끈 설정 %s (첫 답 전 토큰)' % (
                 lab, E(m.get('why') or '이유 없음'), ' · '.join(num(x) for x in MS.get('base_runs') or [] if x) or '–', ' · '.join(num(x) for x in m.get('runs') or [] if x) or '–')
-        MEAS_HTML.append('<div class="meas"><b>실측</b> — %s. 빈 폴더에서 잰 값이라 기록 중앙값과는 다릅니다.</div>' % body)
+        MEAS_HTML.append('<div class="meas"><b>실측</b>%s — %s. 빈 폴더에서 잰 값이라 기록 중앙값과는 다릅니다.</div>' % ((' <span class="dim">(%s에 잰 값)</span>' % E(MS['at'])) if MS.get('at') else '', body))
     for x in MEAS_HTML:
         w(x)
 
@@ -558,7 +558,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     if RV and RV.get('suggestions'):
         sg = RV['suggestions']
         cnt = Counter(s['type'] for s in sg)
-        w('<h3 style="margin-top:18px">Claude 내용 분석 — 제안 %d개 %s</h3>' % (len(sg), ' '.join(chip('%s %d' % (TYPEK.get(k, TYPEK['other'])[0], v), '#f0f2f5') for k, v in cnt.most_common())))
+        w('<h3 style="margin-top:18px">Claude 내용 분석 — 제안 %d개 %s%s</h3>' % (len(sg), (' <span class="dim" style="font-weight:400">%s에 받은 제안</span>' % E(RV['at'])) if RV.get('at') else '', ' '.join(chip('%s %d' % (TYPEK.get(k, TYPEK['other'])[0], v), '#f0f2f5') for k, v in cnt.most_common())))
         w('<div class="dim" style="margin-bottom:6px">Claude가 문서를 읽고 낸 제안입니다. <b>근거 인용은 모두 그 파일에 실제로 있는지 확인했습니다. 제안 내용의 옳고 그름은 확인하지 않았으니 바꾸기 전에 직접 확인하세요.</b> <span class="warn">주의: "계정 공통으로" 옮기는 계정 지시 문서(~/.claude/CLAUDE.md)는 모든 프로젝트의 모든 세션에 실립니다 — 옮긴 글만큼 매번 실리는 글이 늘 수 있습니다.</span> (없는 인용 %d개는 버림). "기대 효과"의 글자 수는 Claude 어림이고, 파일 크기·실리는 방식은 진단이 잰 값입니다.%s</div>'
           % (RV.get('dropped_quotes', 0), (' 너무 커서 보내지 않은 문서 %d개: %s.' % (len(RV.get('skipped') or []), ', '.join(E(tail(p, 3)) for p in RV.get('skipped') or []))) if RV.get('skipped') else ''))
         order = ['to_account', 'to_skill', 'merge', 'conflict', 'move', 'shorten', 'other']
@@ -575,7 +575,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                  ' <span class="warn">— 계정 지시 문서는 모든 세션에 실림(위 주의)</span>' if s['type'] == 'to_account' else '',
                  E(s.get('lose') or '') or '<span class="dim">Claude가 적지 않음</span>', E(s.get('undo') or '') or '<span class="dim">Claude가 적지 않음</span>', facts, quotes))
     elif RV is not None:
-        w('<div class="dim">Claude 내용 분석을 돌렸지만 제안을 받지 못했습니다(%s).</div>' % E(RV.get('error') or '제안 없음'))
+        w('<div class="dim">Claude 내용 분석을 돌렸지만%s 제안을 받지 못했습니다(%s).</div>' % ((' (%s)' % E(RV['at'])) if RV.get('at') else '', E(RV.get('error') or '제안 없음')))
     else:
         w('<div class="how"><b>뜻이 같은 내용·옮길 곳까지 보려면</b> — Claude 내용 분석을 켜세요(내 문서 %d개를 Claude에게 한 번 보내 제안을 받음, 사용량이 듦). 영어·한국어로 다르게 적힌 같은 규칙처럼 글자 비교로는 못 찾는 것을 찾습니다.</div>' % tot_docs)
     w('</div>')

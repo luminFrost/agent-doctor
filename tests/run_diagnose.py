@@ -380,10 +380,12 @@ def main():
                   and '--no-session-persistence' in seen['cmd'] and 'ORCA_PANE_KEY' not in seen['env'] and not os.path.exists(seen['cwd']) and D.first_usage(out) == 5000))
     called = []
     D.shutil.which, D.subprocess.run = (lambda n: None), (lambda *a, **k: called.append(a))
+    os.environ['AD_CLAUDE'] = os.path.join(root, 'no-claude')   # 이 PC의 ~/.local/bin/claude를 찾지 않게
     try:
         cases.append(('M06', 'claude가 없으면 실행하지 않고 빈 결과', D.claude_runner({}) == '' and not called))
     finally:
         D.shutil.which, D.subprocess.run = real_which, real_run
+        os.environ.pop('AD_CLAUDE', None)
     env = dict(os.environ, CLAUDE_CONFIG_DIR=C)
     o = os.path.join(root, 'out.json')
     p = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'diagnose.py'), '--measure', '--until', UNTIL, '--out', o], capture_output=True, text=True, env=env)

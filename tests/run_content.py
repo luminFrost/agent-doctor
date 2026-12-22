@@ -2,7 +2,7 @@
 """내 문서 내용 분석 정답 시험: 같은 줄·비슷한 줄이 여러 파일에 있는지, 같은 저장소의 다른 작업 폴더 사본은 따로인지,
 매번 실리는 문서의 조건부 규칙("~할 때"), 실리는 방식, Claude 내용 분석의 근거 인용 확인(없는 인용은 버림).
   python3 tests/run_content.py   → 하나라도 틀리면 종료 코드 1"""
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import diagnose as D
@@ -149,6 +149,60 @@ def main():
                                                                           'x', {'type': 'merge', 'title': 'ok', 'quotes': [{'file': os.path.join(B, 'CLAUDE.md'), 'text': '테스트를 먼저 쓰고 실패를 본 뒤 구현한다'}]}]}))
     cases.append(('C21', 'Claude 답의 꼴이 이상해도(인용이 숫자·파일이 리스트·제안이 글자) 멈추지 않고 그 제안만 버림', [x['title'] for x in odd.get('suggestions') or []] == ['ok'] and odd.get('dropped') == 3))
     cases.append(('C22', '목록 항목은 여러 줄 설명까지 한 항목(이어지는 줄을 버리지 않음)', D._list_items('- a: 첫 줄\n  이어지는 줄\n- b: 다른 항목\n머리말 아닌 줄') == ['- a: 첫 줄\n  이어지는 줄', '- b: 다른 항목\n머리말 아닌 줄']))
+    # claude 찾기: Finder로 연 앱은 PATH가 짧아 ~/.local/bin 등을 따로 본다
+    fh = os.path.join(root, 'fakehome')
+    fc = os.path.join(fh, '.local', 'bin', 'claude')
+    w(fc, '#!/bin/sh\nexit 0\n')
+    os.chmod(fc, 0o755)
+    keep_env = {k: os.environ.get(k) for k in ('HOME', 'PATH', 'AD_CLAUDE')}
+    try:
+        os.environ.update(HOME=fh, PATH='/usr/bin:/bin')
+        os.environ.pop('AD_CLAUDE', None)
+        found_home = D.find_claude()
+        os.environ['AD_CLAUDE'] = os.path.join(root, 'nope')
+        found_none = D.find_claude()
+        os.environ['AD_CLAUDE'] = fc
+        found_env = D.find_claude()
+    finally:
+        for k, v in keep_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    cases.append(('C23', 'claude는 PATH에 없어도 ~/.local/bin 등 흔한 자리에서 찾고, AD_CLAUDE로 고른 것이 없으면 없음', found_home == fc and found_none is None and found_env == fc))
+    cfg = os.path.join(root, 'cfg [x]')
+    U = ['--until', '2026-12-21T12:00:00Z']
+    o23 = os.path.join(root, 'o23.json')
+    p23 = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', cfg, '--review', '--yes', '--out', o23] + U, capture_output=True, text=True,
+                         env=dict(os.environ, AD_CLAUDE=os.path.join(root, 'nope')))
+    cases.append(('C24', 'claude가 없으면 --review --yes는 보내기 전에 "claude 명령을 찾지 못했습니다" 오류로 끝나고 결과 파일을 쓰지 않음',
+                  p23.returncode != 0 and 'claude 명령을 찾지 못했습니다' in p23.stderr and not os.path.exists(o23)))
+    p24 = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', cfg, '--review', '--plan-json', '--out', o23] + U, capture_output=True, text=True,
+                         env=dict(os.environ, AD_CLAUDE=fc))
+    try:
+        pj = json.loads(p24.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        pj = {}
+    cases.append(('C25', '--plan-json은 계획 글과 찾은 claude 위치를 한 줄 JSON으로 내고 실행하지 않음', pj.get('kind') == 'review' and '내용 분석 계획' in (pj.get('text') or '') and pj.get('claude') == fc and not os.path.exists(o23)))
+
+    def fail_runner(_p):
+        raise RuntimeError('claude -p가 실패했습니다(종료 코드 1): 로그인이 필요합니다')
+    fr = D.content_review(R, fail_runner)
+    cases.append(('C26', 'claude 실행이 실패하면 그 까닭이 오류에 남음(제안 0개로 조용히 넘어가지 않음)', fr.get('suggestions') == [] and '로그인이 필요합니다' in (fr.get('error') or '')))
+    os.environ['AD_CLAUDE'] = os.path.join(root, 'nope')
+    try:
+        nr = D.content_review(R)
+    finally:
+        os.environ.pop('AD_CLAUDE', None)
+    cases.append(('C29', '실제 실행기에서 claude가 없으면 오류에 "claude 명령을 찾지 못했습니다"', 'claude 명령을 찾지 못했습니다' in (nr.get('error') or '')))
+    prev = os.path.join(root, 'prev.json')
+    json.dump({'measure': {'rows': [], 'at': '2026-12-20 10:00'}, 'review': {'suggestions': [], 'at': '2026-12-21 11:00'}}, open(prev, 'w'))
+    o27 = os.path.join(root, 'o27.json')
+    subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', cfg, '--keep', prev, '--out', o27] + U, capture_output=True, text=True)
+    k27 = json.load(open(o27)) if os.path.exists(o27) else {}
+    cases.append(('C27', '--keep: 이번에 다시 재지 않은 실측·내용 분석은 지난 결과를 그 날짜와 함께 이어 씀', (k27.get('measure') or {}).get('at') == '2026-12-20 10:00' and (k27.get('review') or {}).get('at') == '2026-12-21 11:00'))
+    rv = D.run(cfg, 30, '2026-12-21T12:00:00Z', do_review=True, reviewer=lambda _p: '{"suggestions": []}')
+    cases.append(('C28', '새로 받은 내용 분석에는 받은 시각(at)이 붙음', bool(re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d$', (rv.get('review') or {}).get('at') or ''))))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

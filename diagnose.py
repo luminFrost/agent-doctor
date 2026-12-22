@@ -985,22 +985,49 @@ def review_prompt(R):
     return head + '\n\n'.join(parts), skipped
 
 
+def claude_places():
+    """PATH 밖의 흔한 claude 설치 자리(Finder로 연 앱은 PATH가 /usr/bin:/bin 정도라 따로 본다)"""
+    h = os.path.expanduser('~')
+    return [os.path.join(h, '.local', 'bin', 'claude'), os.path.join(h, '.claude', 'local', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude']
+
+
+def find_claude():
+    """claude 명령 위치. AD_CLAUDE를 주면 그것만 본다(없으면 None)"""
+    e = os.environ.get('AD_CLAUDE')
+    if e:
+        return e if os.path.isfile(e) and os.access(e, os.X_OK) else None
+    w = shutil.which('claude')
+    if w:
+        return w
+    for c in claude_places():
+        if os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.local/bin, ~/.claude/local, /opt/homebrew/bin, /usr/local/bin). Claude Code가 설치돼 있으면 터미널에서 which claude로 위치를 확인하세요'
+
+
 def review_runner(prompt):
-    exe = shutil.which('claude')
+    """claude -p 한 번. 실패하면 까닭을 담은 RuntimeError"""
+    exe = find_claude()
     if not exe:
-        return ''
+        raise RuntimeError(NO_CLAUDE)
     cwd = tempfile.mkdtemp(prefix='ad-review-')
     cmd = [exe, '-p', '--output-format', 'json', '--no-session-persistence', '--settings', json.dumps({'disableAllHooks': True})]
     try:
         p = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True, timeout=900, env=safe_env())
         if p.returncode != 0:
-            return ''
+            tail = [l for l in ((p.stderr or '') + '\n' + (p.stdout or '')).strip().splitlines() if l.strip()]
+            raise RuntimeError('claude -p가 실패했습니다(종료 코드 %d)%s' % (p.returncode, (': ' + tail[-1][:200]) if tail else ''))
         try:
             return str(json.loads(p.stdout).get('result') or '')
-        except ValueError:
+        except (ValueError, AttributeError):
             return p.stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ''
+    except subprocess.TimeoutExpired:
+        raise RuntimeError('claude -p가 15분 안에 끝나지 않았습니다')
+    except OSError as ex:
+        raise RuntimeError('claude를 실행하지 못했습니다: %s' % ex)
     finally:
         shutil.rmtree(cwd, ignore_errors=True)
 
@@ -1008,7 +1035,10 @@ def review_runner(prompt):
 def content_review(R, runner=review_runner):
     """Claude 내용 분석. 근거 인용이 그 파일에 실제로 있는 제안만 남긴다(없는 인용은 버림)"""
     prompt, skipped = review_prompt(R)
-    out = runner(prompt) or ''
+    try:
+        out = runner(prompt) or ''
+    except RuntimeError as ex:
+        return dict(suggestions=[], error=str(ex), skipped=skipped)
     a, b = out.find('{'), out.rfind('}')
     try:
         data = json.loads(out[a:b + 1]) if a >= 0 and b > a else None
@@ -1357,7 +1387,7 @@ def safe_env():
 
 
 def claude_runner(settings):
-    exe = shutil.which('claude')
+    exe = find_claude()
     if not exe:
         return ''
     cwd = tempfile.mkdtemp(prefix='ad-measure-')
@@ -1753,6 +1783,11 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         if d['kind'] == '기억' and d['load'] == 'always' and d['path'] not in S['start_docs']:
             d['load'] = 'not_loaded'
     review = content_review(content, reviewer) if do_review else None
+    now = datetime.now().strftime('%Y-%m-%d %H:%M')
+    if review is not None:
+        review['at'] = now
+    if isinstance(ab, dict):
+        ab['at'] = now
     return dict(scan=S, structure=structure, content=content, review=review, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 
@@ -1766,8 +1801,15 @@ def main(argv=None):
     ap.add_argument('--measure', action='store_true', help='끈 효과를 claude -p로 실측(기본 끔, 사용량이 듦)')
     ap.add_argument('--review', action='store_true', help='내 문서 내용을 Claude(claude -p)로 분석(기본 끔, 사용량이 듦, 문서 내용을 Claude에게 보냄)')
     ap.add_argument('--yes', action='store_true', help='--measure·--review에서 실행 계획을 보고 동의함')
+    ap.add_argument('--plan-json', action='store_true', help='--measure·--review의 실행 계획을 한 줄 JSON으로(앱이 씀)')
+    ap.add_argument('--keep', help='이번에 다시 하지 않은 실측·내용 분석은 이 지난 결과 파일의 것을 날짜와 함께 이어 씀')
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
+    if a.plan_json:
+        a.yes = False
+    if (a.measure or a.review) and a.yes and not find_claude():
+        sys.exit('오류: ' + NO_CLAUDE)
+    say = (lambda kind, text, **k: print(json.dumps(dict(kind=kind, text=text, claude=find_claude(), **k), ensure_ascii=False))) if a.plan_json else (lambda kind, text, **k: print(text))
     try:
         if a.measure and not a.yes:
             res = run(a.config, a.days, a.until)
@@ -1778,19 +1820,28 @@ def main(argv=None):
                     servers[n] = (orig, 'user')
             cands = measure_top(res['scan'], P)        # 기준 Q3: 목록 글자가 가장 큰 켠 플러그인 하나만
             plan = dict(runs=3 * (1 + len(cands)))      # 번갈아 3번씩
-            print('실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 hook은 끄고(관리자 설정의 hook은 꺼지지 않을 수 있음), '
-                  '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
-                  % (plan['runs'], len(cands), ', '.join(cands) or '없음'))
+            say('measure', '실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 hook은 끄고(관리자 설정의 hook은 꺼지지 않을 수 있음), '
+                '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
+                % (plan['runs'], len(cands), ', '.join(cands) or '없음'), runs=plan['runs'], targets=cands)
             return
         if a.review and not a.yes:
             res = run(a.config, a.days, a.until)
             pr, sk = review_prompt(res['content'])
-            print('내용 분석 계획: 내 문서 %d개(약 %s자)를 claude -p로 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
-                  % (len(res['content']['docs']) - len(sk), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''))
+            say('review', '내용 분석 계획: 내 문서 %d개(약 %s자)를 claude -p로 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
+                % (len(res['content']['docs']) - len(sk), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''), docs=len(res['content']['docs']) - len(sk), chars=len(pr))
             return
         res = run(a.config, a.days, a.until, a.measure, do_review=a.review, measure_targets=measure_top)
     except ValueError as ex:
         sys.exit(str(ex))
+    if a.keep:
+        try:
+            prev = json.load(open(a.keep, encoding='utf8'))
+        except (OSError, ValueError):
+            prev = None
+        if isinstance(prev, dict):
+            for k, did in (('measure', a.measure), ('review', a.review)):
+                if not did and res.get(k) is None and isinstance(prev.get(k), dict):
+                    res[k] = prev[k]
     json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1, default=str)
     s = res['scan']
     print(json.dumps(dict(sessions=s['sessions'], auto=sum(s['auto_sessions'].values()), start_median=s['start_median'], blocks=len(s['blocks']), rx=len(res['rx'])), ensure_ascii=False))
