@@ -46,7 +46,8 @@ def main():
         R6['rx'].append(tmpl)
     m = re.search(r'<tr data-src="plugin:pl">(.*?)</tr>', report.render(R6, out))
     want6 = sum(h['runs']['runs'] for h in R['structure']['hook_list'] if h['plugin'] == 'pl' and h['runs'].get('shared', 1) == 1)
-    cases.append(('R06', '안 쓰는 항목: 부른 기록 0 · 저절로 돈 기록(훅 실행, 같은 명령이 여러 곳인 실행은 뺌) %d번' % want6, want6 == 3 and bool(m) and ('훅 실행 %d번' % want6) in m.group(1)))
+    cases.append(('R06', '안 쓰는 항목: 부른 기록 0 · 저절로 돈 기록(훅 실행, 같은 명령이 여러 곳인 실행은 뺌) %d번' % want6, want6 == 3 and bool(m) and ('훅 실행 %d번' % want6) in m.group(1)
+                  and ('−%s자' % format(R['scan']['start_size']['per_source']['plugin:pl']['chars_all'], ',')) in m.group(1)))
     # B7: 사분면은 매번 실리는 문서와 기억만 — 계정 곳의 문서 수 = 계정의 매번 실리는 문서 수
     C = P['C']
     docs = R['content']['docs']
@@ -141,6 +142,75 @@ def main():
     R22 = copy.deepcopy(R5)
     h22 = report.render(R22, out)
     cases.append(('R22', '실측 값과 기록 중앙값이 다른 까닭을 적음(빈 폴더에서 잼)', '빈 폴더' in h22))
+    # ── 검증 2회차 지적
+    MK = '<x-inj onerror=1>'
+    ENUM = ('kind', 'load', 'type', 'scope', 'owner', 'key', 'mode', 'source', 'conf', 'conf_saved', 'on', 'copies', 'one_file', 'synced')
+
+    def inj(x, pre=False):
+        if isinstance(x, dict):
+            return {k: (v if k in ENUM else inj(v, pre)) for k, v in x.items()}   # 값에만 넣음. 엔진이 정하는 분류 값(종류·실리는 방식·출처 이름표 등)은 그대로
+        if isinstance(x, list):
+            return [inj(v, pre) for v in x]
+        if isinstance(x, str):
+            return (MK + x) if pre and re.match(r'\d{4}-\d\d-\d\d', x) else x + MK
+        return x
+    R23 = copy.deepcopy(R)
+    for k in ('structure', 'content', 'rx', 'notices', 'known_limits'):
+        R23[k] = inj(R23[k])
+    R23['scan']['hook_async'] = {'Stop' + MK: 1}
+    R23['structure']['mcp_list'].append(dict(name='m' + MK, key='plugin:x', scope='plugin', plugin='p' + MK, on=True, synced=True))
+    for f in R23['structure']['files'].values():
+        if f.get('ai'):
+            f['ai']['first'] = MK + '2026'
+    try:
+        h23 = report.render(R23, out)
+        ok23 = MK not in h23
+        if not ok23:
+            i = h23.index(MK); print('  이스케이프 빠진 곳:', h23[max(0, i - 120):i + 40].replace('\n', ' '))
+    except Exception as ex:
+        ok23 = False
+        print('  주입 그리기 오류:', repr(ex))
+    cases.append(('R23', '결과의 모든 글자(설정·기록·파일·제안·이름·날짜)에 HTML을 넣어도 진단서에 날것으로 들어가지 않음', ok23))
+    pos = [h.find(x) for x in ('id="sum"', 'class="apx"', 'id="concl"', 'id="trust"', 'id="docs"', '1. 구조')]
+    cases.append(('R24', '구성(사람 결정): 맨 위 "한눈에"(결론·할 일·효과·믿을 근거) → 부록(개선안 자세히·믿을 근거·내 문서·구조…)',
+                  all(x >= 0 for x in pos) and pos == sorted(pos) and '할 일' in h[pos[0]:pos[1]] and '믿을 근거' in h[pos[0]:pos[1]] and 'recount' in h[pos[3]:pos[4]]))
+    R25 = copy.deepcopy(R)
+    R25['scan']['start_size']['skill_chars_median'] = 14
+    R25['scan']['start_size']['per_source']['plugin:pl'].update(chars=710, chars_all=142)
+    h25 = report.render(R25, out)
+    pct = [int(x) for x in re.findall(r'(\d+)%가 pl 플러그인', h25)]
+    cases.append(('R25', '결론 비율은 100%를 넘지 않음(분자·분모 같은 세션 묶음, 모든 목록 세션 기준)', pct and all(x <= 100 for x in pct)))
+    R26 = copy.deepcopy(R18)
+    h26 = report.render(R26, out)
+    alt = re.search(r'다른 선택지</span><div>(.*?)</div></div>', h26, re.S)
+    cases.append(('R26', '"다른 선택지"는 막힘 글이 든 파일을 쓰는 훅이라고만 하고 줄어드는 막힘 수를 단정하지 않음', bool(alt) and '확정할 수 없음' in alt.group(1) and '−5' not in alt.group(1)))
+    R27 = copy.deepcopy(R)
+    d0 = R27['content']['docs'][0]
+    d0['comment_chars'] = 5
+    R27['review'] = dict(suggestions=[dict(type='shorten', title='줄이기', why='w', change='c', effect='e', lose='l', undo='u', quotes=[dict(file=d0['path'], text='x')])], dropped=0, dropped_quotes=0, skipped=[])
+    h27 = report.render(R27, out)
+    cases.append(('R27', 'Claude 제안의 대상 파일 크기는 실리는 글(주석 뺌), "옳고 그름은 확인 안 함" 표시', ('실리는 글 %s자' % format(d0['chars'] - 5, ',')) in h27 and '옳고 그름은 확인하지' in h27))
+    R28 = copy.deepcopy(R)
+    next(x for x in R28['structure']['plugins'] if x['name'] == 'pl')['on'] = None
+    h28 = report.render(R28, out)
+    row28 = re.search(r'<tr><td><b>pl</b></td><td>(.*?)</td>', h28)
+    cases.append(('R28', '설정을 못 읽어 켜짐을 모르는 플러그인은 그 줄에 "알 수 없음"', bool(row28) and '알 수 없음' in row28.group(1)))
+    R29 = copy.deepcopy(R)
+    R29['measure'] = dict(mode='alt', rounds=3, base_runs=[41000, 47000, 44000], base=44000, rows=[dict(source='plugin:pl', runs=[37000, 37100, 36900], range=[4000, 9900], saved=7100, why=None)])
+    h29 = report.render(R29, out)
+    cases.append(('R29', '번갈아 실측은 짝마다 줄어든 양의 범위와 중앙값', '4,000~9,900토큰' in h29 and '중앙값 7,100' in h29))
+    St = R['scan']
+    tiles = re.findall(r'<div class="tile[^"]*"><b>([^<]*)</b>', h)
+    want_t = [('%.1f만' % (St['start_median'] / 10000)) if St.get('start_median') else '–', str(St['start_size']['skills_median']),
+              str(sum(x['count'] for x in R['rx'] if x['kind'] == 'block')), str(sum(x['count'] for x in R['rx'] if x['kind'] == 'answer_block')), str(sum(1 for x in R['rx'] if x['kind'] == 'idle'))]
+    ps0 = St['start_size']['per_source']['plugin:pl']
+    want_pct = min(100, round(100 * ps0['chars_all'] / St['start_size']['skill_chars_median']))
+    runs_pl = sum(hh['runs']['runs'] for hh in R['structure']['hook_list'] if hh['plugin'] == 'pl')
+    one = re.search(r'<div class="one">(.*?)</div>', h, re.S).group(1)
+    cases.append(('R30', '진단서 숫자 = 결과 값(넓힘): 타일 다섯, 결론 비율·훅 실행 수, 할 일의 줄어드는 글자',
+                  tiles == want_t and ('%d%%가 pl' % want_pct) in one and ('훅이 <b>%d번</b>' % runs_pl) in one and ('−%s자' % format(ps0['chars_all'], ',')) in h.split('id="sum"')[1].split('class="apx"')[0]))
+    if tiles != want_t:
+        print('  타일:', tiles, want_t)
     fails = 0
     for cid, desc, ok in cases:
         print(('통과' if ok else '실패'), cid, desc)
