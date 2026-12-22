@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""구조 절 정답 시험: 문서(지시 문서·skill·agent·명령·hook·MCP)가 어디에 몇 개 있는지, 사람 세션에 실제로 무엇이 실렸는지(기록)를
+답을 아는 가짜 폴더로 확인한다. 함정: 숨은 휴지통 폴더, 설정 폴더가 홈 아래(.claude/CLAUDE.md로 다시 잡히면 안 됨), 조건부 규칙(paths),
+하위 폴더 CLAUDE.md, 꺼 둔 플러그인, plugin.json의 다른 skill 폴더, 프로그램·하위 에이전트·기간 밖 세션, 다시 보낸 목록.
+  python3 tests/run_structure.py   → 하나라도 틀리면 종료 코드 1"""
+import json, os, sys, tempfile
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import diagnose as D
+
+UNTIL = '2026-12-21T12:00:00Z'
+IN = '2026-12-20T10:00:00.000Z'
+OLD = '2026-10-01T10:00:00.000Z'
+n = [0]
+
+
+def w(p, s=''):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    open(p, 'w', encoding='utf8').write(s)
+
+
+def jl(p, rows):
+    sid = os.path.splitext(os.path.basename(p))[0]
+    w(p, '\n'.join(json.dumps(dict(r, sessionId=sid), ensure_ascii=False) for r in rows) + '\n')
+
+
+def L(d, cwd, entry='cli', side=False):
+    n[0] += 1
+    return dict(d, uuid='u%d' % n[0], cwd=cwd, entrypoint=entry, isSidechain=side)
+
+
+def user(ts, t, cwd, **k):
+    return L({'type': 'user', 'timestamp': ts, 'message': {'role': 'user', 'content': t}}, cwd, **k)
+
+
+def asst(ts, cwd, **k):
+    return L({'type': 'assistant', 'timestamp': ts, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': '답'}],
+                                                                  'usage': {'input_tokens': 10}}}, cwd, **k)
+
+
+def att(ts, a, cwd, **k):
+    return L({'type': 'attachment', 'timestamp': ts, 'attachment': a}, cwd, **k)
+
+
+def instr(ts, cwd, files, **k):
+    return att(ts, {'type': 'instructions', 'files': [{'path': p, 'type': t, 'content': c} for p, t, c in files]}, cwd, **k)
+
+
+def lists(ts, cwd, skills, agents, tools):
+    return [att(ts, {'type': 'skill_listing', 'content': '\n'.join('- %s: 설명' % s for s in skills)}, cwd),
+            att(ts, {'type': 'agent_listing_delta', 'addedTypes': agents}, cwd),
+            att(ts, {'type': 'deferred_tools_delta', 'addedNames': tools}, cwd)]
+
+
+def main():
+    root = tempfile.mkdtemp(prefix='ad-struct-')
+    H = os.path.join(root, 'home')
+    C = os.path.join(H, '.claude')                     # 설정 폴더가 홈 아래: 걸어 올라가다 다시 잡으면 안 됨
+    WORK = os.path.join(H, 'work')
+    PROJ = os.path.join(WORK, 'proj')
+    SUB = os.path.join(PROJ, 'sub')
+    # 계정
+    w(os.path.join(C, 'CLAUDE.md'), '계정 지시')
+    w(os.path.join(C, 'rules', 'a.md'), '늘 실림')
+    w(os.path.join(C, 'rules', 'deep', 'b.md'), '---\npaths:\n  - "src/**"\n---\n조건부')
+    w(os.path.join(C, 'skills', 's1', 'SKILL.md'), '---\nname: s1\n---')
+    w(os.path.join(C, 'skills', 'synced', 'bundle', 's2', 'SKILL.md'), '---\nname: s2\n---')
+    w(os.path.join(C, 'skills', '.trash', 'x', 'SKILL.md'), '지운 것')
+    w(os.path.join(C, 'agents', 'ag.md'), 'agent')
+    w(os.path.join(C, 'commands', 'c.md'), '명령')
+    w(os.path.join(C, 'commands', 'sub', 'd.md'), '명령2')
+    w(os.path.join(C, 'projects', '-x', 'memory', 'MEMORY.md'), '- [a](a.md)')
+    w(os.path.join(C, 'projects', '-x', 'memory', 'note.md'), '기억 하나')
+    w(os.path.join(C, 'projects', '-y', 'memory', 'MEMORY.md'), '- [b](b.md)')
+    hk = lambda *evs: json.dumps({'hooks': {e: [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'echo %s' % e}]}] for e in evs}})
+    w(os.path.join(C, 'settings.json'), json.dumps(dict(json.loads(hk('PreToolUse', 'Stop')), enabledPlugins={'pl@m': True, 'off@m': False})))
+    # 플러그인
+    PL = os.path.join(C, 'plugins', 'cache', 'm', 'pl', '1')
+    OFF = os.path.join(C, 'plugins', 'cache', 'm', 'off', '1')
+    w(os.path.join(PL, '.claude-plugin', 'plugin.json'), json.dumps({'name': 'pl', 'skills': './extra', 'mcpServers': {'pl2': {}}}))
+    for s in ('a', 'b'):
+        w(os.path.join(PL, 'skills', s, 'SKILL.md'), s)
+    w(os.path.join(PL, 'extra', 'c', 'SKILL.md'), 'c')
+    w(os.path.join(PL, 'agents', 'x.md'), 'x')
+    w(os.path.join(PL, 'commands', 'y.md'), 'y')
+    w(os.path.join(PL, 'hooks', 'hooks.json'), hk('PreToolUse', 'PostToolUse', 'SessionStart'))
+    w(os.path.join(PL, '.mcp.json'), json.dumps({'mcpServers': {'plsrv': {}}}))
+    w(os.path.join(OFF, 'skills', 'o', 'SKILL.md'), 'o')
+    w(os.path.join(OFF, '.mcp.json'), json.dumps({'mcpServers': {'offsrv': {}}}))
+    w(os.path.join(PL, 'skills', 'node_modules', 'z', 'SKILL.md'), '받아 온 꾸러미 안')
+    w(os.path.join(C, 'plugins', 'installed_plugins.json'), json.dumps({'plugins': {'pl@m': [{'scope': 'user', 'installPath': PL}],
+                                                                                   'off@m': [{'scope': 'user', 'installPath': OFF}]}}))
+    w(os.path.join(H, '.claude.json'), json.dumps({'mcpServers': {'usersrv': {}, 'user2': {}}}))
+    # 프로젝트
+    w(os.path.join(WORK, 'CLAUDE.md'), '상위 폴더 지시')
+    w(os.path.join(PROJ, 'CLAUDE.md'), '프로젝트 지시')
+    w(os.path.join(PROJ, 'CLAUDE.local.md'), '내 지시')
+    w(os.path.join(SUB, 'CLAUDE.md'), '하위 폴더 지시')
+    w(os.path.join(PROJ, '.claude', 'rules', 'r.md'), '프로젝트 규칙')
+    w(os.path.join(PROJ, '.claude', 'skills', 'ps', 'SKILL.md'), 'ps')
+    w(os.path.join(PROJ, '.claude', 'settings.json'), hk('PreToolUse'))
+    w(os.path.join(PROJ, '.mcp.json'), json.dumps({'mcpServers': {'projsrv': {}}}))
+    # 기록
+    P = os.path.join(C, 'projects')
+    MEM = os.path.join(C, 'projects', '-x', 'memory', 'MEMORY.md')
+    A = [user(IN, '시작', PROJ), instr(IN, PROJ, [(os.path.join(PROJ, 'CLAUDE.md'), 'Project', 'x' * 50), (MEM, 'AutoMem', 'y' * 20)])]
+    A += lists(IN, PROJ, ['s1', 'pl:a', 'pl:b'], ['pl:x', 'Explore'], ['mcp__usersrv__a', 'mcp__usersrv__b', 'mcp__plsrv__c', 'Monitor'])
+    A += [att(IN, {'type': 'agent_listing_delta', 'addedTypes': ['gone']}, PROJ), att(IN, {'type': 'agent_listing_delta', 'removedTypes': ['gone']}, PROJ)]
+    A += [asst(IN, PROJ), instr(IN, PROJ, [(os.path.join(PROJ, '.aif', 'CLAUDE.md'), 'Project', 'z' * 30)]),   # 세션 중 하위 폴더 문서
+          instr(IN, PROJ, [(os.path.join(PROJ, 'CLAUDE.md'), 'Project', 'x' * 50)])]                            # 압축 뒤 다시 실림(한 번만 셈)
+    A += lists(IN, PROJ, ['s1', 'pl:a', 'pl:b'], ['pl:x'], ['mcp__usersrv__a'])                                 # 다시 보낸 목록(같은 이름)
+    A += [instr(IN, PROJ, [(os.path.join(PROJ, 'side.md'), 'Project', 'q' * 9)], side=True)]                   # 하위 에이전트: 세지 않음
+    jl(os.path.join(P, '-proj', 'a.jsonl'), A)
+    jl(os.path.join(P, '-sub', 'b.jsonl'), [user(IN, '두 번째', SUB), instr(IN, SUB, [(os.path.join(PROJ, 'CLAUDE.md'), 'Project', 'x' * 40)])]
+       + lists(IN, SUB, ['s1'], [], ['Monitor', 'mcp__x__y']) + [asst(IN, SUB)])
+    jl(os.path.join(P, '-prog', 'c.jsonl'), [user(IN, '자동', PROJ, entry='sdk-ts'), instr(IN, PROJ, [(os.path.join(PROJ, 'prog.md'), 'Project', 'p')], entry='sdk-ts'),
+                                            asst(IN, PROJ, entry='sdk-ts')])
+    jl(os.path.join(P, '-old', 'd.jsonl'), [user(OLD, '옛', PROJ), instr(OLD, PROJ, [(os.path.join(PROJ, 'old.md'), 'Project', 'o')]), asst(OLD, PROJ)])
+    jl(os.path.join(P, '-none', 'e.jsonl'), [user(IN, '지시 기록 없음', WORK), asst(IN, WORK)])
+    jl(os.path.join(P, '-home', 'f.jsonl'), [user(IN, '홈에서 연 세션: 홈의 .claude가 곧 설정 폴더', H), asst(IN, H)])
+
+    R = D.run(C, 30, UNTIL, claude_json=os.path.join(H, '.claude.json'))
+    S = R['scan']
+    T = R['structure']
+    cases = []
+    sd = S['start_docs']
+    cases.append(('S01', '사람 세션에 실린 지시 문서: 경로별 세션 수(압축 뒤 다시 실려도 한 번)', sd.get(os.path.join(PROJ, 'CLAUDE.md'), {}).get('sessions') == 2))
+    cases.append(('S02', '기억 색인·세션 중 실린 하위 문서도 실린 것으로, 종류 그대로', sd.get(MEM, {}).get('type') == 'AutoMem' and sd.get(os.path.join(PROJ, '.aif', 'CLAUDE.md'), {}).get('sessions') == 1))
+    cases.append(('S03', '하위 에이전트·프로그램 세션·기간 밖 세션의 문서는 세지 않음', not any(k.endswith(('side.md', 'prog.md', 'old.md')) for k in sd)))
+    cases.append(('S04', '실린 글자 수는 기록의 내용 길이(세션마다 다르면 큰 쪽)', sd.get(os.path.join(PROJ, 'CLAUDE.md'), {}).get('chars') == 50))
+    z = S['start_size']
+    cases.append(('S05', '지시 문서 기록이 있는 사람 세션 수와 없는 세션 구분', z['doc_sessions'] == 2 and S['sessions'] == 4))
+    cases.append(('S06', '세션당 지시 문서 수·글자 수 중앙값(3개·100자, 1개·40자)', z['docs_median'] == 2 and z['doc_chars_median'] == 70))
+    cases.append(('S07', '세션당 skill·agent·도구 이름 수 중앙값(다시 보낸 목록은 한 번, 목록에서 뺀 것은 뺌)', (z['skills_median'], z['agents_median'], z['tools_median']) == (2, 1, 3) and z['list_sessions'] == 2))
+    cases.append(('S08', '폴더별 사람 세션 수', S['cwd_sessions'] == {PROJ: 1, SUB: 1, WORK: 1, H: 1}))
+    acc = T['account']
+    cases.append(('T01', '계정: 늘 실리는 지시 문서 2, 조건부(paths) 1', len(acc['kinds'].get('지시 문서', [])) == 2 and len(acc['kinds'].get('조건부 지시 문서', [])) == 1))
+    cases.append(('T02', '계정: skill 2(숨은 휴지통 제외, claude.ai에서 받은 것 포함), agent 1, 명령 2(하위 폴더 포함)',
+                  (len(acc['kinds'].get('skill', [])), len(acc['kinds'].get('agent', [])), len(acc['kinds'].get('명령', []))) == (2, 1, 2)))
+    cases.append(('T03', '계정: 설정 hook 2(홈에서 연 세션이 있어도 두 번 세지 않음), 기억 색인 2·기억 파일 1', acc['hooks'] == 2 and len(R['read']['settings']) == len(set(R['read']['settings'])) and acc['memory_index'] == 2 and acc['memory_files'] == 1))
+    pj = {p['cwd']: p for p in T['projects']}
+    cases.append(('T04', '프로젝트: 그 폴더와 상위 폴더의 CLAUDE.md·CLAUDE.local.md(설정 폴더의 것은 계정으로만)',
+                  sorted(pj[PROJ]['chain']) == sorted([os.path.join(PROJ, 'CLAUDE.md'), os.path.join(PROJ, 'CLAUDE.local.md'), os.path.join(WORK, 'CLAUDE.md')])))
+    cases.append(('T05', '하위 폴더에서 연 세션은 그 폴더 CLAUDE.md까지, 위쪽 .claude 폴더의 규칙·skill도', os.path.join(SUB, 'CLAUDE.md') in pj[SUB]['chain']
+                  and len(pj[SUB]['chain']) == 4 and len(pj[SUB]['kinds'].get('skill', [])) == 1))
+    cases.append(('T06', '프로젝트: 규칙 1·skill 1·hook 1·MCP 1, 세션 수', len(pj[PROJ]['kinds'].get('지시 문서', [])) == 1 and len(pj[PROJ]['kinds'].get('skill', [])) == 1
+                  and pj[PROJ]['hooks'] == 1 and pj[PROJ]['mcp'] == 1 and pj[PROJ]['sessions'] == 1))
+    pl = {p['name']: p for p in T['plugins']}
+    cases.append(('T07', '켠 플러그인: skill 3(plugin.json의 다른 폴더 포함, node_modules 제외)·agent 1·명령 1·hook 3·MCP 2(.mcp.json·plugin.json)',
+                  pl['pl']['on'] and (pl['pl']['kinds'].get('skill'), pl['pl']['kinds'].get('agent'), pl['pl']['kinds'].get('명령'), pl['pl']['hooks'], pl['pl']['mcp']) == (3, 1, 1, 3, 2)))
+    cases.append(('T08', '꺼 둔 플러그인은 꺼짐으로 표시하고 합계에서 뺌', pl['off']['on'] is False and pl['off']['kinds'].get('skill') == 1))
+    tot = T['totals']
+    cases.append(('T09', '합계(켠 것만, 같은 파일은 한 번): 지시 문서 2+5, skill 2+1+3, hook 2+1+3, MCP 사용자 2·프로젝트 1·켠 플러그인 2',
+                  tot.get('지시 문서') == 7 and tot.get('skill') == 6 and tot.get('hook') == 6 and T['mcp'] == {'user': 2, 'project': 1, 'plugin': 2}))
+    fails = 0
+    for cid, desc, ok in cases:
+        print(('통과' if ok else '실패'), cid, desc)
+        fails += not ok
+    if fails:
+        print(json.dumps(dict(start_docs=sd, size=z, cwd=S.get('cwd_sessions'), structure=T), ensure_ascii=False, indent=1, default=str))
+    print('%d/%d 통과' % (len(cases) - fails, len(cases)))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    main()

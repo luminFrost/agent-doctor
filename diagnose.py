@@ -230,7 +230,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         sub = '/subagents/' in rel or os.path.basename(f).startswith('agent-')
         proj = rel.split('/')[-4] if '/subagents/' in rel else rel.split('/')[-2]
         R = dict(cwd=None, talk=False, source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
-                 started=first_ts_of.get(f))
+                 started=first_ts_of.get(f), docs={}, sk=set(), ag=set(), tl=set())
         tool_by_id = {}
         try:
             fh = open(f, encoding='utf8', errors='replace')
@@ -275,13 +275,24 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                         names = []
                         if at in ('skill_listing', 'agent_listing_delta', 'deferred_tools_delta', 'mcp_instructions_delta') and not side:
                             cov['listings'] += 1
+                        if at == 'instructions' and not side:
+                            for x in a.get('files') or []:      # 실제로 실린 지시 문서(CLAUDE.md·규칙·기억 색인): 경로·종류·내용
+                                if isinstance(x, dict) and x.get('path'):
+                                    old = R['docs'].get(str(x['path']), ('', 0))
+                                    R['docs'][str(x['path'])] = (str(x.get('type') or ''), max(old[1], len(str(x.get('content') or ''))))
                         if at == 'skill_listing' and not side:
-                            names = [m.group(1).rstrip(':') for ln in str(a.get('content') or '').splitlines() for m in [LIST_RE.match(ln)] if m]
+                            lines = [ln for ln in str(a.get('content') or '').splitlines() if LIST_RE.match(ln)]
+                            names = [LIST_RE.match(ln).group(1).rstrip(':') for ln in lines]
                             names += [str(x) for x in (a.get('names') or [])]
+                            R['sk'].update(lines)
                         elif at == 'agent_listing_delta' and not side:
                             names = [str(x) for x in (a.get('addedTypes') or [])]
+                            R['ag'].update(names)
+                            R['ag'].difference_update(str(x) for x in (a.get('removedTypes') or []))
                         elif at == 'deferred_tools_delta' and not side:
                             names = [str(x).split(':', 1)[0] for x in (a.get('addedNames') or a.get('addedLines') or [])]
+                            R['tl'].update(names)
+                            R['tl'].difference_update(str(x).split(':', 1)[0] for x in (a.get('removedNames') or []) if not isinstance(a.get('removedNames'), (int, float)))
                         elif at == 'mcp_instructions_delta' and not side:
                             for x in a.get('addedNames') or []:
                                 orig_names[norm_server(x)] = str(x)   # 끄는 설정에는 원래 이름이 필요하다(claude.ai 연결 등)
@@ -383,6 +394,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     # 사람 세션 / 프로그램이 띄운 세션
     firsts = Counter(R['first_text'] for R in recs if not R['sub'] and R['inside'] and R['first_text'])
     sessions, auto, starts, loaded, empty = 0, Counter(), [], Counter(), 0
+    start_docs, cwd_sessions, per = {}, Counter(), defaultdict(list)
     for R in recs:
         if R['sub'] or not R['inside']:
             continue
@@ -399,6 +411,19 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         sessions += 1
         for s in R['here']:
             loaded[s] += 1
+        if R['cwd']:
+            cwd_sessions[R['cwd']] += 1
+        for p, (ty, ch) in R['docs'].items():   # 한 세션에서 다시 실려도(압축 뒤 등) 한 번
+            x = start_docs.setdefault(p, dict(type=ty, chars=0, sessions=0))
+            x['chars'], x['sessions'] = max(x['chars'], ch), x['sessions'] + 1
+        if R['docs']:
+            per['docs'].append(len(R['docs']))
+            per['doc_chars'].append(sum(ch for _, ch in R['docs'].values()))
+        if R['sk'] or R['ag'] or R['tl']:
+            per['skills'].append(len(R['sk']))
+            per['skill_chars'].append(sum(len(x) + 1 for x in R['sk']))
+            per['agents'].append(len(R['ag']))
+            per['tools'].append(len(R['tl']))
         if R['first'] and R['copied_start'] is not True and R['started'] is not None and R['started'] >= begin:
             starts.append(R['first'])      # 기간 안에서 시작한(이어 연 것이 아닌) 세션의 진짜 시작만
     cov['attachments'] = dict(sorted(cov['attachments'].items()))
@@ -412,7 +437,14 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
                 injected=dict(sorted(injected.items())), maybe={k: sorted(v) for k, v in sorted(maybe.items())},
                 loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), cwds=sorted(cwds),
-                starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov)
+                starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov,
+                start_docs=dict(sorted(start_docs.items())), cwd_sessions=dict(sorted(cwd_sessions.items())),
+                start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']),
+                                **{k + '_median': _med(per[k]) for k in ('docs', 'doc_chars', 'skills', 'skill_chars', 'agents', 'tools')}))
+
+
+def _med(xs):
+    return int(round(statistics.median(xs))) if xs else None
 
 
 # ---------------- 설치 정보 ----------------
@@ -523,6 +555,157 @@ def mcp_servers(claude_json, project_mcp_files=()):
         for n in d['mcpServers']:
             out[norm_server(n)] = (str(n), 'user')
     return out
+
+
+# ---------------- 구조: 무엇이 어디에 몇 개 ----------------
+KINDS = ('지시 문서', '조건부 지시 문서', 'skill', 'agent', '명령', '출력 스타일')
+LOAD_NOTE = {
+    '지시 문서': '세션마다 내용 전체가 실림(CLAUDE.md·CLAUDE.local.md·rules)',
+    '조건부 지시 문서': '앞머리 paths에 맞는 파일을 다룰 때만 실림',
+    'skill': '세션마다 이름·설명이 목록으로 실리고, 부를 때 본문',
+    'agent': '세션마다 이름·설명이 목록으로 실리고, 부를 때 본문',
+    '명령': '세션마다 이름·설명이 목록으로 실리고(skill 목록에 함께), 칠 때 본문',
+    '출력 스타일': '고른 것만 실림',
+    'hook': '정해진 때(도구 전후·답 끝 등)마다 실행됨. 글이 실리는 것은 hook이 돌려준 것뿐',
+    'MCP 서버': '도구 이름이 목록으로 실리고, 쓸 때 설명',
+}
+
+
+def _files(base, pattern):
+    """base 아래 pattern에 맞는 파일. 숨은 폴더(.trash 등)·node_modules·.git 안은 뺀다"""
+    out = []
+    for p in glob.glob(os.path.join(base, pattern), recursive=True):
+        parts = os.path.relpath(p, base).split(os.sep)[:-1]
+        if os.path.isfile(p) and not any(x.startswith('.') or x in ('node_modules',) for x in parts):
+            out.append(p)
+    return sorted(out)
+
+
+def _conditional(p):
+    """앞머리(--- … ---)에 paths가 있는 규칙: 그 파일을 다룰 때만 실린다"""
+    try:
+        head = open(p, encoding='utf8', errors='replace').read(4000)
+    except OSError:
+        return False
+    m = re.match(r'---\s*\n(.*?)\n---', head, re.S)
+    return bool(m) and bool(re.search(r'^paths\s*:', m.group(1), re.M))
+
+
+def _claude_dir_kinds(cd):
+    """.claude 폴더 하나의 문서: 종류 → 경로 목록"""
+    k = defaultdict(list)
+    for p in _files(os.path.join(cd, 'rules'), '**/*.md'):
+        k['조건부 지시 문서' if _conditional(p) else '지시 문서'].append(p)
+    k['skill'] = _files(os.path.join(cd, 'skills'), '**/SKILL.md')
+    k['agent'] = _files(os.path.join(cd, 'agents'), '**/*.md')
+    k['명령'] = _files(os.path.join(cd, 'commands'), '**/*.md')
+    k['출력 스타일'] = _files(os.path.join(cd, 'output-styles'), '**/*.md')
+    return {x: v for x, v in k.items() if v}
+
+
+def _plugin_kinds(path):
+    """플러그인 폴더 하나: 종류 → 개수, MCP 서버 수, hook 수"""
+    pj = load_json(os.path.join(path, '.claude-plugin', 'plugin.json')) or {}
+    out = {}
+    for kind, key, sub, pat in (('skill', 'skills', 'skills', '**/SKILL.md'), ('agent', 'agents', 'agents', '**/*.md'),
+                                ('명령', 'commands', 'commands', '**/*.md'), ('출력 스타일', 'outputStyles', 'output-styles', '**/*.md')):
+        dirs = [os.path.join(path, sub)]
+        extra = pj.get(key)
+        for x in (extra if isinstance(extra, list) else [extra]):
+            if isinstance(x, str):
+                dirs.append(os.path.normpath(os.path.join(path, x)))
+        found = set()
+        for d in dirs:
+            found.update(_files(d, pat) if os.path.isdir(d) else ([d] if d.endswith('.md') and os.path.isfile(d) else []))
+        if found:
+            out[kind] = len(found)
+    mcp = set()
+    m = load_json(os.path.join(path, '.mcp.json')) or {}
+    mcp.update((m.get('mcpServers') if isinstance(m.get('mcpServers'), dict) else {}).keys())
+    pm = pj.get('mcpServers')
+    if isinstance(pm, dict):
+        mcp.update(pm.keys())
+    elif isinstance(pm, str):
+        mcp.update(((load_json(os.path.normpath(os.path.join(path, pm))) or {}).get('mcpServers') or {}).keys())
+    hf, _, inline = _plugin_parts(path)
+    nh = sum(len(_hook_entries(load_json(f) or {})) for f in hf) + sum(len(_hook_entries({'hooks': x})) for x in inline)
+    return out, len(mcp), nh
+
+
+def instr_chain(cwd, config):
+    """그 폴더와 상위 폴더(맨 위 / 제외)의 CLAUDE.md·CLAUDE.local.md·.claude/CLAUDE.md. 설정 폴더 안의 것은 계정 것이라 뺀다"""
+    out, d = [], os.path.abspath(cwd)
+    while os.path.dirname(d) != d:
+        for nm in ('CLAUDE.md', 'CLAUDE.local.md', os.path.join('.claude', 'CLAUDE.md')):
+            p = os.path.join(d, nm)
+            if os.path.isfile(p) and not _in_dir(p, os.path.abspath(config)):
+                out.append(p)
+        d = os.path.dirname(d)
+    return out
+
+
+def _claude_dirs_up(cwd, config):
+    """그 폴더와 상위 폴더의 .claude 폴더(설정 폴더 제외)"""
+    out, d = [], os.path.abspath(cwd)
+    while os.path.dirname(d) != d:
+        cd = os.path.join(d, '.claude')
+        if os.path.isdir(cd) and os.path.abspath(cd) != os.path.abspath(config):
+            out.append(cd)
+        d = os.path.dirname(d)
+    return out
+
+
+def inventory(config, cwd_sessions, plugins, servers, hooks):
+    """디스크에 있는 것: 계정·사람 세션을 연 폴더·플러그인별 문서 종류와 개수. 실렸는지는 기록(scan의 start_docs·start_size)으로 따로 본다"""
+    acc = _claude_dir_kinds(config)
+    if os.path.isfile(os.path.join(config, 'CLAUDE.md')):
+        acc['지시 문서'] = [os.path.join(config, 'CLAUDE.md')] + acc.get('지시 문서', [])
+    mem_idx = _files(os.path.join(config, 'projects'), '*/memory/MEMORY.md')
+    mem_all = _files(os.path.join(config, 'projects'), '*/memory/*.md')
+    user_sf = {os.path.join(config, 'settings.json'), os.path.join(config, 'settings.local.json')}
+    account = dict(root=config, kinds=acc, hooks=sum(1 for h in hooks if h.get('file') in user_sf),
+                   memory_index=len(mem_idx), memory_files=len(mem_all) - len(mem_idx))
+    projects, seen = [], defaultdict(set)
+    for cwd, n in sorted(cwd_sessions.items(), key=lambda x: (-x[1], x[0])):
+        chain = instr_chain(cwd, config)
+        kinds = defaultdict(list)
+        cds = _claude_dirs_up(cwd, config)
+        for cd in cds:
+            for k, v in _claude_dir_kinds(cd).items():
+                kinds[k] += v
+        ps = {os.path.join(cd, nm) for cd in cds for nm in ('settings.json', 'settings.local.json')}
+        nh = sum(1 for h in hooks if h.get('file') in ps)
+        mf = os.path.join(cwd, '.mcp.json')
+        nm = len(((load_json(mf) or {}).get('mcpServers') or {}) if os.path.isfile(mf) else {})
+        projects.append(dict(cwd=cwd, sessions=n, chain=chain, kinds=dict(kinds), hooks=nh, mcp=nm))
+        seen['지시 문서'].update(chain + kinds.get('지시 문서', []))
+        for k, v in kinds.items():
+            if k != '지시 문서':
+                seen[k].update(v)
+        seen['hook'].update(id(h) for h in hooks if h.get('file') in ps)
+    plist = []
+    for name, P in sorted(plugins.items()):
+        best, mcp, nh = {}, 0, 0
+        for path in sorted(set(P['paths'])):
+            k, m, h = _plugin_kinds(path)
+            for x, c in k.items():
+                best[x] = max(best.get(x, 0), c)       # 같은 플러그인이 두 곳에 받아져 있으면 큰 쪽(더하지 않음)
+            mcp, nh = max(mcp, m), max(nh, h)
+        plist.append(dict(name=name, on=bool(P['enabled']), ids=P['ids'], paths=sorted(set(P['paths'])), kinds=best, mcp=mcp, hooks=nh))
+    totals = Counter()
+    for k, v in acc.items():
+        totals[k] += len(v)
+    for k, v in seen.items():
+        if k != 'hook':
+            totals[k] += len(v)
+    for p in plist:
+        if p['on']:
+            for k, c in p['kinds'].items():
+                totals[k] += c
+    totals['hook'] = account['hooks'] + len(seen['hook']) + sum(p['hooks'] for p in plist if p['on'])
+    mcp = Counter(sc for _, sc in servers.values())
+    mcp = dict(user=mcp.get('user', 0), project=mcp.get('project', 0), plugin=sum(p['mcp'] for p in plist if p['on']))
+    return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, load_note=LOAD_NOTE)
 
 
 # ---------------- hook 후보 ----------------
@@ -885,7 +1068,13 @@ def settings_files_for(config, cwds):
     for c in cwds:
         fs += [os.path.join(c, '.claude', 'settings.json'), os.path.join(c, '.claude', 'settings.local.json')]
     fs += MANAGED
-    return fs
+    out, seen = [], set()
+    for f in fs:                       # 홈에서 연 세션: 홈의 .claude/settings.json이 곧 사용자 설정 — 두 번 읽지 않는다
+        k = os.path.realpath(f)
+        if k not in seen:
+            seen.add(k)
+            out.append(f)
+    return out
 
 
 MANAGED = ['/Library/Application Support/ClaudeCode/managed-settings.json', '/etc/claude-code/managed-settings.json']
@@ -989,7 +1178,8 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         head.append('읽지 못한 기록 파일 %d개, 건너뛴 줄 %d개가 있습니다.' % (cov.get('files_failed', 0), cov.get('lines_skipped', 0)))
     if unread:
         head.append('읽지 못한 설정 파일: %s' % ', '.join(unread))
-    return dict(scan=S, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
+    structure = inventory(config, S['cwd_sessions'], plugins, servers, hooks)
+    return dict(scan=S, structure=structure, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 
 
