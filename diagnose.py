@@ -172,7 +172,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         raise ValueError('기준 시각을 읽지 못했습니다: %r (예: 2026-12-21T12:00:00Z)' % until)
     begin = end - timedelta(days=days)
     src = Names(plugins, servers)
-    files = sorted(glob.glob(os.path.join(pdir, '*', '*.jsonl')) + glob.glob(os.path.join(pdir, '*', '*', 'subagents', '*.jsonl')))
+    files = sorted(glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl')) + glob.glob(os.path.join(glob.escape(pdir), '*', '*', 'subagents', '*.jsonl')))
     cov = dict(files=0, files_failed=0, lines_skipped=0, attachments=Counter(), listings=0)
     # 1차: 같은 줄이 여러 파일에 있으면(이어 연 세션의 복사본) 가장 먼저 시작한 파일의 것으로 — 파일 이름 순서와 무관하게
     first_ts_of, owner, holders, homes = {}, {}, defaultdict(list), {}
@@ -345,7 +345,8 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                         R['talk'] = True
                     elif e.get('type') == 'user' and not side and not e.get('isMeta'):
                         tx = _text(m.get('content')) if not isinstance(m.get('content'), list) else ''
-                        if tx.strip() and not re.match(r'\s*<command-name>/?(mcp|plugin|config|login|logout|status|help|doctor|reload-plugins|clear)</command-name>', tx):
+                        if tx.strip() and not re.match(r'\s*<command-name>/?(mcp|plugin|config|login|logout|status|help|doctor|reload-plugins|clear)</command-name>', tx) \
+                                and not re.match(r'\s*<local-command-(stdout|stderr|caveat)>', tx):   # 관리 명령이 남긴 출력 줄도 대화가 아님
                             R['talk'] = True
                     if e.get('type') == 'assistant':
                         if R['first'] is None and not side and usage_total(m.get('usage')) > 0:
@@ -609,7 +610,7 @@ LOAD_NOTE = {
 def _files(base, pattern):
     """base 아래 pattern에 맞는 파일. 숨은 폴더(.trash 등)·node_modules·.git 안은 뺀다"""
     out = []
-    for p in glob.glob(os.path.join(base, pattern), recursive=True):
+    for p in glob.glob(os.path.join(glob.escape(base), pattern), recursive=True):   # 경로의 [ ]·* 는 글자 그대로
         parts = os.path.relpath(p, base).split(os.sep)[:-1]
         if os.path.isfile(p) and not any(x.startswith('.') or x in ('node_modules',) for x in parts):
             out.append(p)
@@ -724,7 +725,7 @@ def _prompt_text(e):
 def file_trace(pdir):
     """모든 대화 기록(기간과 무관)에서 Claude가 파일 도구로 쓴 기록: 경로 → {created, edited, sub, first, last, prompt, texts}.
     오류(훅이 막음 등)로 끝난 쓰기는 세지 않는다. 같은 도구 호출(복사본)은 한 번"""
-    files = sorted(glob.glob(os.path.join(pdir, '*', '*.jsonl')) + glob.glob(os.path.join(pdir, '*', '*', 'subagents', '*.jsonl')))
+    files = sorted(glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl')) + glob.glob(os.path.join(glob.escape(pdir), '*', '*', 'subagents', '*.jsonl')))
     calls, done, out, results, bash = {}, set(), {}, [], {}
     for f in files:
         sub = '/subagents/' in f.replace(os.sep, '/')
@@ -838,7 +839,6 @@ def _writes_to(c, forms, depth=0):
 
 # ---------------- 내 문서 내용: 같거나 비슷한 줄, 조건부 규칙, Claude 내용 분석 ----------------
 UNIT_MIN = 10                     # 기호를 뺀 글자가 이보다 짧은 줄은 내용 줄로 세지 않는다
-SIMILAR = 0.5                     # 세 글자 조각 겹침(자카드)이 이 이상이면 비슷한 줄
 COND_RE = re.compile(r'(할 때|하면|이면|일 때|경우|때는|때만|\bwhen\b|\bif\b|\bbefore\b|\bafter\b)', re.I)
 BULLET_RE = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+')
 
@@ -883,19 +883,18 @@ def _load_mode(p, kind):
     return 'on_demand'
 
 
-def _repo_key(p, cache):
+def _repo_place(p, cache):
+    """(저장소, 작업 폴더 안 상대 경로) — 저장소가 아니면 None. 같은 값이면 같은 저장소의 다른 작업 폴더에 있는 같은 파일"""
     d = os.path.dirname(p)
     if d not in cache:
         try:
-            r = subprocess.run(['git', '-C', d, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True, timeout=10)
-            cache[d] = os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+            r = subprocess.run(['git', '-C', d, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel'], capture_output=True, text=True, timeout=10)
+            out = r.stdout.split('\n') if r.returncode == 0 else []
+            cache[d] = (os.path.realpath(out[0].strip()), os.path.realpath(out[1].strip())) if len(out) >= 2 and out[0].strip() and out[1].strip() else None
         except (OSError, subprocess.TimeoutExpired):
             cache[d] = None
-    return cache[d]
-
-
-def _grams(n):
-    return {n[i:i + 3] for i in range(max(1, len(n) - 2))}
+    c = cache[d]
+    return (c[0], os.path.relpath(os.path.realpath(p), c[1])) if c else None
 
 
 def doc_facts(files):
@@ -913,43 +912,20 @@ def doc_facts(files):
         cond = [t for _, t in us if COND_RE.search(t)] if load == 'always' else []
         docs.append(dict(path=p, kind=x.get('kind'), load=load, chars=len(text), comment_chars=sum(len(m) for m in COMMENT_RE.findall(text)), units=len(us), cond_units=len(cond), cond_chars=sum(len(t) for t in cond)))
         units += [(p, n, t, _norm_unit(t)) for n, t in us]
-    # 같거나 비슷한 줄: 세 글자 조각으로 후보를 좁힌 뒤 자카드(같은 파일 안의 반복도 잇는다)
-    G = [_grams(u[3]) for u in units]
-    idx = defaultdict(set)
-    for i, g in enumerate(G):
-        for k in g:
-            idx[k].add(i)
-    parent = list(range(len(units)))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-    edges = {}
-    for i, g in enumerate(G):
-        cand = Counter()
-        for k in g:
-            for j in idx[k]:
-                if j > i:
-                    cand[j] += 1
-        for j, inter in cand.items():
-            sc = 1.0 if units[i][3] == units[j][3] else inter / float(len(g | G[j]))
-            if sc >= SIMILAR:
-                edges[(i, j)] = sc
-                parent[find(i)] = find(j)
-    comp = defaultdict(list)
-    for i in range(len(units)):
-        comp[find(i)].append(i)
+    # 같은 줄(기호·띄어쓰기·번호만 다름)만 묶는다 — 뜻이 비슷한 것은 Claude 내용 분석 몫(기준 B4, 사람 결정 2026-12-22)
+    buckets = defaultdict(list)
+    for u in units:
+        buckets[u[3]].append(u)
     rcache, dups = {}, []
-    for root, mem in comp.items():
+    for key, mem in buckets.items():
         if len(mem) < 2:
             continue
-        scs = [sc for (a, b), sc in edges.items() if find(a) == root]
-        repos = {_repo_key(units[i][0], rcache) for i in mem}
-        dups.append(dict(kind='same' if len({units[i][3] for i in mem}) == 1 else 'similar', score=round(sum(scs) / len(scs), 2),
-                         copies=len({units[i][0] for i in mem}) > 1 and len(repos) == 1 and None not in repos, one_file=len({units[i][0] for i in mem}) == 1,
-                         items=[dict(path=units[i][0], line=units[i][1], text=units[i][2]) for i in sorted(mem, key=lambda i: (units[i][0], units[i][1]))]))
+        files_in = {u[0] for u in mem}
+        places = {_repo_place(u[0], rcache) for u in mem}
+        # 사본: 파일이 둘 이상이고, 모두 같은 저장소의 "같은 상대 경로" 파일(작업 폴더만 다름)
+        copies = len(files_in) > 1 and len(places) == 1 and None not in places
+        dups.append(dict(kind='same', score=1.0, copies=copies, one_file=len(files_in) == 1,
+                         items=[dict(path=u[0], line=u[1], text=u[2]) for u in sorted(mem, key=lambda u: (u[0], u[1]))]))
     dups.sort(key=lambda d: (d['copies'], -len(d['items']), d['items'][0]['path'], d['items'][0]['line']))
     return dict(docs=docs, dups=dups)
 
@@ -1622,7 +1598,7 @@ def find_claude_json(config):
 def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner, measure_targets=None):
     """config: Claude 설정 폴더(기본 ~/.claude, CLAUDE_CONFIG_DIR). 결과 dict"""
     pdir = os.path.join(config, 'projects')
-    if not glob.glob(os.path.join(pdir, '*', '*.jsonl')):
+    if not glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl')):
         raise ValueError('읽을 대화 기록이 없습니다: %s (Claude 설정 폴더가 맞는지 확인하세요 — --config 또는 CLAUDE_CONFIG_DIR)' % pdir)
     if days <= 0 or days > 3650:
         raise ValueError('기간(--days)은 1~3650일이어야 합니다: %r' % days)
@@ -1643,7 +1619,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     cache = {}
     au = app_usage(cj, plugins)
     synced = set()
-    for pj in glob.glob(os.path.join(config, 'plugins', 'synced', '*', '*', '.claude-plugin', 'plugin.json')):
+    for pj in glob.glob(os.path.join(glob.escape(config), 'plugins', 'synced', '*', '*', '.claude-plugin', 'plugin.json')):
         nm = (load_json(pj) or {}).get('name')
         if nm:
             synced.add(norm_server(nm))

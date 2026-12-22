@@ -29,7 +29,8 @@ def main():
     g('-C', X, 'commit', '-q', '-m', 'x')
     g('-C', X, 'worktree', 'add', '-q', WT)
     Y = os.path.join(root, 'y')
-    w(os.path.join(Y, 'CLAUDE.md'), '- 린트는 커밋하기 전에 꼭 돌려 본다\n- 린트는 커밋하기 전에 꼭 돌려 본다\n')
+    w(os.path.join(Y, 'CLAUDE.md'), '- 린트는 커밋하기 전에 꼭 돌려 본다\n- 린트는 커밋하기 전에 꼭 돌려 본다\n- 배포 전에는 변경 기록을 꼭 갱신한다\n')
+    w(os.path.join(Y, 'docs', 'CLAUDE.md'), '- 배포 전에는 변경 기록을 꼭 갱신한다\n')          # 같은 저장소·같은 작업 폴더의 다른 파일: 사본 아님
     g('-C', Y, 'init', '-q')
     MEMI = os.path.join(C, 'projects', '-a', 'memory', 'MEMORY.md')
     MEMF = os.path.join(C, 'projects', '-a', 'memory', 'm.md')
@@ -39,7 +40,7 @@ def main():
     w(SY, '- 테스트를 먼저 쓰고 실패를 본 뒤 구현한다.\n')
     files = {os.path.join(A, 'CLAUDE.md'): dict(kind='지시 문서'), os.path.join(B, 'CLAUDE.md'): dict(kind='지시 문서'),
              os.path.join(X, '.claude', 'rules', 'dev.md'): dict(kind='지시 문서'), os.path.join(WT, '.claude', 'rules', 'dev.md'): dict(kind='지시 문서'),
-             os.path.join(Y, 'CLAUDE.md'): dict(kind='지시 문서'), MEMI: dict(kind='기억'), MEMF: dict(kind='기억'), SY: dict(kind='skill'),
+             os.path.join(Y, 'CLAUDE.md'): dict(kind='지시 문서'), os.path.join(Y, 'docs', 'CLAUDE.md'): dict(kind='지시 문서'), MEMI: dict(kind='기억'), MEMF: dict(kind='기억'), SY: dict(kind='skill'),
              os.path.join(root, 'nope.md'): dict(kind='지시 문서')}
     R = D.doc_facts(files)
     docs = {d['path']: d for d in R['docs']}
@@ -51,7 +52,7 @@ def main():
     cases.append(('C02', '내용 줄 수: 앞머리·코드 블록·제목·짧은 줄 제외(3줄), 글자 수는 파일 전체', da['units'] == 3 and da['chars'] == len(open(os.path.join(A, 'CLAUDE.md'), encoding='utf8').read())))
     cases.append(('C03', '매번 실리는 문서의 조건부 규칙("~할 때")은 따로 셈', da['cond_units'] == 1 and da['cond_chars'] == len('배포할 때는 태그와 서명을 먼저 확인한다.')))
     groups = R['dups']
-    same = [x for x in groups if x['kind'] == 'same' and not x['copies'] and not x['one_file']]
+    same = [x for x in groups if x['kind'] == 'same' and not x['copies'] and not x['one_file'] and any('테스트를 먼저' in i['text'] for i in x['items'])]
     one = [x for x in groups if x['one_file']]
     sim = [x for x in groups if x['kind'] == 'similar']
     cop = [x for x in groups if x['copies']]
@@ -59,9 +60,28 @@ def main():
     cases.append(('C04', '같은 줄(기호·띄어쓰기·번호만 다름)이 다른 파일에: 같은 내용 묶음, 줄 번호까지',
                   len(same) == 1 and files_of(same[0]) == sorted([os.path.join(A, 'CLAUDE.md'), os.path.join(B, 'CLAUDE.md')])
                   and sorted(i['line'] for i in same[0]['items']) == [1, 6]))
-    cases.append(('C05', '비슷한 줄(낱말 조금 다름)은 비슷한 내용 묶음 — 기억 파일까지 한 묶음, 점수 붙임',
-                  len(sim) == 1 and len(files_of(sim[0])) == 3 and MEMF in files_of(sim[0]) and 0.5 <= sim[0]['score'] < 1))
-    cases.append(('C06', '같은 저장소의 다른 작업 폴더에 있는 같은 줄은 "사본"으로 따로(중복으로 세지 않음)',
+    cases.append(('C05', '기계 분석은 같은 줄만(기준 B4, 사람 결정): 낱말이 조금 다른 줄은 묶지 않음 — 뜻이 비슷한 것은 Claude 내용 분석 몫',
+                  sim == [] and not any(any('한국어로' in i['text'] for i in x['items']) for x in groups)))
+    yd = [x for x in groups if any('변경 기록' in i['text'] for i in x['items'])]
+    cases.append(('C14', '같은 저장소·같은 작업 폴더의 서로 다른 파일에 있는 같은 줄은 사본이 아니라 중복', len(yd) == 1 and not yd[0]['copies'] and not yd[0]['one_file']
+                  and files_of(yd[0]) == sorted([os.path.join(Y, 'CLAUDE.md'), os.path.join(Y, 'docs', 'CLAUDE.md')])))
+    import time
+    BR = os.path.join(root, 'p [b]')
+    w(os.path.join(BR, 'r1.md'), '- 아주 많이 되풀이되는 같은 줄입니다\n' * 3000)
+    w(os.path.join(BR, 'sub', 'r2.md'), '- 아주 많이 되풀이되는 같은 줄입니다\n' * 3000)
+    t0 = time.time()
+    RB = D.doc_facts({os.path.join(BR, 'r1.md'): dict(kind='지시 문서'), os.path.join(BR, 'sub', 'r2.md'): dict(kind='지시 문서')})
+    dt = time.time() - t0
+    cases.append(('C15', '같은 줄이 6천 번 되풀이돼도 빠르게(3초 안) 한 묶음으로', dt < 3 and len(RB['dups']) == 1 and len(RB['dups'][0]['items']) == 6000))
+    cases.append(('C16', '경로에 [ ]·공백이 있어도 파일을 찾음', sorted(D._files(BR, '**/*.md')) == sorted([os.path.join(BR, 'r1.md'), os.path.join(BR, 'sub', 'r2.md')])))
+    PJ = os.path.join(root, 'cfg [x]', 'projects', '-p')
+    os.makedirs(PJ)
+    open(os.path.join(PJ, 's.jsonl'), 'w', encoding='utf8').write('\n'.join(json.dumps(x) for x in [
+        {'type': 'user', 'timestamp': '2026-12-20T10:00:00Z', 'sessionId': 's', 'uuid': 'a1', 'cwd': '/w', 'message': {'role': 'user', 'content': '안녕'}},
+        {'type': 'assistant', 'timestamp': '2026-12-20T10:00:01Z', 'sessionId': 's', 'uuid': 'a2', 'cwd': '/w', 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': '네'}], 'usage': {'input_tokens': 5}}}]) + '\n')
+    SB = D.scan(os.path.dirname(PJ), 30, '2026-12-21T12:00:00Z')
+    cases.append(('C17', '설정 폴더 경로에 [ ]가 있어도 대화 기록을 찾음', SB['sessions'] == 1))
+    cases.append(('C06', '같은 저장소의 다른 작업 폴더에 있는 같은 파일의 같은 줄은 "사본"으로 따로(중복으로 세지 않음)',
                   len(cop) == 1 and files_of(cop[0]) == sorted([os.path.join(X, '.claude', 'rules', 'dev.md'), os.path.join(WT, '.claude', 'rules', 'dev.md')])))
     cases.append(('C11', '같은 파일 안에서 같은 말 반복도 묶음(한 파일 표시, 저장소 안 파일이어도 사본 아님), 매번 실리지 않는 문서의 "~할 때"는 조건부로 세지 않음',
                   len(one) == 2 and sorted([i['line'] for i in x['items']] for x in one) == [[1, 2], [4, 5]] and not any(x['copies'] for x in one) and docs[MEMF]['cond_units'] == 0))

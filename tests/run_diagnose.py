@@ -157,6 +157,8 @@ def build(root):
     # 빈 세션·관리 명령만 친 세션: 사람 세션으로 세지 않음
     jl(f'{P}/-u-gamma/empty1.jsonl', [att(IN, {'type': 'hook_success'})])
     jl(f'{P}/-u-gamma/empty2.jsonl', [user(IN, '<command-name>/mcp</command-name>')])
+    jl(f'{P}/-u-gamma/empty3.jsonl', [user(IN, '<command-name>/plugin</command-name>\n<command-message>plugin</command-message>'),     # 관리 명령과 그 출력 줄만(실제 기록 꼴)
+                                      user(IN, '<local-command-stdout>플러그인 목록…</local-command-stdout>'), user(IN, '<local-command-stderr>x</local-command-stderr>')])
     # 다른 프로젝트(PROJ2): 거기 설정의 hook은 PROJ에서 일어난 막힘에 걸리지 않음, 거기서만 끈 플러그인은 PROJ에선 켜짐
     jl(f'{P}/-u-p2/s6.jsonl', [user(IN, '두 번째 프로젝트', cwd=PROJ2), asst(IN, usage=U(1500), cwd=PROJ2)])
     # 프로그램이 띄운 세션 ②: 사람이 맡긴 무인 작업 — 실제 사용·막힘은 센다
@@ -304,7 +306,7 @@ def main():
         ('R08', '앱이 남긴 사용 기록(~/.claude.json)·claude.ai에서 받은 같은 이름 플러그인을 사실·주의로', 'quiet@mkt): 5번' in facts('plugin:quiet') and 'quiet@inline): 2번' in facts('plugin:quiet') and 'claude.ai에서 받은 같은 이름' in notes('plugin:histp')),
         ('S07', '데스크톱 앱 사람 세션(origin 사람)·같은 /명령으로 시작한 세션은 사람 세션', '데스크톱에서 직접' not in str(S['auto_sessions']) and 'aif:work' not in str(S['auto_sessions'])),
         ('S08', '가장 이른 기록 날짜와 그것이 기간을 덮는지 알림', S['coverage']['earliest_log'].startswith('2026-10-01') and S['coverage']['window_covered'] is True),
-        ('N01', '빈 세션·관리 명령만 친 세션은 사람 세션 아님(따로 셈)', S['empty_sessions'] >= 2),
+        ('N01', '빈 세션·관리 명령만 친 세션은 사람 세션 아님(따로 셈) — 관리 명령의 출력 줄(local-command-stdout)도 대화가 아님', S['empty_sessions'] == 3),
         ('N02', '다른 프로젝트 설정의 hook은 그 막힘의 등록 목록에 없음, 거기서만 끈 플러그인은 이 프로젝트에선 있음', not any('proj2' in o for o in blk['Hook']['registered']) and 'plugin:projoff' in blk['Hook']['registered'] and 'plugin:projon' in blk['Hook']['registered']),
         ('N03', '조각을 이어 만든 글: 앞 낱말이 든 파일을 따로 보여 줌', blk['main branch 직접 push는 막혀 있습니다']['found_in'] == [] and blk['main branch 직접 push는 막혀 있습니다']['found_prefix'] and any(p.endswith('x.js') for p in blk['main branch 직접 push는 막혀 있습니다']['found_prefix_in'])),
         ('N04', 'if의 "git push:*" 꼴도 접두로 맞춤', 'plugin:colon' in blk['main branch 직접 push는 막혀 있습니다']['registered']),
