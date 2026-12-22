@@ -632,6 +632,7 @@ def _claude_dir_kinds(cd):
 
 
 PLUGIN_FILES = {}
+PLUGIN_MCP = {}       # 플러그인 폴더 → MCP 서버 이름들
 
 
 def _plugin_files(path):
@@ -666,6 +667,7 @@ def _plugin_kinds(path):
         mcp.update(pm.keys())
     elif isinstance(pm, str):
         mcp.update(((load_json(os.path.normpath(os.path.join(path, pm))) or {}).get('mcpServers') or {}).keys())
+    PLUGIN_MCP[path] = sorted(mcp)
     hf, _, inline = _plugin_parts(path)
     nh = sum(len(_hook_entries(load_json(f) or {})) for f in hf) + sum(len(_hook_entries({'hooks': x})) for x in inline)
     return out, len(mcp), nh
@@ -922,13 +924,14 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
         seen['hook'].update(id(h) for h in hooks if h.get('file') in ps)
     plist = []
     for name, P in sorted(plugins.items()):
-        best, mcp, nh = {}, 0, 0
+        best, mcp, nh, mnames = {}, 0, 0, set()
         for path in sorted(set(P['paths'])):
             k, m, h = _plugin_kinds(path)
+            mnames.update(PLUGIN_MCP.get(path, []))
             for x, c in k.items():
                 best[x] = max(best.get(x, 0), c)       # 같은 플러그인이 두 곳에 받아져 있으면 큰 쪽(더하지 않음)
             mcp, nh = max(mcp, m), max(nh, h)
-        plist.append(dict(name=name, on=bool(P['enabled']), ids=P['ids'], paths=sorted(set(P['paths'])), kinds=best, mcp=mcp, hooks=nh))
+        plist.append(dict(name=name, on=bool(P['enabled']), ids=P['ids'], paths=sorted(set(P['paths'])), kinds=best, mcp=mcp, hooks=nh, mcp_names=sorted(mnames)))
     totals = Counter()
     for k, v in acc.items():
         totals[k] += len(v)
@@ -970,7 +973,9 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
             for kind, rel in _plugin_files(path):
                 names[kind].add(rel)
         pl['files'] = {k: sorted(v) for k, v in names.items()}
-    return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, load_note=LOAD_NOTE, files=files, hook_list=hook_list)
+    mcp_list = [dict(name=orig, key=k, scope=sc, plugin=None, on=True) for k, (orig, sc) in sorted(servers.items())]
+    mcp_list += [dict(name=n, key='plugin:' + norm_server(pl['name']), scope='plugin', plugin=pl['name'], on=pl['on']) for pl in plist for n in pl['mcp_names']]
+    return dict(account=account, projects=projects, plugins=plist, totals=dict(totals), mcp=mcp, mcp_list=mcp_list, load_note=LOAD_NOTE, files=files, hook_list=hook_list)
 
 
 # ---------------- hook 후보 ----------------

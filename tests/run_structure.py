@@ -257,6 +257,10 @@ def main():
     r4 = run(os.path.join(C, 'settings.json'), 'echo PreToolUse')
     cases.append(('H04', '같은 명령이 여러 곳에 등록되면 어느 것인지 모름(겹친 수 표시), 기록 없는 훅은 0번, 명령 없이 적힌 비동기 실행은 때별로 따로',
                   (r4.get('runs'), r4.get('shared')) == (1, 3) and run(PLH, 'echo PostToolUse').get('runs') == 0 and S.get('hook_async') == {'PreToolUse': 1}))
+    ml = {(m['name'], m['scope'], m.get('plugin')): m['on'] for m in T.get('mcp_list') or []}
+    cases.append(('T10', 'MCP 서버 목록: 이름·범위(사용자·프로젝트·플러그인)·켬 여부, 꺼 둔 플러그인의 서버는 꺼짐',
+                  ml == {('usersrv', 'user', None): True, ('user2', 'user', None): True, ('projsrv', 'project', None): True,
+                         ('plsrv', 'plugin', 'pl'): True, ('pl2', 'plugin', 'pl'): True, ('offsrv', 'plugin', 'off'): False}))
     pn = {p['name']: p for p in T['plugins']}['pl']
     cases.append(('O08', '플러그인 파일 목록(이름별)', sorted(pn['files'].get('skill', [])) == ['extra/c/SKILL.md', 'skills/a/SKILL.md', 'skills/b/SKILL.md']))
     fails = 0
