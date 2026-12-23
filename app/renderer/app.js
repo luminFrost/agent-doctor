@@ -304,7 +304,9 @@ function renderDiag() {
   const at = (x) => fmtNow(String(x || '').replace(' ', 'T'));
   const lastTry = (t) => (t ? ` · 마지막 시도(${at(t.at)})는 실패: ${t.error}` : '');
   $('#dg-m-at').textContent = d && d.measure_at ? (d.measure_error ? `실측: ${at(d.measure_at)} — 하지 못함(${d.measure_error})` : `실측: ${at(d.measure_at)}에 잰 값이 진단서에 들어 있습니다${lastTry(d.measure_last_try)}`) : '';
-  $('#dg-r-at').textContent = d && d.review_at ? `내용 분석: ${at(d.review_at)}${d.review_error ? ` — 받지 못함(${d.review_error})` : ` — 제안 ${nf(d.review_n)}개`}${lastTry(d.review_last_try)}` : '';
+  const rc = d && d.review_recheck;
+  const stale = rc && rc.now < rc.total ? ` · 받은 뒤 문서가 바뀜(인용 ${rc.total}개 중 ${rc.now}개만 지금 파일에 있음) — 다시 분석 권함` : '';
+  $('#dg-r-at').textContent = d && d.review_at ? `내용 분석: ${at(d.review_at)}${d.review_error ? ` — 받지 못함(${d.review_error})` : ` — 제안 ${nf(d.review_n)}개`}${stale}${lastTry(d.review_last_try)}` : '';
 }
 const localStamp = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`; };
 const DG_BTNS = ['#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes', ...SCAN_BTNS];

@@ -75,7 +75,7 @@ function state() {
     config: readJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] }),
     home: process.env.CA_ENGINE_HOME || app.getPath('home'),  // 화면에서 경로를 ~로 줄여 보이는 데만 쓴다
     diag: lastDiag(),
-    claude: claudeInfo(false),
+    claude: { path: (readJSON(CONFIG, {}) || {}).claude_path || process.env.AD_CLAUDE || null, how: process.env.AD_CLAUDE ? 'env' : ((readJSON(CONFIG, {}) || {}).claude_path ? 'pick' : 'later') },
   };
 }
 
@@ -90,32 +90,47 @@ function lastDiag() {
 // claude 위치: AD_CLAUDE(시험·고급) → 설정에서 고른 것 → 로그인 셸에 물은 것 → 없으면 엔진이 흔한 자리를 찾음
 // Finder로 연 앱은 PATH가 짧아 npm 전역·nvm 등에 깐 claude를 못 찾으므로 로그인 셸(zsh -l)에 한 번 묻는다
 const shellCache = {};
+// 대화형 로그인 셸(-il: .zprofile·.zshrc까지 읽음)에 claude 위치·CLAUDE_CONFIG_DIR·PATH를 묻는다. 표식 줄로 감싸 셸 설정이 찍는 잡음에 흔들리지 않게,
+// 입력은 닫고(물음에 멈추지 않게) 8초 제한, 앱이 멈추지 않게 비동기로
 function loginShellAsk() {
   const sh = process.env.CA_TEST_LOGIN_SHELL || (process.env.CA_ENGINE_HOME ? null : (process.env.SHELL || '/bin/zsh'));
-  if (!sh) return {};
+  if (!sh) return Promise.resolve({});
   if (shellCache[sh]) return shellCache[sh];
-  const r = spawnSync(sh, ['-lc', 'printf "AD_CLAUDE_AT=%s\\n" "$(command -v claude)"; printf "AD_CONFIG_AT=%s\\n" "$CLAUDE_CONFIG_DIR"'], { encoding: 'utf8', timeout: 8000 });
-  const get = (k) => ((r.stdout || '').split('\n').find((l) => l.startsWith(k + '=')) || '').slice(k.length + 1).trim();
-  const ok = (p) => (p && path.isAbsolute(p) && fs.existsSync(p) ? p : '');
-  shellCache[sh] = { claude: ok(get('AD_CLAUDE_AT')), config: ok(get('AD_CONFIG_AT')) };
+  shellCache[sh] = new Promise((resolve) => {
+    let out = '';
+    let p;
+    try {
+      p = spawn(sh, ['-il', '-c', 'printf "\\n__AD__CLAUDE=%s\\n__AD__CONFIG=%s\\n__AD__PATH=%s\\n" "$(command -v claude)" "$CLAUDE_CONFIG_DIR" "$PATH"'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch { return resolve({}); }
+    const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* 이미 끝남 */ } }, 8000);
+    p.stdout.on('data', (d) => { out += d.toString(); });
+    p.on('error', () => { clearTimeout(timer); resolve({}); });
+    p.on('close', () => {
+      clearTimeout(timer);
+      const get = (k) => ((out.match(new RegExp(`^__AD__${k}=(.*)$`, 'm')) || [])[1] || '').trim();
+      const ok = (x) => (x && path.isAbsolute(x) && fs.existsSync(x) ? x : '');
+      resolve({ claude: ok(get('CLAUDE')), config: ok(get('CONFIG')), path: get('PATH') });
+    });
+  });
   return shellCache[sh];
 }
-function claudeInfo(probe = true) {
+async function claudeInfo(probe = true) {
   if (process.env.AD_CLAUDE) return { path: process.env.AD_CLAUDE, how: 'env' };
   const picked = (readJSON(CONFIG, {}) || {}).claude_path;
   if (picked) return { path: picked, how: 'pick', missing: !fs.existsSync(picked) };
   if (!probe) return { path: null, how: 'later' };  // 앱을 열 때는 셸에 묻지 않는다(무거운 셸 설정이면 늦게 뜸)
-  const sh = loginShellAsk();
+  const sh = await loginShellAsk();
   if (sh.claude) return { path: sh.claude, how: 'shell' };
   return { path: null, how: 'engine' };
 }
-function engineEnv() {
+async function engineEnv() {
   const env = { ...process.env };
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
-  const c = claudeInfo();
+  const c = await claudeInfo();
   if (c.path) env.AD_CLAUDE = c.path;
-  const sh = loginShellAsk();
+  const sh = await loginShellAsk();
   if (!env.CLAUDE_CONFIG_DIR && sh.config) env.CLAUDE_CONFIG_DIR = sh.config;  // 터미널에서 CLAUDE_CONFIG_DIR을 쓰는 PC
+  if (sh.path) env.PATH = `${sh.path}:${env.PATH || ''}`;  // node로 도는 claude(npm판)·fnm·asdf가 Finder로 연 앱에서도 돌게
   return env;
 }
 ipcMain.handle('claude-info', () => claudeInfo());
@@ -151,13 +166,14 @@ function pruneDiags() {  // 최근 10개만 남긴다(앱 데이터 폴더가 �
   try { fs.readdirSync(DIAGS).sort().slice(0, -KEEP_DIAGS).forEach((d) => fs.rmSync(path.join(DIAGS, d), { recursive: true, force: true })); } catch { /* 폴더 없음 */ }
 }
 // 엔진을 한 프로세스 묶음으로 띄운다: 멈추면 그 아래 claude -p까지 함께 끈다(사용량이 계속 들지 않게)
-function runPy(args) {
+function runPy(args, env) {
   return new Promise((resolve) => {
     const py = findPython();
     if (!py) return resolve({ code: -1, out: '', err: '오류: python3를 찾지 못했습니다' });
     let out = '';
     let err = '';
-    child = spawn(py, ['-B', ...args], { env: engineEnv(), detached: true });
+    // 표준 입력은 열어 둔 채(닫지 않음) 넘긴다: 앱이 어떤 길로든 사라지면 연결이 끊기고, 엔진(--watch-stdin)이 스스로 claude까지 끈다
+    child = spawn(py, ['-B', ...args], { env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     child.diag = true;
     spawnCount += 1;
     child.stdout.on('data', (d) => { out += d.toString(); });
@@ -169,13 +185,20 @@ function runPy(args) {
 const errLine = (err, code) => (err.split('\n').find((l) => l.startsWith('오류:')) || err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`).replace(/^오류:\s*/, '');
 const untilArgs = () => (process.env.CA_UNTIL ? ['--until', process.env.CA_UNTIL] : []);
 
-ipcMain.handle('diag-plan', async (_e, kind) => {
-  if (child) return { ok: false, busy: true };
+// 진단 자물쇠: 요청이 들어오는 즉시 잠근다(셸 묻기 등 기다리는 동안 두 번째 요청이 끼어들어 엔진이 둘 돌지 않게)
+let diagLock = false;
+const withLock = (fn) => async (...a) => {
+  if (child || diagLock) return { ok: false, busy: true };
+  diagLock = true;
+  try { return await fn(...a); } finally { diagLock = false; }
+};
+ipcMain.handle('diag-plan', withLock(async (_e, kind) => {
   if (!['measure', 'review'].includes(kind)) return { ok: false, error: '모르는 분석' };
   const tmp = path.join(DATA, `plan-${process.pid}.json`);
   fs.mkdirSync(DATA, { recursive: true });
   diagCancelled = false;
-  const r = await runPy([DIAG_ENGINE, `--${kind}`, '--plan-json', '--out', tmp, ...untilArgs()]);
+  if (updating) return { ok: false, error: '업데이트 중에는 진단하지 않습니다' };
+  const r = await runPy([DIAG_ENGINE, `--${kind}`, '--plan-json', '--watch-stdin', '--out', tmp, ...untilArgs()], await engineEnv());
   if (diagCancelled) return { ok: false, cancelled: true };
   if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
   let p;
@@ -184,11 +207,11 @@ ipcMain.handle('diag-plan', async (_e, kind) => {
   const canRun = !!p.claude && !empty;
   if (canRun) planShown[kind] = { digest: p.digest, at: Date.now() }; else delete planShown[kind];
   return { ok: true, kind, text: p.text, claude: p.claude, claude_error: p.claude_error, canRun, empty, runs: p.runs, docs: p.docs, chars: p.chars };
-});
+}));
 
-ipcMain.handle('diag-run', async (_e, kind) => {
-  if (child) return { ok: false, busy: true };
+ipcMain.handle('diag-run', withLock(async (_e, kind) => {
   if (!['base', 'measure', 'review'].includes(kind)) return { ok: false, error: '모르는 분석' };
+  if (updating) return { ok: false, error: '업데이트 중에는 진단하지 않습니다' };
   const consent = planShown[kind];
   if (kind !== 'base' && !consent) return { ok: false, error: '계획을 먼저 보고 동의해야 합니다' };
   if (kind !== 'base') delete planShown[kind];  // 동의 한 번에 실행 한 번
@@ -200,7 +223,7 @@ ipcMain.handle('diag-run', async (_e, kind) => {
   diagDir = dir;
   const res = path.join(dir, 'result.json');
   const html = path.join(dir, 'index.html');
-  const args = [DIAG_ENGINE, '--out', res, ...untilArgs()];
+  const args = [DIAG_ENGINE, '--watch-stdin', '--out', res, ...untilArgs()];
   if (prev && fs.existsSync(path.join(prev.dir, 'result.json'))) args.push('--keep', path.join(prev.dir, 'result.json'));
   if (kind !== 'base') args.push(`--${kind}`, '--yes', '--expect', String(consent.digest || ''));
   diagCancelled = false;
@@ -213,9 +236,10 @@ ipcMain.handle('diag-run', async (_e, kind) => {
     try { fs.writeFileSync(ERR_FILE, `${new Date().toISOString()} 진단 엔진 종료 코드 ${r.code}\n${r.err}`); } catch { /* 화면에는 보인다 */ }
     return { ok: false, error: errLine(r.err, r.code), errFile: ERR_FILE };
   };
-  const r1 = await runPy(args);
+  const env = await engineEnv();
+  const r1 = await runPy(args, env);
   if (r1.code !== 0 || diagCancelled) return fail(r1);
-  const r2 = await runPy([DIAG_REPORT, res, html]);
+  const r2 = await runPy([DIAG_REPORT, res, html], env);
   if (r2.code !== 0 || diagCancelled) return fail(r2);
   const R = readJSON(res, {}) || {};
   const S = R.scan || {};
@@ -225,6 +249,7 @@ ipcMain.handle('diag-run', async (_e, kind) => {
     review_n: R.review && Array.isArray(R.review.suggestions) ? R.review.suggestions.length : null,
     review_last_try: (R.review || {}).last_try || null, review_kept: !!(R.review || {}).kept,
     measure_error: (R.measure || {}).error || null, measure_last_try: (R.measure || {}).last_try || null,
+    review_recheck: (R.review || {}).kept ? (R.review || {}).recheck || null : null,
   };
   writeJSON(path.join(dir, 'meta.json'), meta);
   diagDir = null;
@@ -232,7 +257,7 @@ ipcMain.handle('diag-run', async (_e, kind) => {
   lastOpened = html;
   if (!IS_TEST) shell.openPath(html);
   return { ok: true, dir, ...meta };
-});
+}));
 ipcMain.handle('diag-cancel', () => { killDiag(); return true; });
 ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; return true; });  // 계획 창에서 취소하면 동의도 지운다
 ipcMain.handle('diag-open', () => {
@@ -380,7 +405,7 @@ ipcMain.handle('report-problem', (_e, { kind, item } = {}) => {
 ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
 ipcMain.handle('scan', () => new Promise((resolve) => {
-  if (child) return resolve({ ok: false, busy: true });  // 검사는 한 번에 하나
+  if (child || diagLock) return resolve({ ok: false, busy: true });  // 검사·진단은 한 번에 하나
   const py = findPython();
   if (!py) return resolve({ ok: false, error: 'python3를 찾지 못했습니다' });
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -429,7 +454,13 @@ ipcMain.handle('ignore', (_e, { id, item, add }) => {
   return ig;
 });
 
-ipcMain.handle('config', (_e, cfg) => { writeJSON(CONFIG, cfg); return cfg; });
+ipcMain.handle('config', (_e, cfg) => {  // 화면이 처음 읽어 둔 설정으로 덮어써도, 고른 claude 위치는 지금 파일의 것을 지킨다
+  const cur = readJSON(CONFIG, {}) || {};
+  const next = { ...cfg };
+  if (cur.claude_path) next.claude_path = cur.claude_path; else delete next.claude_path;
+  writeJSON(CONFIG, next);
+  return next;
+});
 ipcMain.handle('pick-folder', async (_e, title) => {  // 설정 "폴더 추가": Finder 선택 창
   if (process.env.CA_PICK_DIR) return process.env.CA_PICK_DIR;  // 앱 시험: 창 대신 이 폴더
   const r = await dialog.showOpenDialog(win, { title: String(title || '폴더 고르기'), properties: ['openDirectory', 'createDirectory'] });
@@ -519,8 +550,23 @@ function createWindow() {
   if (au && !fs.existsSync(au)) win.webContents.once('did-finish-load', async () => { fs.writeFileSync(au, 'started'); fs.writeFileSync(au, JSON.stringify(await doUpdate())); });
   const st = process.argv.find((a) => a.startsWith('--selftest='));
   if (st) win.webContents.once('did-finish-load', () => selftest(st.split('=')[1]));
+  const kt = process.argv.find((a) => a.startsWith('--killtest='));
+  if (kt) win.webContents.once('did-finish-load', () => killtest(kt.split('=')[1]));
   const sh = process.argv.find((a) => a.startsWith('--shots='));
   if (sh) win.webContents.once('did-finish-load', () => shots(sh.split('=')[1]));
+}
+
+// 앱 시험(강제 종료): 느린 내용 분석을 걸고 claude·앱 프로세스 번호를 파일에 쓴 뒤 기다린다 — app_e2e.py가 앱을 kill -9 하고 claude가 꺼지는지 본다
+async function killtest(outFile) {
+  const js = (code) => win.webContents.executeJavaScript(code);
+  const clog = process.env.FAKE_CLAUDE_LOG;
+  const lines = () => (fs.existsSync(clog) ? fs.readFileSync(clog, 'utf8').split('\n').filter(Boolean) : []);
+  const n0 = lines().length;
+  await js('window.api.diagPlan("review")');
+  js('window.api.diagRun("review")');
+  const t0 = Date.now();
+  while (lines().length <= n0 && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 200));
+  fs.writeFileSync(outFile, `${parseInt((lines()[n0] || '0').split(' ')[0], 10) || 0} ${process.pid}`);
 }
 
 // 앱 시험: 사람이 누르는 순서대로 화면을 눌러 보고 결과를 파일에 쓴 뒤 끝낸다.
@@ -880,7 +926,7 @@ async function selftest(outFile) {
     ok('D05', '만든 뒤 화면: "진단서 열기"와 만든 시각(이 PC 시각)·사람 세션 수가 meta.json과 같음', !(await js('document.querySelector("#dg-open").hidden')) && (await dtext()).includes(`마지막 진단서: ${when1}`) && (await dtext()).includes(`사람 세션 ${d1.sessions}개`), `${when1} | ${(await dtext()).slice(0, 160)}`);
     await js('document.querySelector("#dg-r-plan").click()');
     const planOk = await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.includes("내용 분석 계획")', 60000);
-    const direct = spawnSync(findPython(), ['-B', DIAG_ENGINE, '--review', '--plan-json', '--out', path.join(DATA, 'direct-plan.json'), ...untilArgs()], { env: engineEnv(), encoding: 'utf8' });
+    const direct = spawnSync(findPython(), ['-B', DIAG_ENGINE, '--review', '--plan-json', '--out', path.join(DATA, 'direct-plan.json'), ...untilArgs()], { env: await engineEnv(), encoding: 'utf8' });
     let dp = {};
     try { dp = JSON.parse(direct.stdout.trim().split('\n').pop()); } catch { dp = {}; }
     const shownPlan = await js('document.querySelector("#dg-plan-t").textContent');
@@ -914,7 +960,7 @@ async function selftest(outFile) {
     await js('document.querySelector("#dg-r-plan").click()');
     await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.length > 0', 60000);
     const noC = await js('document.querySelector("#dg-plan-t").textContent');
-    ok('D12', 'claude를 찾지 못하면 계획에 "claude 명령을 찾지 못했습니다"와 찾아본 곳, "동의하고 실행"은 잠김', noC.includes('claude 명령을 찾지 못했습니다') && noC.includes('.local/bin') && await js('document.querySelector("#dg-yes").disabled'), noC.slice(0, 120));
+    ok('D12', '고른 claude 파일이 없으면 계획에 "고른 claude 파일이 없습니다"와 그 경로·다시 고르는 곳(고급 설정), "동의하고 실행"은 잠김', noC.includes('고른 claude 파일이 없습니다') && noC.includes('no-such-claude') && noC.includes('고급 설정') && await js('document.querySelector("#dg-yes").disabled'), noC.slice(0, 160));
     await js('document.querySelector("#dg-no").click()');
     process.env.AD_CLAUDE = keepC;
     // 계획을 본 뒤 보낼 문서가 바뀌면 보내지 않고 새 계획을 보임
@@ -929,6 +975,12 @@ async function selftest(outFile) {
     const planB = await js('document.querySelector("#dg-plan-t").textContent');
     ok('D16', '계획을 본 뒤 보낼 문서가 바뀌면 보내지 않고(claude 안 부름) "바뀌어" 안내와 새 계획을 보임', !!qfile && changed && calls().length === c16 && planB !== planA, `${planA.slice(0, 60)} → ${planB.slice(0, 60)}`);
     await js('document.querySelector("#dg-no").click()');
+    // 문서가 바뀐 뒤 진단서를 다시 만들면 이어 쓴 내용 분석에 화면도 "다시 분석 권함"
+    fs.writeFileSync(qfile, fs.readFileSync(qfile, 'utf8').split(((((r2.review || {}).suggestions || [])[0] || { quotes: [{}] }).quotes[0].text) || '\u0000').join('(지운 줄)'));
+    await js('document.querySelector("#dg-make").click()');
+    await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);
+    const t31 = await js('document.querySelector("#dg-r-at").textContent');
+    ok('D31', '인용한 줄이 지워진 뒤 진단서를 다시 만들면 화면에도 "받은 뒤 문서가 바뀜 … 다시 분석 권함"', t31.includes('다시 분석 권함') && t31.includes('1개 중 0개'), t31);
     // 동의는 시간이 지나면 사라짐(시험에서는 CA_CONSENT_MS)
     await js('document.querySelector("#dg-r-plan").click()');
     await wait('!document.querySelector("#dg-plan").hidden && !document.querySelector("#dg-yes").disabled', 60000);
@@ -953,10 +1005,11 @@ async function selftest(outFile) {
     await js('document.querySelector("#dg-r-plan").click()');
     await wait('!document.querySelector("#dg-plan").hidden && !document.querySelector("#dg-yes").disabled', 60000);
     const n4 = nDiag();
+    const c13 = calls().length;  // 지금까지의 호출 수 — 이번에 새로 뜬 느린 claude를 기다린다(앞 단계의 끝난 호출을 보지 않게)
     await js('document.querySelector("#dg-yes").click()');
     const t0 = Date.now();
-    while (calls().length < 2 && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 200));
-    const slowPid = parseInt((calls()[1] || '').split(' ')[0], 10);
+    while (calls().length < c13 + 1 && Date.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 200));
+    const slowPid = parseInt((calls()[c13] || '').split(' ')[0], 10);
     await js('document.querySelector("#dg-cancel").click()');
     const stopped = await wait('document.querySelector("#dg-msg").textContent.includes("멈췄습니다")', 20000);
     await new Promise((r) => setTimeout(r, 800));
@@ -996,7 +1049,19 @@ async function selftest(outFile) {
     await wait('!document.querySelector("#claude-at").textContent.includes("직접 고름")', 10000);
     const pk2 = await js('window.api.diagPlan("review")');
     const shTxt = await js('document.querySelector("#claude-at").textContent');
-    ok('D21', '"자동으로 찾기"로 되돌리면 로그인 셸에 claude 위치를 물어 찾음(Finder로 연 앱의 짧은 PATH 대비)', pk2.claude === keepAD && !(readJSON(CONFIG, {}) || {}).claude_path && fs.existsSync(path.join(path.dirname(process.env.CA_TEST_LOGIN_SHELL), 'loginshell.log')), `${pk2.claude} | ${shTxt}`);
+    const shLog = (() => { try { return fs.readFileSync(path.join(path.dirname(process.env.CA_TEST_LOGIN_SHELL), 'loginshell.log'), 'utf8'); } catch { return ''; } })();
+    ok('D21', '"자동으로 찾기"로 되돌리면 대화형 로그인 셸(-il, .zshrc까지 읽음)에 claude 위치를 물어 찾음(Finder로 연 앱의 짧은 PATH 대비)', pk2.claude === keepAD && !(readJSON(CONFIG, {}) || {}).claude_path && /loginshell -il /.test(shLog) && shTxt.includes('로그인 셸에서 찾음'), `${pk2.claude} | ${shTxt} | ${shLog.slice(0, 80)}`);
+    // 고른 claude 위치는 같은 설정 화면에서 다른 것을 바꿔 저장해도 남음
+    await js('document.querySelector("#claude-pick").click()');
+    await wait('document.querySelector("#claude-at").textContent.includes("직접 고름")', 10000);
+    await js('document.querySelector("#set-vague").click()');
+    await new Promise((r) => setTimeout(r, 800));
+    const cfg29 = readJSON(CONFIG, {}) || {};
+    ok('D29', '고른 claude 위치는 같은 설정 화면에서 다른 칸(모호한 표현 점검)을 바꿔 저장해도 지워지지 않음', cfg29.claude_path === keepAD && (cfg29.checks || {}).vague !== undefined, JSON.stringify(cfg29).slice(0, 200));
+    await js('document.querySelector("#set-vague").click()');
+    await new Promise((r) => setTimeout(r, 500));
+    await js('document.querySelector("#claude-auto").click()');
+    await wait('!document.querySelector("#claude-at").textContent.includes("직접 고름")', 10000);
     await js('window.api.diagPlanClear()');
     process.env.AD_CLAUDE = keepAD;
     delete process.env.CA_PICK_FILE;
@@ -1018,6 +1083,7 @@ async function selftest(outFile) {
     await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);
     const left = diagNames();
     const newest = path.basename((state().diag || {}).dir || '');
+    ok('D30', '진단서 폴더 이름은 밀리초 시각 + 고유 꼬리(같은 초에 다시 만들어도 겹치지 않음)', /^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d-\d{3}-[A-Za-z0-9]{6}$/.test(newest), newest);
     ok('D24', '진단서는 최근 10개만 남기고 오래된 것부터 지움(방금 만든 것은 남음)', left.length === 10 && left.includes(newest) && !left.includes('1999-01-01-00-00-00-000-old'), `${left.length}개 · ${newest}`);
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');

@@ -50,7 +50,7 @@ env.update(AD_CLAUDE=fake, FAKE_CLAUDE_LOG=os.path.join(WORK, 'claude-calls.log'
            CA_CONSENT_MS='4000')   # 동의가 사라지는 시간(시험용으로 짧게)
 # 로그인 셸 흉내: claude 위치를 묻는 명령에 가짜 claude 위치를 답한다(Finder로 연 앱이 로그인 셸에 묻는 길)
 lsh = os.path.join(WORK, 'loginshell')
-open(lsh, 'w').write('#!/bin/sh\necho "loginshell $*" >> "%s"\nprintf "%%s\\n" "AD_CLAUDE_AT=%s"\n' % (os.path.join(WORK, 'loginshell.log'), fake))
+open(lsh, 'w').write('#!/bin/sh\necho "loginshell $*" >> "%s"\nprintf "셸 설정이 줄바꿈 없이 찍은 잡음"\nprintf "\\n__AD__CLAUDE=%s\\n__AD__CONFIG=\\n__AD__PATH=/usr/bin:/bin\\n"\n' % (os.path.join(WORK, 'loginshell.log'), fake))
 os.chmod(lsh, 0o755)
 env.update(CA_TEST_LOGIN_SHELL=lsh)
 # 앱이 시작될 때 지난번 반쯤 만든 진단서 폴더(meta.json 없음)를 지우는지
@@ -90,6 +90,26 @@ partial = [d for d in (os.listdir(ddir) if os.path.isdir(ddir) else []) if not o
 if os.path.exists(os.path.join(WORK, 'claude-slow')):
     os.unlink(os.path.join(WORK, 'claude-slow'))
 steps = json.load(open(res)) if os.path.exists(res) else [{'id': 'A00', 'desc': '앱이 시험 결과를 남김', 'ok': False, 'note': (r.stderr or r.stdout)[-300:]}]
+# 강제 종료(kill -9): 앱이 정리할 틈 없이 사라져도 엔진이 연결이 끊긴 것을 보고 claude까지 끄는지
+kt = os.path.join(WORK, 'kill-pids')
+open(os.path.join(WORK, 'claude-slow'), 'w').write('1')
+kcmd = [c for c in cmd if not c.startswith('--selftest=')] + [f'--killtest={kt}']
+kp = subprocess.Popen(kcmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+t0 = time.time()
+while not (os.path.exists(kt) and open(kt).read().strip()) and time.time() - t0 < 90:
+    time.sleep(0.3)
+kc, ka = (int(x) for x in (open(kt).read().split() if os.path.exists(kt) else ['0', '0']))
+if ka:
+    os.kill(ka, 9)
+try:
+    kp.wait(20)
+except subprocess.TimeoutExpired:
+    kp.kill()
+t0 = time.time()
+while kc and alive(kc) and time.time() - t0 < 15:
+    time.sleep(0.3)
+os.unlink(os.path.join(WORK, 'claude-slow'))
+steps.append({'id': 'D28', 'desc': '진단(claude -p) 중에 앱이 강제로 죽어도(kill -9, 충돌) 엔진이 연결이 끊긴 것을 보고 claude까지 끔', 'ok': bool(kc) and not alive(kc), 'note': f'claude {kc} 살아 있음 {alive(kc) if kc else "-"} · 앱 {ka}'})
 steps.append({'id': 'D26', 'desc': '진단(claude -p) 중에 앱을 끄면 그 claude까지 꺼지고, 반쯤 만든 진단서 폴더가 남지 않음', 'ok': bool(qp) and not alive(qp) and not partial, 'note': f'pid {qp} 살아 있음 {alive(qp) if qp else "-"} 남은 반쪽 {partial}'})
 if packaged:
     eng = os.path.join(ROOT, 'app', 'release.noindex', 'mac-arm64', 'Agent Doctor.app', 'Contents', 'Resources', 'engine')
