@@ -406,6 +406,23 @@ def main():
     t47 = pj47.get('text') or ''
     cases.append(('C47', '내용 분석 계획은 문서 글자 수(따로 센 값과 같음)와 지시문을 더한 보내는 글 전체를 나눠 적음',
                   pj47.get('docs') == 1 and pj47.get('doc_chars') == len(acct) and pj47.get('chars', 0) > len(acct) and ('문서 약 %s자' % format(len(acct), ',')) in t47 and ('보내는 글 약 %s자' % format(pj47.get('chars', 0), ',')) in t47))
+    # ---- 다음 버전 1단계: 목록 상한·날짜별 기록
+    CAP = os.path.join(root, 'capcfg')
+    for i, day in enumerate(('2026-12-01', '2026-12-20')):
+        cl = []
+        k = dict(sessionId='c%d' % i, cwd='/w')
+        ts = day + 'T10:00:00Z'
+        listing = '- big:a: 설명이 아주 긴 항목입니다 ' * 1 + '\n- big:b: 설명\n- mine: 내 것\n- big:c\n- other:d'   # 이름만 실린 줄 2개(예산에 걸림)
+        cl += [dict(type='user', timestamp=ts, uuid='c%du' % i, message=dict(role='user', content='안녕 %d' % i), **k),
+               dict(type='attachment', timestamp=ts, uuid='c%da' % i, attachment=dict(type='skill_listing', content=listing), **k),
+               dict(type='assistant', timestamp=ts, uuid='c%db' % i, message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=900, cache_read_input_tokens=0)), **k)]
+        w(os.path.join(CAP, 'projects', '-w', 'x%d.jsonl' % i), '\n'.join(json.dumps(x, ensure_ascii=False) for x in cl))   # 세션은 파일마다 하나
+    S48 = D.scan(os.path.join(CAP, 'projects'), 30, '2026-12-21T12:00:00Z')
+    cap = (S48.get('start_size') or {}).get('cap') or {}
+    ser = S48.get('listing_series') or []
+    cases.append(('C48', '목록에 이름만 실린 항목(설명 없음 = 글자 예산에 걸림)을 세어 상한 판정(hit), 세션마다 날짜·글자·항목·이름만 실린 수·출처별 글자를 날짜순으로 남김',
+                  cap.get('hit') is True and cap.get('name_only_median') == 2 and cap.get('sessions') == 2 and [x.get('day') for x in ser] == ['2026-12-01', '2026-12-20']
+                  and ser[0].get('name_only') == 2 and ser[0].get('items') == 5 and (ser[0].get('by_source') or {}).get('plugin:big', 0) > 0 and isinstance(ser[0].get('chars'), int)))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

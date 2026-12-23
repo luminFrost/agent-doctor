@@ -430,6 +430,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     firsts = Counter(R['first_text'] for R in recs if not R['sub'] and R['inside'] and R['first_text'])
     sessions, auto, starts, loaded, empty = 0, Counter(), [], Counter(), 0
     start_docs, cwd_sessions, per, per_src = {}, Counter(), defaultdict(list), defaultdict(lambda: defaultdict(list))
+    listing_series = []   # 사람 세션마다 실린 skill·명령 목록(날짜·글자·항목·이름만 실린 수·출처별 글자)
     for R in recs:
         if R['sub'] or not R['inside']:
             continue
@@ -474,6 +475,11 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
             for k, c in got.items():
                 for kind in ('skills', 'agents', 'chars', 'tools'):
                     per_src[k][kind].append(c[kind])
+            if R['sk']:
+                st = R['started']
+                listing_series.append(dict(day=st.astimezone().strftime('%Y-%m-%d') if st else None, chars=sum(len(x) + 1 for x in R['sk']), items=len(R['sk']),
+                                           name_only=sum(1 for x in R['sk'] if ': ' not in x),   # 설명 없이 이름만 실린 항목(글자 예산에 걸려 설명이 빠짐)
+                                           by_source={k: c['chars'] for k, c in sorted(got.items()) if c['chars']}))
         if R['first'] and R['copied_start'] is not True and R['started'] is not None and R['started'] >= begin:
             starts.append(R['first'])      # 기간 안에서 시작한(이어 연 것이 아닌) 세션의 진짜 시작만
     cov['attachments'] = dict(sorted(cov['attachments'].items()))
@@ -490,10 +496,20 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), cwds=sorted(cwds),
                 starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov,
                 start_docs=dict(sorted(start_docs.items())), cwd_sessions=dict(sorted(cwd_sessions.items())),
-                start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']),
+                listing_series=sorted(listing_series, key=lambda x: x['day'] or ''),
+                start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']), cap=_listing_cap(listing_series),
                                 per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), chars=_med(v['chars']), tools=_med(v['tools']), sessions=len(v['skills']),
                                                   chars_all=_med(v['chars'] + [0] * max(0, len(per['skills']) - len(v['chars'])))) for k, v in sorted(per_src.items())},
                                 **{k + '_median': _med(per[k]) for k in ('docs', 'doc_chars', 'skills', 'skill_chars', 'agents', 'tools')}))
+
+
+def _listing_cap(series):
+    """목록 글자 예산(상한) 판정: 이름만 실린 항목이 있는 세션이 절반 이상이면 상한에 걸린 것 — 이때 하나를 꺼도 목록 글자는 그만큼 줄지 않는다(빈자리를 다른 설명이 채움)"""
+    if not series:
+        return dict(hit=False, sessions=0, hit_sessions=0, name_only_median=None, chars_min=None, chars_max=None)
+    hs = [x for x in series if x['name_only'] > 0]
+    return dict(hit=len(hs) * 2 >= len(series), sessions=len(series), hit_sessions=len(hs), name_only_median=_med([x['name_only'] for x in series]),
+                chars_min=min(x['chars'] for x in series), chars_max=max(x['chars'] for x in series))
 
 
 def _med(xs):
