@@ -1133,7 +1133,7 @@ def make_guide(r, gx, days, S):
         r['title'] = f"쓰지 않는 기능 {gx['skills']}개가 매번 Claude에게 읽히고 있어요"
         r['where_short'] = f"플러그인 {gx['name']}" + (f" · {days}일 {fmt_tok(r['tok'])}" if r['tok'] else '')
         r['problem'] = (f"플러그인이 켜져 있으면 그 안의 skill 이름과 설명이 대화마다 Claude에게 실립니다. {gx['name']}의 skill {gx['skills']}개를 지난 {days}일 동안 한 번도 쓰지 않았지만 대화 {S}번에 매번 실렸습니다"
-                        + (f"(약 {fmt_tok(r['tok'])}, 추정)." if r['tok'] else '.') + (' 이 플러그인의 자동 실행(hook)은 쓰고 있습니다.' if gx.get('hook_runs') else ''))
+                        + (f"({fmt_tok(r['tok'])}, 추정)." if r['tok'] else '.') + (' 이 플러그인의 자동 실행(hook)은 쓰고 있습니다.' if gx.get('hook_runs') else ''))
         where = '<div class="cl">' + E(', '.join(gx['names'][:20])) + (f' … 외 {len(gx["names"]) - 20}개' if len(gx['names']) > 20 else '') + '</div>'
         checks.append(dict(cmd=f"ls {qpath(gx['path'])}", desc='플러그인이 설치된 폴더를 보여 줍니다'))
         steps = ['Claude Code에서 /plugin 을 입력해 플러그인 관리 화면을 엽니다.',
