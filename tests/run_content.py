@@ -435,6 +435,19 @@ def main():
     m49b = (json.load(open(o49b)) if os.path.exists(o49b) else {}).get('measure') or {}
     cases.append(('C49', '실측에 잰 때의 설정 지문을 남기고, 이어 쓸 때 지금 설정과 같은지(same_config) 표시 — 같으면 참, 플러그인을 끈 뒤면 거짓',
                   bool(m40.get('config_fp')) and m49a.get('same_config') is True and m49b.get('same_config') is False))
+    # 날짜별 훅 실행 시간
+    HK = os.path.join(root, 'hkcfg')
+    hl = []
+    for i, (day, ms) in enumerate((('2026-12-01', 100), ('2026-12-20', 200), ('2026-12-20', 50))):
+        k = dict(sessionId='h', cwd='/w')
+        hl.append(dict(type='attachment', timestamp=day + 'T10:00:0%dZ' % i, uuid='h%d' % i, attachment=dict(type='hook_success', hookEvent='PreToolUse', command='node x.js', durationMs=ms), **k))
+    hl.insert(0, dict(type='user', timestamp='2026-12-01T09:00:00Z', uuid='hu', sessionId='h', cwd='/w', message=dict(role='user', content='안녕')))
+    w(os.path.join(HK, 'projects', '-w', 'h.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in hl))
+    S50 = D.scan(os.path.join(HK, 'projects'), 30, '2026-12-21T12:00:00Z')
+    hr50 = [x for x in S50.get('hook_runs') or [] if x.get('command') == 'node x.js']
+    o50, _u = D.hook_run_of([dict(event='PreToolUse', text='node x.js')], S50.get('hook_runs'))
+    cases.append(('C50', '훅 실행 시간을 날짜별로도 남기고(이 PC 날짜), 플러그인 훅에 맞출 때도 날짜별 합을 넘김',
+                  len(hr50) == 1 and dict(hr50[0].get('days') or {}) == {'2026-12-01': 100, '2026-12-20': 250} and dict((o50[0] if o50 else {}).get('days') or {}) == {'2026-12-01': 100, '2026-12-20': 250} and o50[0]['ms'] == 350))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

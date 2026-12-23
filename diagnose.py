@@ -221,7 +221,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         # 없으면 먼저 시작한 파일(같으면 경로 순 — 알려진 한계)
         owner[k] = (None, h) if h in files_with else min(ranks)
     blocks, answer_blocks = [], []
-    hook_runs, hook_async = defaultdict(lambda: dict(runs=0, ms=0, out_chars=0, blocked=0)), Counter()   # (때, 명령) → 실행 기록
+    hook_runs, hook_async = defaultdict(lambda: dict(runs=0, ms=0, out_chars=0, blocked=0, days=Counter())), Counter()   # days: 이 PC 날짜별 실행 시간(ms)   # (때, 명령) → 실행 기록
     uses, last_used, invoked, injected = Counter(), {}, Counter(), Counter()
     maybe = defaultdict(set)     # 사용됐을 수도 있음(이름이 모호한 /명령 등): 출처 → 이유
     bare_seen = []
@@ -331,6 +331,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                 x = hook_runs[(ev, str(a.get('command') or ''), str(e.get('cwd') or R['cwd'] or ''))]
                                 x['runs'] += 1
                                 x['ms'] += num(a.get('durationMs'))
+                                x['days'][t.astimezone().strftime('%Y-%m-%d')] += num(a.get('durationMs'))
                                 x['out_chars'] += len(str(a.get('content') or '').strip())
                         elif at == 'async_hook_response' and inside:
                             hook_async[str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])] += 1   # 명령이 적히지 않아 어느 훅인지 모름
@@ -353,6 +354,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                 x = hook_runs[(str(e.get('hookEvent') or 'Stop'), str(i.get('command') or ''), str(e.get('cwd') or R['cwd'] or ''))]
                                 x['runs'] += 1
                                 x['ms'] += num(i.get('durationMs'))
+                                x['days'][t.astimezone().strftime('%Y-%m-%d')] += num(i.get('durationMs'))
                     m = e.get('message')
                     if not isinstance(m, dict):
                         continue
@@ -490,7 +492,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 session_cwds=sorted({R['cwd'] for R in recs if R['cwd'] and R['inside']}), auto_sessions=dict(sorted(auto.items())),
                 all_program=bool(auto) and sessions == 0,
                 blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), use_keys={k: sorted(v) for k, v in sorted(use_keys.items())},
-                hook_runs=[dict(event=ev, command=c, cwd=cw, **x) for (ev, c, cw), x in sorted(hook_runs.items())], hook_async=dict(sorted(hook_async.items())), uses=dict(sorted(uses.items())),
+                hook_runs=[dict(event=ev, command=c, cwd=cw, **dict(x, days=dict(sorted(x['days'].items())))) for (ev, c, cw), x in sorted(hook_runs.items())], hook_async=dict(sorted(hook_async.items())), uses=dict(sorted(uses.items())),
                 last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
                 injected=dict(sorted(injected.items())), maybe={k: sorted(v) for k, v in sorted(maybe.items())},
                 loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), cwds=sorted(cwds),
@@ -1170,6 +1172,7 @@ def hook_run_of(hooks, runs):
         keys = [(h['event'], raw)] + ([(h['event'], h['status'])] if h.get('status') and h['status'] != raw else [])
         proj = (h.get('project') or '').rstrip('/')
         x = dict(runs=0, ms=0, out_chars=0, blocked=0)
+        days = Counter()
         for k in keys:
             for r in by.get(k, []):
                 cw = str(r.get('cwd') or '')
@@ -1178,6 +1181,8 @@ def hook_run_of(hooks, runs):
                 used.add(id(r))
                 for f in x:
                     x[f] += r.get(f, 0)
+                days.update(r.get('days') or {})
+        x['days'] = dict(sorted(days.items()))
         x['shared'] = same[(h['event'], raw)]
         out.append(x)
     unmatched = Counter()
