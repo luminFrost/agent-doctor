@@ -1836,9 +1836,9 @@ def watch_parent():
 
     def run():
         try:
-            while sys.stdin.buffer.read(4096):
+            while os.read(0, 4096):   # 버퍼 없는 읽기: 잠금을 쥐지 않아 파이썬이 끝날 때 멈추거나 강제 종료(SIGABRT)되지 않는다
                 pass
-        except (OSError, ValueError):
+        except OSError:
             pass
         try:
             if os.getpgrp() == os.getpid():   # 앱이 따로 띄운 묶음의 우두머리일 때만 묶음째(다른 프로그램을 끄지 않게)

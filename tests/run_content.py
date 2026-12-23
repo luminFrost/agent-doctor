@@ -326,6 +326,12 @@ def main():
     except OSError:
         c_alive = False
     cases.append(('C38', '앱과의 연결(표준 입력)이 끊기면 엔진이 스스로 끝나고 그 아래 claude까지 끄며 임시 폴더를 지움', cpid > 0 and eng_done and not c_alive and not _g.glob(os.path.join(tmp38, 'ad-review-*'))))
+    p42 = subprocess.Popen(ENG + ['--watch-stdin', '--out', os.path.join(root, 'o42.json')] + U, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    o42, e42 = p42.communicate(timeout=120) if False else (p42.stdout.read(), p42.stderr.read())
+    p42.wait()
+    p42.stdin.close()
+    cases.append(('C42', '앱이 연결(표준 입력)을 열어 둔 채 진단이 끝나도 파이썬이 정상 종료(종료 코드 0, "Fatal Python error" 없음 — macOS "예기치 않게 종료" 창이 뜨지 않게)',
+                  p42.returncode == 0 and 'Fatal Python error' not in e42 and os.path.exists(os.path.join(root, 'o42.json'))))
     o39 = os.path.join(root, 'o39.json')
     gone = os.path.join(root, 'picked-but-gone')
     p39 = subprocess.run(ENG + ['--review', '--yes', '--out', o39] + U, capture_output=True, text=True, env=dict(os.environ, AD_CLAUDE=gone))
