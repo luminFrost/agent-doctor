@@ -1,6 +1,6 @@
 # agent-doctor — AI 설정 진단
 
-Claude Code의 규칙(CLAUDE.md)·문서·skill·hook·플러그인 설정을 점검하고, 항목마다 고치는 방법을 안내하는 Mac 앱입니다. Anthropic의 공식 도구가 아닙니다.
+Claude Code의 규칙(CLAUDE.md)·문서·skill·훅·플러그인 설정을 점검하고, 항목마다 고치는 방법을 안내하는 Mac 앱입니다. Anthropic의 공식 도구가 아닙니다.
 
 - 이 PC의 Claude Code 대화 기록과 설정 파일을 읽어 **Claude가 따라 하다 실패하는 곳**, **안 쓰는데 매번 읽히는 것**, **너무 길거나 겹친 규칙**을 찾습니다.
 - 앱은 파일을 고치지 않습니다. 항목마다 직접 고치는 방법을 보여 주거나, 쓰는 AI(Claude Code 등)에게 맡길 보고서를 만들어 줍니다.

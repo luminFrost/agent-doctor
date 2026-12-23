@@ -902,8 +902,13 @@ async function selftest(outFile) {
     copyFail = false;
     await js('document.querySelector(".side a[data-s=result]").click(); document.querySelector(".tabs [data-f=all]").click()');
     await new Promise((r) => setTimeout(r, 200));
+    await js('document.querySelector(".tabs [data-f=red]").click()');
+    await new Promise((r) => setTimeout(r, 150));
+    const scRed = await js('(document.querySelector("#ai-scope") || {}).textContent || ""');
+    await js('document.querySelector(".tabs [data-f=all]").click()');
+    await new Promise((r) => setTimeout(r, 150));
     const sc09 = await js('(document.querySelector("#ai-scope") || {}).textContent || ""');
-    ok('B09', '"설치 명령 복사"가 실패하면 "복사했습니다"가 아니라 실패를 알림, "전체" 탭에서 지시서 단추 옆에 "조치 필요·확인 권장만(참고 제외)"', upd09 !== '복사했습니다' && /못했/.test(upd09) && sc09.includes('참고 제외'), `${upd09} | ${sc09}`);
+    ok('B09', '"설치 명령 복사"가 실패하면 "복사했습니다"가 아니라 실패를 알림, "전체" 탭에서 지시서 단추 옆에 "조치 필요·확인 권장만(참고 제외)"', upd09 !== '복사했습니다' && /못했/.test(upd09) && sc09.includes('참고 제외') && !scRed.includes('참고 제외'), `${upd09} | ${sc09} | 조치 필요 탭: ${scRed}`);
     await js('document.querySelector(".side a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));

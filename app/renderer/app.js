@@ -95,6 +95,7 @@ function renderRows() {
   const box = $('#rows');
   $('#report-btn').disabled = !(S && S.plan && S.lastDir);  // 결과가 없으면 눌러도 아무 일도 없으므로 끈다
   $('#report-btn').title = $('#report-btn').disabled ? '먼저 검사하세요' : '';
+  $('#report-btn').textContent = $('#report-btn').disabled ? '고칠 계획 열기(먼저 검사하세요)' : '고칠 계획 열기(브라우저)';  // 마우스를 올리지 않아도 보이게
   if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
   $('#r-when').textContent = `${fmtNow(S.plan.now)} · ${nf(S.plan.rows.length)}건`;
   const ignored = new Set((S.ignore && S.ignore.ids) || []);
