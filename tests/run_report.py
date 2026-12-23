@@ -389,6 +389,9 @@ def main():
     s3 = h60.split('<h2>3.')[1][:3000] if '<h2>3.' in h60 else ''
     cases.append(('R60', '3절에 설정 밖 도구(앱·다른 플러그인이 넣어 끄는 곳을 모름)를 셈에서 뺀 까닭과 이름·실린 세션을 따로 보임(이름은 escape)',
                   ('설정 밖 도구 %d개' % (base60 + 2)) in s3 and 'easel(11세션)' in s3 and '끄는 곳을 몰라' in s3 and '<i>악성</i>' not in h60 and '&lt;i&gt;악성' in s3))
+    o61 = h6 if 'h6' in dir() else report.render(R6, out)
+    cases.append(('R61', '훅 개수는 "등록 N개 — 이 기간에 돈 것 M개"로 함께 적어(근거 24개 vs 잃는 것 18개처럼) 어긋나 보이지 않게',
+                  bool(re.search(r'훅 \d+개 등록 — 이 기간에 돈 것 \d+개', o61)) and bool(re.search(r'이 기간에 돈 훅 \d+개\(등록 \d+개 중\)', o61))))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

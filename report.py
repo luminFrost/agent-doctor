@@ -416,11 +416,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                 ('훅 실행 시간', '−%s/%d일 (합 — 함께 도는 훅을 더해 실제 기다린 시간보다 큼)' % (dur(big['hook_ms']), S['days']))]
         first_auto = next((a['title'] for a in auto if any(_under(f, big_paths) for f in a.get('found_in') or [])), '')
         w(card(str(no), '%s 플러그인 끄기 (전부)' % E(big_name),
-               '목록 %d개·%s자 실림 · 훅 %d개(실행 %s번) · 막힘 %s번(그 글이 이 플러그인 파일에 있음) · 따로 실행 %s번(첫 글이 이 플러그인 파일에 있음) · 부른 기록 %s번' % (
-                   big['entries'], num(big_chars), big['hooks'], num(big['hook_runs']), num(big['blocks']), num(big['autos']), num(big['uses'])),
+               '목록 %d개·%s자 실림 · 훅 %d개 등록 — 이 기간에 돈 것 %d개(실행 %s번) · 막힘 %s번(그 글이 이 플러그인 파일에 있음) · 따로 실행 %s번(첫 글이 이 플러그인 파일에 있음) · 부른 기록 %s번' % (
+                   big['entries'], num(big_chars), big['hooks'], sum(1 for h in big['hook_list'] if h['runs']['runs']), num(big['hook_runs']), num(big['blocks']), num(big['autos']), num(big['uses'])),
                fx(eff1),
-               '지금 돌고 있는 훅 %d개의 일 — 실행이 많은 순: %s%s. 부른 기록이 없는 skill·명령·agent는 기록상 잃는 것이 없음. 다른 플러그인이 기대는지는 기록으로 알 수 없음' % (
-                   sum(1 for h in big['hook_list'] if h['runs']['runs']),
+               '이 기간에 돈 훅 %d개(등록 %d개 중)의 일 — 실행이 많은 순: %s%s. 부른 기록이 없는 skill·명령·agent는 기록상 잃는 것이 없음. 다른 플러그인이 기대는지는 기록으로 알 수 없음' % (
+                   sum(1 for h in big['hook_list'] if h['runs']['runs']), big['hooks'],
                    ', '.join('%s %s번' % (E(_hn(h)), num(h['runs']['runs'])) for h in sorted(big['hook_list'], key=lambda h: -h['runs']['runs'])[:6] if h['runs']['runs']) or '없음',
                    (' · 따로 실행 %s번(첫 글 “%s…”)' % (num(big['autos']), E(first_auto[:30]))) if big['autos'] else ''),
                '다시 켜면 그대로 돌아옴(파일은 남아 있음)',
