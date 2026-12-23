@@ -238,6 +238,8 @@ def render(r, report_path='(이 진단서 파일 경로)'):
 .info{background:#eef3fb;border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px}
 .tiles4{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.t4{border:1px solid var(--line);border-radius:10px;padding:10px 12px}.t4 .tl{font-size:12.5px;color:#4b5563}.t4 .tv{font-size:24px}.jw{display:inline-block;font-size:12px;font-weight:700;padding:0 8px;border-radius:9px;border:1px solid #374151;color:#191919;background:#fff}
 @media (max-width:700px){.hero{grid-template-columns:1fr}.er{grid-template-columns:1fr}}
+.toc{font-size:13.5px;margin:4px 0 14px;line-height:2}.toc a{white-space:nowrap}
+@media print{body{background:#fff}.card,.foot,.why,.share{break-inside:avoid-page;box-shadow:none}a{color:#191919;text-decoration:none}.toc{display:none}h2{break-after:avoid}}
 details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;font-size:12px}
 .gl{margin:-4px 0 12px;font-size:13px}.gl summary{cursor:pointer;color:#2563eb}.gl ul{margin:6px 0;padding-left:20px}
 .sum .sh{font-weight:700;margin:12px 0 4px}.sum ol,.sum ul{margin:0;padding-left:20px}h2.apx{margin-top:40px;border-top:2px solid var(--line);padding-top:16px;color:var(--ink2)}
@@ -331,7 +333,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('<div class="why"><b>이 진단서를 쓰는 이유</b> — Claude Code는 세션마다 켜 둔 플러그인·skill·MCP·훅·지시 문서를 먼저 읽고 시작합니다. 쌓일수록 ① 매번 읽는 양이 늘고 ② 훅이 일을 막거나 다시 하게 하며 ③ 무엇이 왜 도는지 알기 어려워집니다. '
       '이 진단서는 이 PC의 대화 기록으로 그것을 세어 <b>줄일 곳과 줄였을 때의 효과</b>를 보여 줍니다. 파일은 바꾸지 않습니다 — 바꾸는 것은 당신입니다.<br>'
       '<b>줄이면 무엇이 좋아지나</b> — 첫 답 전에 읽는 양이 줄면 그만큼 대화 공간(한 세션이 담을 수 있는 글의 양)이 남고, 막힘·다시 쓰기·따로 실행이 줄면 기다림과 사용량이 줄어듭니다. 얼마나 줄었는지는 끈 설정으로 실측해야 정확합니다.</div>')
-    w('<details class="gl"><summary>낱말 풀이</summary><ul>'
+    w('\x00SEC:gloss')
+    w('<h2 id="gloss">낱말 풀이</h2>')
+    w('<details class="gl" open><summary>낱말 풀이</summary><ul>'
       '<li><b>세션</b> — Claude Code를 한 번 열어 나눈 대화 하나. 사람이 연 것과 프로그램이 띄운 것을 나눠 셉니다</li>'
       '<li><b>중앙값</b> — 세션마다 잰 값을 늘어놓았을 때 가운데 값(유난히 크거나 작은 세션에 끌려가지 않음)</li>'
       '<li><b>실측</b> — 설정을 바꿔 Claude를 실제로 돌려 잰 값. <b>계산</b>은 기록의 숫자를 빼고 나눈 값, <b>Claude 어림</b>은 Claude가 내놓은 짐작</li>'
@@ -371,7 +375,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                 continue
             out.append('<rect x="%.1f" y="0" width="%.1f" height="18" rx="3" fill="%s"><title>%s %s자</title></rect>' % (x, max(1, ww - 2), c, E(lab), num(v)))
             x += ww
-        return '<svg viewBox="0 0 %d 18" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (W, W, ''.join(out))
+        lab = ' · '.join('%s %s자' % (p[2], num(p[0])) for p in parts if p[0])
+        return '<svg viewBox="0 0 %d 18" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (W, E('세션마다 읽는 목록의 몫: ' + lab), W, ''.join(out))
 
 
     if tot_chars:
@@ -633,7 +638,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     allmine = sorted(set(mine + mem))
     oc = counts_of(allmine)
     w('\x00SEC:s1')
-    w('<h2>1. 구조 <small>무엇이 어디에 있고, 누가 만들었나</small></h2>')
+    w('<h2 id="s1">1. 구조 <small>무엇이 어디에 있고, 누가 만들었나</small></h2>')
     w('<div class="legend">%s<span>· AI 기록은 %s 이후 대화 기록, git은 커밋 기록</span></div>' % (''.join('<span><i style="background:%s"></i>%s %d</span>' % (c, n, oc.get(k, 0)) for k, n, c in ORIG), EARLY))
     w('<div class="grid2"><div class="card"><h3>폴더 구조 <span class="dim">— 눌러서 파일 보기</span></h3>')
     acc_paths = [p for v in acc['kinds'].values() for p in v]
@@ -668,7 +673,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
     # ── 2. 문제가 된 것
     w('\x00SEC:s2')
-    w('<h2>2. 일을 막거나 다시 하게 한 것 <small>기록에서 센 횟수</small></h2><div class="card">')
+    w('<h2 id="s2">2. 일을 막거나 다시 하게 한 것 <small>기록에서 센 횟수</small></h2><div class="card">')
     for b in blocks:
         where = ('<span class="mono">%s</span>' % short(b['found_in'][0])) if b['found_in'] else ('앞부분이 <span class="mono">%s</span>에' % short(b['found_prefix_in'][0]) if b.get('found_prefix_in') else '글이 든 파일 못 찾음')
         w('<div class="prob"><div class="n">%d<small>번 막음</small></div><div><b>“%s”</b><div class="dim">글이 든 파일: %s</div><div class="chips">%s</div>'
@@ -686,7 +691,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
     # ── 3. 실리지만 안 부른 것
     w('\x00SEC:s3')
-    w('<h2>3. 매 세션 실리지만 %d일 동안 부른 적 없는 것 <small>%d개</small></h2><div class="card">' % (S['days'], len(idle)))
+    w('<h2 id="s3">3. 매 세션 실리지만 %d일 동안 부른 적 없는 것 <small>%d개</small></h2><div class="card">' % (S['days'], len(idle)))
     outs = [y for x in r['rx'] if x['kind'] == 'outside_tools' for y in x.get('items') or []]
     if outs:
         w('<div class="dim" style="margin-bottom:8px">이 밖에 <b>설정 밖 도구 %d개</b>도 실렸지만 부른 기록이 없습니다: %s. Claude 앱이나 다른 플러그인이 넣은 것이라 끄는 곳을 몰라 위 셈과 개선안에서는 뺐습니다.</div>'
@@ -704,7 +709,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
     # ── 4. 자세히(접음): 플러그인 · 실린 지시 문서 · 훅. 요약 줄에 핵심 숫자, 펼치면 이름표 붙은 표
     w('\x00SEC:s4')
-    w('<h2>4. 자세히 <small>펼쳐서 하나씩 보기</small></h2><div class="foot">')
+    w('<h2 id="s4">4. 자세히 <small>펼쳐서 하나씩 보기</small></h2><div class="foot">')
 
 
     def chip(t, c='#f0f2f5', ink='var(--ink)'):
@@ -1105,13 +1110,20 @@ print(len(K & found))''' % sorted(keys))))
             ''.join(MEAS_HTML),
             '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
             '<li>큰 숫자 %d개는 <a href="#trust">직접 세어 볼 수 있음</a> · <a href="#trust">이 진단이 보지 못하는 것</a> · <a href="#judge">판정 기준</a></li></ul></div>' % (S['days'], S['sessions'], len(RC)),
-            '<h2 class="apx">부록 — 근거와 자세한 내용</h2>']
-    order = ['head', '\x00SUM', 'why', 'concl', 'trust', 'docs', 's1', 's2', 's3', 's4']   # "한눈에"를 맨 위로(쓰는 이유·낱말 풀이는 그 뒤)
+            '<h2 class="apx">부록 — 근거와 자세한 내용</h2>',
+            '<nav class="toc">%s</nav>' % ' · '.join('<a href="#%s">%s</a>' % kv for kv in (
+                ('concl', '개선안 자세히'), ('trust', '믿을 근거·판정 기준'), ('docs', '내 문서'), ('s1', '1. 구조'), ('s2', '2. 막거나 다시 하게 한 것'),
+                ('s3', '3. 안 부른 것'), ('s4', '4. 자세히'), ('gloss', '낱말 풀이')))]
+    order = ['head', '\x00SUM', 'why', 'concl', 'trust', 'docs', 's1', 's2', 's3', 's4', 'gloss']   # "한눈에"를 맨 위로(쓰는 이유·낱말 풀이는 그 뒤)
     out = []
     for k in order:
         out += summ if k == '\x00SUM' else segs.get(k, [])
+    out.append('<script>addEventListener("beforeprint",function(){document.querySelectorAll("details").forEach(function(d){d.open=true})})</script>')   # 인쇄할 때 접힌 칸을 펼침
     out.append('</main></body></html>')   # 닫는 태그는 맨 끝 한 곳에서만(조각을 옮겨도 문서 밖으로 밀리지 않게)
-    return '\n'.join(out)
+    doc = '\n'.join(out)
+    # 그림 접근성: 설명(aria-label)이 있는 큰 그림은 role=img, 나머지(옆 글에 같은 숫자가 있는 작은 막대)는 꾸밈으로 건너뜀
+    doc = re.sub(r'<svg(?![^>]*aria-(?:label|hidden))([^>]*)>', lambda m: '<svg aria-hidden="true"%s>' % m.group(1).replace(' role="img"', ''), doc)
+    return doc
 
 
 def main(argv=None):

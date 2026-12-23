@@ -171,7 +171,7 @@ def main():
         ok23 = False
         print('  주입 그리기 오류:', repr(ex))
     cases.append(('R23', '결과의 모든 글자(설정·기록·파일·제안·이름·날짜)에 HTML을 넣어도 진단서에 날것으로 들어가지 않음', ok23))
-    pos = [h.find(x) for x in ('id="sum"', 'class="apx"', 'id="concl"', 'id="trust"', 'id="docs"', '1. 구조')]
+    pos = [h.find(x) for x in ('id="sum"', 'class="apx"', 'id="concl"', 'id="trust"', 'id="docs"', 'id="s1"')]
     cases.append(('R24', '구성(사람 결정): 맨 위 "한눈에"(결론·할 일·효과·믿을 근거) → 부록(개선안 자세히·믿을 근거·내 문서·구조…)',
                   all(x >= 0 for x in pos) and pos == sorted(pos) and '할 일' in h[pos[0]:pos[1]] and '믿을 근거' in h[pos[0]:pos[1]] and 'recount' in h[pos[3]:pos[4]] and h.count('class="one"') == 1))
     R25 = copy.deepcopy(R)
@@ -221,7 +221,7 @@ def main():
     s29 = h29.split('id="sum"')[1].split('class="apx"')[0]
     cases.append(('R33', '효과를 전체 기준으로(실측: 첫 답 전 토큰 중 몇 %가 줄었나) — 맨 위 큰 칸', ('<div class="kv">−%d%%</div>' % round(100 * 7100 / 44000)) in s29))
     cases.append(('R34', '"할 일" 줄마다 잃는 것과 되돌리기', summ.count('잃는 것') >= 1 and summ.count('되돌리기') >= 1 and all(('잃는 것' in li and '되돌리기' in li) for li in re.findall(r'<li><a href="#opt\d">.*?</li>', summ))))
-    gl = re.search(r'<details class="gl">.*?</details>', h, re.S).group(0)
+    gl = re.search(r'<details class="gl"[^>]*>.*?</details>', h, re.S).group(0)
     cases.append(('R35', '낱말 풀이에 앱 기록·중앙값·실측·사분면, 결론에 1위 플러그인의 설명', all(x in gl for x in ('앱 기록', '중앙값', '실측', '사분면')) and '시험용 플러그인 설명' in h))
     pr = re.search(r'<pre id="ho">(.*?)</pre>', h, re.S).group(1)
     cases.append(('R36', '붙여 넣을 글은 실제 절 이름("한눈에")과 실제 개선안 개수', '한눈에' in pr and '"결론"' not in pr and ('개선안 1·2' not in pr if len(re.findall(r'id="opt\d"', h)) < 2 else True)))
@@ -386,7 +386,7 @@ def main():
     base60 = sum(len(x.get('items') or []) for x in R60['rx'] if x.get('kind') == 'outside_tools')
     R60['rx'] = list(R60['rx']) + [dict(kind='outside_tools', items=[dict(source='mcp:easel', sessions_loaded=11), dict(source='mcp:<i>악성</i>', sessions_loaded=3)])]
     h60 = report.render(R60, out)
-    s3 = h60.split('<h2>3.')[1][:3000] if '<h2>3.' in h60 else ''
+    s3 = h60.split('<h2 id="s3">3.')[1][:3000] if '<h2 id="s3">3.' in h60 else ''
     cases.append(('R60', '3절에 설정 밖 도구(앱·다른 플러그인이 넣어 끄는 곳을 모름)를 셈에서 뺀 까닭과 이름·실린 세션을 따로 보임(이름은 escape)',
                   ('설정 밖 도구 %d개' % (base60 + 2)) in s3 and 'easel(11세션)' in s3 and '끄는 곳을 몰라' in s3 and '<i>악성</i>' not in h60 and '&lt;i&gt;악성' in s3))
     o61 = h6 if 'h6' in dir() else report.render(R6, out)
@@ -431,6 +431,15 @@ def main():
                   'class="tiles4"' in f68 and (w69 is None or ('>%s<' % w69) in f68) and all(j['rule'] in h for j in D_.judge_table()) and '판정 기준' in h))
     cases.append(('R70', '건네기 전 경고 상자: 혼자 보는 판이고 무엇이 함께 가는지(친 글·막힌 명령·사용자 이름이 든 경로·세션 번호·기억) 구체적으로',
                   'class="share"' in h and '혼자 보는 판' in h and all(x in h for x in ('친 글', '경로', '세션 번호'))))
+    toc = re.search(r'<nav class="toc">(.*?)</nav>', h, re.S)
+    ids71 = re.findall(r'href="#([\w-]+)"', toc.group(1)) if toc else []
+    cases.append(('R71', '부록 머리에 목차(개선안·믿을 근거·내 문서·1~4절·낱말 풀이), 목차 앵커가 모두 문서에 있음, 낱말 풀이는 맨 끝(4절 뒤)',
+                  bool(toc) and {'concl', 'trust', 'docs', 's1', 's2', 's3', 's4', 'gloss'} <= set(ids71) and all(('id="%s"' % i) in h for i in ids71)
+                  and h.find('class="apx"') < h.find('<nav class="toc">') and 0 <= h.find('id="s4"') < h.find('id="gloss"')))
+    svgs = re.findall(r'<svg[^>]*>', h) + re.findall(r'<svg[^>]*>', h51b)
+    cases.append(('R72', '인쇄: 접힌 칸을 펼치고(beforeprint) 인쇄 스타일이 있음, 모든 그림은 설명(aria-label)이 있거나 꾸밈(aria-hidden)으로 표시',
+                  '@media print' in h and 'beforeprint' in h and bool(svgs) and all(('aria-label="' in t and 'role="img"' in t) or 'aria-hidden="true"' in t for t in svgs)
+                  and any('aria-label="' in t for t in svgs)))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
