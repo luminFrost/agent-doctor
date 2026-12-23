@@ -24,6 +24,7 @@ const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const isReleasePage = (u) => String(u || '').startsWith(`https://github.com/${REPO}/releases/`);
 const newer = (a, b) => { const x = a.split('.').map((n) => parseInt(n, 10) || 0); const y = b.split('.').map((n) => parseInt(n, 10) || 0); for (let i = 0; i < 3; i += 1) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 let lastOpened = '';  // 앱 시험에서 무엇을 열려 했는지 확인용
+let lastOpenedAtScan = '';  // 앱 시험: 첫 검사가 끝났을 때 무엇을 열려 했는지
 let lastReportOut = '';  // 앱 시험: 엔진에 넘긴 보고서 쓰기 자리
 let cancelled = false;  // 사람이 멈춘 검사는 오류가 아니다
 const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(문제 알리기에 씀)
@@ -199,8 +200,7 @@ function runPy(args, env) {
     let err = '';
     // 표준 입력은 열어 둔 채(닫지 않음) 넘긴다: 앱이 어떤 길로든 사라지면 연결이 끊기고, 엔진(--watch-stdin)이 스스로 claude까지 끈다
     child = spawn(py, ['-B', ...args], { env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
-    child.diag = true;
-    spawnCount += 1;
+    child.diag = true;  // 진단 엔진 실행은 검사 엔진 수(spawnCount)에 세지 않는다
     child.stdout.on('data', (d) => { out += d.toString(); });
     child.stderr.on('data', (d) => { err += d.toString(); });
     child.on('error', (e) => { err += String(e); });
@@ -236,7 +236,7 @@ ipcMain.handle('diag-plan', withLock(async (_e, kind) => {
   return { ok: true, kind, text: p.text, claude: p.claude, claude_error: p.claude_error, canRun, empty, runs: p.runs, docs: p.docs, chars: p.chars };
 }));
 
-ipcMain.handle('diag-run', withLock(async (_e, kind) => {
+ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
   if (!['base', 'measure', 'review'].includes(kind)) return { ok: false, error: '모르는 분석' };
   if (updating) return { ok: false, error: '업데이트 중에는 진단하지 않습니다' };
   diagCancelled = false;  // 이 뒤로 누른 멈추기는 셸을 기다리는 동안에도 듣는다
@@ -277,13 +277,16 @@ ipcMain.handle('diag-run', withLock(async (_e, kind) => {
     review_n: R.review && Array.isArray(R.review.suggestions) ? R.review.suggestions.length : null,
     review_last_try: (R.review || {}).last_try || null, review_kept: !!(R.review || {}).kept,
     measure_error: (R.measure || {}).error || null, measure_last_try: (R.measure || {}).last_try || null,
+    summary: readJSON(path.join(dir, 'summary.json'), null),
     review_recheck: (R.review || {}).kept ? (R.review || {}).recheck || null : null,
   };
   writeJSON(path.join(dir, 'meta.json'), meta);
   diagDir = null;
   pruneDiags();
-  lastOpened = html;
-  if (!IS_TEST) shell.openPath(html);
+  if (!(opts && opts.open === false)) {  // "지금 검사"가 함께 만들 때는 브라우저를 열지 않는다(홈에 결론이 보임)
+    lastOpened = html;
+    if (!IS_TEST) shell.openPath(html);
+  }
   return { ok: true, dir, ...meta };
 }));
 ipcMain.handle('diag-cancel', () => { killDiag(); return true; });
@@ -625,6 +628,7 @@ async function selftest(outFile) {
     const done = await wait('!!document.querySelector("#result.on") && document.querySelectorAll("#rows .item").length > 0');
     const nrows = await js('document.querySelectorAll("#rows .item").length');
     const plan = state().plan || { rows: [] };
+    lastOpenedAtScan = lastOpened;
     ok('A03', '검사가 끝나면 결과 화면, 줄 수 = 엔진 결과(plan.json) 줄 수', done && nrows === plan.rows.length, `${nrows} vs ${plan.rows.length}`);
     const red = plan.rows.filter((r) => r.g === 0).length;
     await js('document.querySelector(".side a[data-s=home]").click()');
@@ -948,9 +952,15 @@ async function selftest(outFile) {
     const dtext = () => js('document.querySelector("#diag").innerText');
     const diagNames = () => { try { return fs.readdirSync(path.join(DATA, 'diagnoses')); } catch { return []; } };
     ok('D23', '앱이 시작될 때 지난번 반쯤 만든 진단서 폴더(meta.json 없음)를 지움', !diagNames().some((d) => d.includes('partial')), diagNames().join(','));
-    await js('document.querySelector(".side a[data-s=diag]").click()');
-    await wait('!!document.querySelector("#diag.on")', 3000);
-    ok('D01', '사이드 메뉴 "진단서": 처음엔 "아직 만들지 않았습니다"와 "진단서 만들기", 열기 버튼은 숨김', (await dtext()).includes('아직 만들지 않았습니다') && await js('!!document.querySelector("#dg-make") && document.querySelector("#dg-open").hidden'), (await dtext()).slice(0, 80));
+    await js('document.querySelector(".side a[data-s=home]").click()');
+    await wait('!!document.querySelector("#home.on")', 3000);
+    const d0 = state().diag || {};
+    const one0 = await js('document.querySelector("#dg-one").textContent');
+    ok('D01', '"지금 검사" 한 번에 진단서도 만들어짐: 홈 맨 위에 결론 한 줄(진단서 summary와 같음)·할 일, 사이드 메뉴에 따로 "진단서" 없음, 검사 때는 브라우저를 열지 않음, claude는 부르지 않음',
+       !!d0.dir && !!(d0.summary || {}).one && one0 === d0.summary.one && (await js('document.querySelectorAll("#dg-todo li").length')) >= 2 && !(await js('!!document.querySelector(".side a[data-s=diag]")')) && !String(lastOpenedAtScan).includes(`${path.sep}diagnoses${path.sep}`) && calls().length === 0,
+       `${one0.slice(0, 60)} | 열림 ${lastOpenedAtScan}`);
+    const banner = await js('(() => { const b = document.querySelector("#r-diag"); return b && !b.hidden ? b.textContent : ""; })()');
+    ok('D41', '검사 결과 화면 위쪽에도 진단 결론 한 줄과 "진단서 열기"', banner.includes((d0.summary || {}).one ? d0.summary.one.slice(0, 20) : '\u0000') && banner.includes('진단서 열기'), banner.slice(0, 120));
     lastOpened = '';
     await js('document.querySelector("#dg-make").click()');
     const lockedNow = await js('document.querySelector("#dg-make").disabled && document.querySelector("#scan-btn").disabled');
@@ -1140,7 +1150,7 @@ async function selftest(outFile) {
     ok('D32', '로그인 셸이 느리거나 출력을 쥔 배경 프로그램을 남겨도 8초 제한 안에 넘어가고(13초 안), 그 늦은 빈 답은 기억하지 않아 셸이 빨라지면 다시 찾음', dt32 < 13000 && p32 && !p32.busy && free32 && !free32.busy && free32.claude === keepAD, `${dt32}ms 다음 ${free32 && free32.claude}`);
     // 셸을 기다리는 동안(엔진 시작 전)에도 업데이트는 거절되고 멈추기가 들음
     process.env.CA_TEST_LOGIN_SHELL = keepSh;  // 계획은 빠른 셸(가짜 claude 위치를 답함)로
-    await js('document.querySelector(".side a[data-s=diag]").click()');
+    await js('document.querySelector(".side a[data-s=home]").click()');
     await js('document.querySelector("#dg-no").click(); document.querySelector("#dg-plan-t").textContent = ""');  // 앞 단계에 열려 있던 계획 창을 닫고 새 계획만 본다
     await js('document.querySelector("#dg-r-plan").click()');   // 계획은 빠른 셸로 세우고(캐시), 실행 때는 느린 셸(4초)을 기다리게
     const planOk34 = await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.includes("내용 분석 계획") && !document.querySelector("#dg-yes").disabled', 60000);  // 전제: 실행할 수 있는 계획
@@ -1167,7 +1177,7 @@ async function selftest(outFile) {
     const u3 = await js('window.api.scan()');
     updating = false;
     ok('D38', '업데이트 중에는 진단 계획·진단서 만들기·지금 검사를 거절(claude 안 부름, 진단서 안 만듦)', [u1, u2, u3].every((u) => u && u.ok === false && /업데이트/.test(u.error || '')) && calls().length === c38 && nDiag() === n38, JSON.stringify([u1, u2, u3]).slice(0, 200));
-    await js('document.querySelector(".side a[data-s=diag]").click()');
+    await js('document.querySelector(".side a[data-s=home]").click()');
     // 검사 중에는 진단서 버튼도 잠김
     const lock22v = await js('(() => { const was = document.querySelector("#scan-btn").disabled; document.querySelector("#scan-btn").click(); return { was, make: document.querySelector("#dg-make").disabled, plan: document.querySelector("#dg-r-plan").disabled }; })()');
     const lock22 = !lock22v.was && lock22v.make && lock22v.plan;
@@ -1180,7 +1190,7 @@ async function selftest(outFile) {
       fs.writeFileSync(path.join(od, 'meta.json'), '{}');
       fs.writeFileSync(path.join(od, 'index.html'), '');
     }
-    await js('document.querySelector(".side a[data-s=diag]").click()');
+    await js('document.querySelector(".side a[data-s=home]").click()');
     await js('document.querySelector("#dg-make").click()');
     await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);
     const left = diagNames();
@@ -1190,12 +1200,12 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
     ok('D25', '홈 안내: 밖으로 보내지 않음, 인터넷은 업데이트·문제 알리기와 동의한 내용 분석·실측 때만(앞뒤가 어긋나지 않음)', priv.includes('밖으로 보내지 않습니다') && priv.includes('동의할 때') && !priv.includes('누를 때만 인터넷을 씁니다'), priv);
-    await js('document.querySelector(".side a[data-s=diag]").click()');
+    await js('document.querySelector(".side a[data-s=home]").click()');
     // 실측이 실패하면 맨 위 안내도 "실측은 실패했습니다"와 할 일(실측 대상이 있는 가짜 홈으로)
     const keepHome = process.env.CA_ENGINE_HOME;
     process.env.CA_ENGINE_HOME = process.env.CA_TEST_MEASURE_HOME;
     fs.writeFileSync(process.env.FAKE_CLAUDE_FAIL, '1');
-    await js('document.querySelector(".side a[data-s=diag]").click()');
+    await js('document.querySelector(".side a[data-s=home]").click()');
     await js('document.querySelector("#dg-no").click(); document.querySelector("#dg-plan-t").textContent = ""');
     await js('document.querySelector("#dg-m-plan").click()');
     const mplan = await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.includes("실측 계획") && !document.querySelector("#dg-yes").disabled', 60000);
@@ -1257,7 +1267,7 @@ async function shots0(dir) {
   await snap('6-settings');
   await js('document.querySelector("#set-adv").open = true');
   await snap('7-settings-adv');
-  await js('document.querySelector(".side a[data-s=diag]").click()');
+  await js('document.querySelector(".side a[data-s=home]").click()');
   await snap('8-diag');
   await js('document.querySelector("#dg-make").click()');
   await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);

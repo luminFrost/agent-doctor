@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('api', {
   openRelease: (page) => ipcRenderer.invoke('open-release', page),
   onProgress: (fn) => ipcRenderer.on('progress', (_e, p) => fn(p)),
   diagPlan: (kind) => ipcRenderer.invoke('diag-plan', kind),
-  diagRun: (kind) => ipcRenderer.invoke('diag-run', kind),
+  diagRun: (kind, opts) => ipcRenderer.invoke('diag-run', kind, opts),
   diagCancel: () => ipcRenderer.invoke('diag-cancel'),
   diagOpen: () => ipcRenderer.invoke('diag-open'),
   diagPlanClear: () => ipcRenderer.invoke('diag-plan-clear'),

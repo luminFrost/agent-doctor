@@ -91,3 +91,9 @@ details.adv { margin-top: 18px; } details.adv > summary { cursor: pointer; font-
 .flist .frm { border: 1px solid #c9cfd8; background: #fff; border-radius: 6px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
 .flist li.none { color: #9aa1ab; font-size: 12px; }
 .note { background: #eef4ff; border: 1px solid #c8d9f7; border-radius: 8px; padding: 10px 14px; margin-top: 10px; font-size: 13px; }
+
+.card.diag { background: #fff; border: 1px solid #e6e8ec; border-radius: 12px; padding: 14px 20px; margin: 14px 0; }
+.card.diag h3 { margin: 0 0 6px; }
+.card.diag .one { font-weight: 600; margin: 8px 0 4px; }
+.card.diag ol { margin: 4px 0 8px; padding-left: 20px; }
+h3.fixh { margin: 18px 0 8px; }

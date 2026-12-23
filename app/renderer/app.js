@@ -285,6 +285,17 @@ async function scan() {
     if (r.errFile) { $('#s-err-path').textContent = r.errFile; $('#s-err').hidden = false; $('#s-err-open').onclick = () => window.api.showInFolder(r.errFile); }
     return;
   }
+  // 고칠 곳 검사에 이어 진단서(결론·개선안)도 만든다 — 브라우저는 열지 않고 홈·결과 화면에 결론을 보인다
+  const row = $('#scan tr[data-st=diag]');
+  row.lastElementChild.textContent = '진행 중';
+  $('#s-msg').textContent = '고칠 곳 검사를 마쳤습니다. 진단서(결론·개선안)를 만드는 중…';
+  SCAN_BTNS.concat(['#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes']).forEach((b) => { $(b).disabled = true; });
+  let d;
+  try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
+  row.lastElementChild.textContent = d && d.ok ? '끝' : '못 함';
+  if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? '진단서는 멈췄습니다.' : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
+  SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
+  ['#dg-make', '#dg-m-plan', '#dg-r-plan'].forEach((b) => { $(b).disabled = b === '#dg-make' && !S.python; });
   await load();
   setFilter('all');
   go('result');
@@ -298,6 +309,11 @@ $('#cancel-btn').onclick = () => window.api.cancel();
 let dgTimer = null;
 function renderDiag() {
   const d = S.diag;
+  const sm = (d && d.summary) || {};
+  $('#dg-one').textContent = sm.one || '';
+  $('#dg-todo').innerHTML = (sm.todo || []).map((t) => `<li>${esc(t)}</li>`).join('');
+  $('#r-diag').hidden = !sm.one;
+  $('#r-diag-t').textContent = sm.one ? `진단 결론: ${sm.one}` : '';
   $('#dg-open').hidden = !d;
   $('#dg-make').disabled = !S.python;
   $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${d.days || 30}일 기록` : '아직 만들지 않았습니다.';
@@ -357,6 +373,7 @@ async function diagPlan(kind, note) {
 }
 $('#dg-make').onclick = () => diagRun('base');
 $('#dg-open').onclick = () => window.api.diagOpen();
+$('#r-diag-open').onclick = () => window.api.diagOpen();
 $('#dg-cancel').onclick = () => window.api.diagCancel();
 $('#dg-m-plan').onclick = () => diagPlan('measure');
 $('#dg-r-plan').onclick = () => diagPlan('review');
