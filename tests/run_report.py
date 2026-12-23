@@ -392,6 +392,17 @@ def main():
     o61 = h6 if 'h6' in dir() else report.render(R6, out)
     cases.append(('R61', '훅 개수는 "등록 N개 — 이 기간에 돈 것 M개"로 함께 적어(근거 24개 vs 잃는 것 18개처럼) 어긋나 보이지 않게',
                   bool(re.search(r'훅 \d+개 등록 — 이 기간에 돈 것 \d+개', o61)) and bool(re.search(r'이 기간에 돈 훅 \d+개\(등록 \d+개 중\)', o61))))
+    R62 = copy.deepcopy(R6)
+    idl = [x['source'] for x in R62['rx'] if x['kind'] == 'idle' and x['source'].startswith('plugin:')]
+    hl = R62['structure']['hook_list']
+    if idl and hl:
+        hl[:] = [h for h in hl if h.get('plugin') != idl[-1][7:]]
+        hk62 = dict(copy.deepcopy(hl[0]), plugin=idl[-1][7:], owner=idl[-1], event='SessionStart')
+        hk62['runs'] = dict(runs=7, ms=0, out_chars=0, blocked=0, shared=1, days={})
+        hl.append(hk62)
+    h62 = report.render(R62, out)
+    cases.append(('R62', '세션을 열 때만 도는 훅(SessionStart)뿐인 플러그인은 훅 실행 수가 세션 시작 수와 같다고 밝힘(두 플러그인이 같은 수여도 두 번 센 것이 아님)',
+                  bool(idl) and '훅 실행 7번(세션을 열 때마다 한 번' in h62))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

@@ -301,9 +301,10 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     def self_runs(src):
         """부르지 않아도 저절로 돈 기록(기준 B1): 그 플러그인 훅의 실행(같은 명령이 여러 곳이면 어느 것인지 몰라 뺌)과 세션 시작 때 글을 넣은 횟수"""
         if not src.startswith('plugin:'):
-            return 0, 0
-        hr = sum(h['runs']['runs'] for h in HL0 if h['plugin'] == src[7:] and h['runs'].get('shared', 1) == 1)
-        return hr, (S.get('injected') or {}).get(src, 0)
+            return 0, 0, False
+        mine = [h for h in HL0 if h['plugin'] == src[7:] and h['runs'].get('shared', 1) == 1]
+        hr = sum(h['runs']['runs'] for h in mine)
+        return hr, (S.get('injected') or {}).get(src, 0), bool(mine) and all(h['event'] == 'SessionStart' for h in mine)
 
 
     ie = [(x, *idle_effect(x)) for x in idle_rest]
@@ -430,7 +431,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         no += 1
         rows2 = ''.join('<tr data-src="%s"><td><b>%s</b></td><td class="n">%s</td><td class="n">%s</td><td class="n">부른 기록 0</td><td class="n">%s</td><td class="dim">%d/%d 세션에 실림</td></tr>' % (
             E(x['source']), E(src_label(x['source'])), ('−%s자' % num(c)) if c else '–', ('−%d개' % t) if t else '–',
-            ' · '.join(y for y in (('훅 실행 %s번' % num(sr[0])) if sr[0] else '', ('시작 글 넣음 %s번(플러그인 이름이 적힌 기록만)' % num(sr[1])) if sr[1] else '') if y) or '–',
+            ' · '.join(y for y in (('훅 실행 %s번%s' % (num(sr[0]), '(세션을 열 때마다 한 번 — 세션 시작 수와 같음)' if sr[2] else '')) if sr[0] else '', ('시작 글 넣음 %s번(플러그인 이름이 적힌 기록만)' % num(sr[1])) if sr[1] else '') if y) or '–',
             x['sessions_loaded'], x['sessions']) for (x, c, t), sr in sorted(((e, self_runs(e[0]['source'])) for e in ie), key=lambda r: (-r[0][1], -r[0][2], r[0][0]['source'])))
         w(card(str(no), '실리지만 %d일 동안 안 부른 것 %d개 정리%s' % (S['days'], len(ie), (' (%s은 위 개선안에)' % E(big_name)) if big and len(ie) != len(idle) else ''),
                '3절 표 — 세션마다 실리지만 Claude가 부르거나 사람이 /명령으로 친 기록 0번. 부르지 않아도 저절로 돈 기록(훅 실행·시작 글 넣음)은 따로 적음',
