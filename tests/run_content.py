@@ -456,6 +456,14 @@ def main():
     out51 = [y['source'] for x in rx51 if x.get('kind') == 'outside_tools' for y in x['items']]
     cases.append(('C51', '설정 파일에 없는 도구(앱·다른 플러그인이 넣은 easel 등)는 끄는 곳을 몰라 "안 부른 것" 셈에서 빼되, 따로 목록(outside_tools)으로 남김',
                   'mcp:easel' not in id51 and 'mcp:ccd_app' not in id51 and 'mcp:easel' in out51 and 'mcp:ccd_app' in out51))
+    J = D.judge
+    cases.append(('C52', '판정 기준표(사람 결정 2026-12-23)대로: 경계값마다 맞는 낱말, 기준표는 한 곳(JUDGE)에서 공개용 글로도 나옴',
+                  [J('start_tokens', v) for v in (20000, 20001, 50000, 50001)] == ['가벼움', '보통', '보통', '무거움']
+                  and [J('blocks_per_day', v) for v in (0, 0.5, 1, 10, 10.1)] == ['없음', '가끔', '잦음', '잦음', '매우 잦음']
+                  and [J('rewrites_per_day', v) for v in (0, 0.9, 1)] == ['없음', '가끔', '잦음']
+                  and [J('idle_count', v) for v in (0, 1, 5, 6)] == ['없음', '조금', '조금', '많음']
+                  and [J('hook_min_per_day', v) for v in (0.5, 1, 10, 10.5)] == ['작음', '보통', '보통', '큼']
+                  and J('idle_count', None) is None and len(D.judge_table()) == 5 and all(x.get('rule') for x in D.judge_table())))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

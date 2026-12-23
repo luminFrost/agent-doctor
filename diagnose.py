@@ -1861,6 +1861,37 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 
 
+# 판정 기준표(사람 결정 2026-12-23): 진단서 첫 화면 숫자에 붙이는 한 낱말. 기준값은 여기 한 곳에만 두고 진단서 부록에 그대로 공개한다
+JUDGE = [
+    dict(key='start_tokens', label='첫 답 전에 읽는 양(기록 중앙값, 토큰)', steps=[('<=', 20000, '가벼움'), ('<=', 50000, '보통')], last='무거움',
+         rule='2만 이하 가벼움 · 5만 이하 보통 · 그보다 많으면 무거움'),
+    dict(key='blocks_per_day', label='훅이 도구를 막은 횟수(하루 평균)', steps=[('==', 0, '없음'), ('<', 1, '가끔'), ('<=', 10, '잦음')], last='매우 잦음',
+         rule='0번 없음 · 1번 미만 가끔 · 10번 이하 잦음 · 그보다 많으면 매우 잦음'),
+    dict(key='rewrites_per_day', label='훅이 답을 다시 쓰게 한 횟수(하루 평균)', steps=[('==', 0, '없음'), ('<', 1, '가끔')], last='잦음',
+         rule='0번 없음 · 1번 미만 가끔 · 그 이상 잦음(일부러 켠 검사라면 그대로 둬도 됨)'),
+    dict(key='idle_count', label='실리지만 기간 동안 부른 적 없는 것(개수)', steps=[('==', 0, '없음'), ('<=', 5, '조금')], last='많음',
+         rule='0개 없음 · 5개 이하 조금 · 6개 이상 많음'),
+    dict(key='hook_min_per_day', label='훅 실행 시간(하루 평균, 분 — 함께 도는 훅을 더한 값)', steps=[('<', 1, '작음'), ('<=', 10, '보통')], last='큼',
+         rule='1분 미만 작음 · 10분 이하 보통 · 그보다 길면 큼'),
+]
+_JOPS = {'<=': lambda v, b: v <= b, '<': lambda v, b: v < b, '==': lambda v, b: v == b}
+
+
+def judge(key, value):
+    """기준표대로 한 낱말. 값이 없으면 None(판정하지 않음)"""
+    if value is None:
+        return None
+    j = next(x for x in JUDGE if x['key'] == key)
+    for op, b, word in j['steps']:
+        if _JOPS[op](value, b):
+            return word
+    return j['last']
+
+
+def judge_table():
+    return [dict(key=j['key'], label=j['label'], rule=j['rule']) for j in JUDGE]
+
+
 def watch_parent():
     """앱과의 연결(표준 입력)이 끊기면 — 앱 종료·업데이트·충돌·강제 종료 어느 길이든 — 자기 프로세스 묶음(돌던 claude 포함)을 끈다"""
     import threading
