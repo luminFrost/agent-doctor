@@ -95,7 +95,10 @@ function renderRows() {
   if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
   $('#r-when').textContent = `${fmtNow(S.plan.now)} · ${nf(S.plan.rows.length)}건`;
   const ignored = new Set((S.ignore && S.ignore.ids) || []);
-  const rows = S.plan.rows.filter((r) => !ignored.has(r.id) && (filter === 'all' || SEV(r.g) === filter));
+  const rows0 = S.plan.rows.filter((r) => !ignored.has(r.id) && (filter === 'all' || SEV(r.g) === filter));
+  // 진단서 개선안과 겹치는 항목(안 쓰는 플러그인)은 진단서가 있으면 따로 묶고 숫자를 뺀다(두 곳 숫자가 어긋나 보이지 않게, 사람 결정 2026-12-23)
+  const over = S.diag ? rows0.filter((r) => r.kind === 'plugin') : [];
+  const rows = rows0.filter((r) => !over.includes(r));
   const groups = new Map();  // 같은 묶음·같은 프로젝트·같은 문제 → 한 줄(엔진이 정한 순서에서 처음 나온 자리)
   rows.forEach((r) => { const k = groupKey(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
   box.innerHTML = [...groups.entries()].map(([k, rs]) => {
@@ -104,21 +107,26 @@ function renderRows() {
     return `<div class="grp${openGroups.has(k) ? ' open' : ''}" data-k="${esc(k)}"><div class="ghead"><div class="ic ${cls}">${rs[0].g >= 3 ? 'i' : '!'}</div>
       <div><div class="t">${esc(rs[0].title)}</div><div class="w">${esc(project(rs[0]))} <span class="cnt">${nf(rs.length)}건</span></div></div><span class="chev">›</span></div>
       <div class="gbody">${rs.map(itemHtml).join('')}</div></div>`;
-  }).join('') || '<p class="muted" style="padding:16px">이 묶음에는 항목이 없습니다.</p>';
+  }).join('') + (over.length ? `<div class="dgover${openGroups.has('dgover') ? ' open' : ''}" data-k="dgover"><div class="ghead"><div class="ic g">◇</div>
+      <div><div class="t">진단서에서 다룸 — 켜 두고 안 쓰는 플러그인</div><div class="w">효과와 끄는 법은 진단서 개선안에 있습니다 <button class="btn g dgopen">진단서 개선안 보기 ›</button></div></div><span class="chev">›</span></div>
+      <div class="gbody">${over.map((r) => itemHtml(Object.assign({}, r, { where_short: String(r.where_short || '').split(' · ')[0] }))).join('')}</div></div>` : '')
+    || '<p class="muted" style="padding:16px">이 묶음에는 항목이 없습니다.</p>';
   $$('#rows .item').forEach((it) => (it.onclick = () => showDetail(it.dataset.id)));
+  $$('#rows .dgopen').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); window.api.diagOpen(); }));
+  $$('#rows .dgover .ghead').forEach((h) => (h.onclick = () => { const g = h.parentElement; if (g.classList.toggle('open')) { openGroups.add('dgover'); showDetail(g.querySelector('.item').dataset.id); } else openGroups.delete('dgover'); }));
   $$('#rows .grp .ghead').forEach((h) => (h.onclick = () => {
     const g = h.parentElement;
     const k = g.dataset.k;
     if (g.classList.toggle('open')) { openGroups.add(k); showDetail(g.querySelector('.item').dataset.id); } else openGroups.delete(k);
   }));
-  if (!current || !rows.some((r) => r.id === current)) showDetail(rows.length ? rows[0].id : null);
+  if (!current || !rows0.some((r) => r.id === current)) showDetail(rows.length ? rows[0].id : (over.length ? over[0].id : null));
 }
 
 function showDetail(id) {
   current = id;
   $$('#rows .item').forEach((x) => x.classList.toggle('on', x.dataset.id === id));
   const el = id && document.querySelector(`#rows .item[data-id="${id}"]`);
-  const g = el && el.closest('.grp');
+  const g = el && el.closest('.grp, .dgover');
   if (g && !g.classList.contains('open')) { g.classList.add('open'); openGroups.add(g.dataset.k); }  // 고른 항목이 접힌 묶음 안이면 펼친다
   const r = id && S.plan.rows.find((x) => x.id === id);
   $('#browser-btn').disabled = !r;

@@ -77,13 +77,14 @@ code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; }
 .aihelp .gbtns { margin-top: 10px; }
 
 /* 결과 묶음: 같은 프로젝트·같은 문제는 한 줄로 접는다 */
-.grp { border-bottom: 1px solid #eef0f3; }
+.grp, .dgover { border-bottom: 1px solid #eef0f3; }
+.dgover { background: #f7f8fa; }
 .ghead { display: flex; gap: 12px; padding: 13px 18px; cursor: pointer; align-items: flex-start; }
 .ghead:hover { background: #f7f9fc; }
 .ghead .t { font-weight: 600; line-height: 1.4; } .ghead .w { color: #6b7280; font-size: 12px; margin-top: 2px; word-break: break-all; }
 .ghead .cnt { display: inline-block; background: #eceff3; color: #374151; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; margin-left: 4px; }
-.ghead .chev { margin-left: auto; color: #6b7280; transition: transform .15s; } .grp.open .ghead .chev { transform: rotate(90deg); }
-.gbody { display: none; background: #fafbfc; } .grp.open .gbody { display: block; }
+.ghead .chev { margin-left: auto; color: #6b7280; transition: transform .15s; } .grp.open .ghead .chev, .dgover.open .ghead .chev { transform: rotate(90deg); }
+.gbody { display: none; background: #fafbfc; } .grp.open .gbody, .dgover.open .gbody { display: block; }
 .gbody .item { padding-left: 34px; } .gbody .item .ic { width: 18px; height: 18px; font-size: 11px; }
 /* 설정: 고급은 접어 둔다, 폴더는 목록 + 빼기 */
 details.adv { margin-top: 18px; } details.adv > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }

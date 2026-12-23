@@ -862,6 +862,19 @@ async function selftest(outFile) {
       T05.see === '고칠 곳 목록 보기' && T05.rep.startsWith('고칠 계획 열기') && T05.hist === '지난 검사' && T05.histH === '지난 검사' && T05.ver === 'Claude 설정 파일은 바꾸지 않습니다'
       && T05.scanLine.includes('Claude 설정 파일은') && !/hook/.test(fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ')) && fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8').includes('skill·훅을 대화 기록과 비교합니다') && /내용 분석에 동의할 때/.test(T05.priv) && /실측에 동의할 때/.test(T05.priv)
       && !/claude -p/.test(await js('(document.querySelector("#dg-m-at") || document.body).closest("tr").textContent')), JSON.stringify(T05).slice(0, 600));
+    // 진단서 개선안과 겹치는 항목(안 쓰는 플러그인)은 목록에 두되 숫자 없이 "진단서에서 다룸" 묶음으로(사람 결정 2026-12-23)
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('(document.querySelector(".tabs [data-f=all]") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const ig07 = new Set((state().ignore || {}).ids || []);
+    const pr07 = ((state().plan || {}).rows || []).filter((r) => r.kind === 'plugin' && !ig07.has(r.id)).map((r) => r.id);
+    const ov07 = await js(`(() => { const g = document.querySelector("#rows .dgover"); if (!g) return null; return { head: g.querySelector(".ghead").textContent, ids: [...g.querySelectorAll(".item")].map((x) => x.dataset.id), ws: [...g.querySelectorAll(".item .w")].map((x) => x.textContent), outside: [...document.querySelectorAll("#rows .item")].filter((x) => !x.closest(".dgover")).map((x) => x.dataset.id) }; })()`);
+    lastOpened = '';
+    await js('(document.querySelector("#rows .dgover .dgopen") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    ok('B07', '안 쓰는 플러그인 항목(전제: 이 가짜 홈에 있음)은 "진단서에서 다룸" 묶음 안에만, 숫자(토큰 등) 없이, 묶음의 "진단서 개선안 보기"는 진단서를 엶',
+      pr07.length > 0 && !!ov07 && ov07.head.includes('진단서에서 다룸') && JSON.stringify([...ov07.ids].sort()) === JSON.stringify([...pr07].sort()) && !ov07.outside.some((id) => pr07.includes(id))
+      && ov07.ws.every((w) => !/\d/.test(w)) && lastOpened.endsWith('index.html'), JSON.stringify({ pr07, ov07, lastOpened }).slice(0, 400));
     await js('document.querySelector(".side a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));
