@@ -992,7 +992,6 @@ print(len(K & found))''' % sorted(keys))))
             for lab, want, code in RC))
     w('<details open><summary>이 진단이 보지 못하는 것</summary><ul>%s<li>AI 기록은 %s 이후만 남아 있음. 셸 명령은 쓰기 대상 경로가 보일 때만 잡음</li></ul></details>' % (''.join('<li>%s</li>' % E(k) for k in r['known_limits']), EARLY))
     w('<div class="dim" style="margin-top:10px">읽은 곳: %s · %s · 설정 파일 %d개</div></div>' % (short(r['read']['config']), short(r['read']['claude_json']), len(r['read']['settings'])))
-    w('</main></body></html>')
 
     # ── 조립(사람 결정 2026-12-22): 맨 위 한 장 요약 + 나머지는 부록
     segs, cur = {'head': []}, 'head'
@@ -1031,6 +1030,7 @@ print(len(K & found))''' % sorted(keys))))
     out = []
     for k in order:
         out += summ if k == '\x00SUM' else segs.get(k, [])
+    out.append('</main></body></html>')   # 닫는 태그는 맨 끝 한 곳에서만(조각을 옮겨도 문서 밖으로 밀리지 않게)
     return '\n'.join(out)
 
 

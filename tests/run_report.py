@@ -339,6 +339,37 @@ def main():
     report.main([j56, o56])
     sj = os.path.join(os.path.dirname(o56), 'summary.json')
     cases.append(('R57', 'report.py를 명령으로 돌리면 진단서 옆에 summary.json(결론·할 일)을 씀', os.path.exists(sj) and json.load(open(sj)).get('one') == sm.get('one')))
+    from html.parser import HTMLParser
+
+    class TagCheck(HTMLParser):
+        BLOCK = {'main', 'div', 'details', 'summary', 'table', 'tr', 'ul', 'ol', 'section', 'pre', 'h1', 'h2', 'h3'}
+
+        def __init__(self):
+            super().__init__()
+            self.stack, self.bad, self.outside, self.main_closed = [], [], 0, False
+
+        def handle_starttag(self, tag, attrs):
+            if self.main_closed or (not self.stack and tag != 'main' and tag in self.BLOCK):
+                self.outside += 1        # <main> 밖(닫힌 뒤)에 놓인 내용
+            if tag in self.BLOCK:
+                self.stack.append(tag)
+
+        def handle_endtag(self, tag):
+            if tag not in self.BLOCK:
+                return
+            if not self.stack or self.stack[-1] != tag:
+                self.bad.append(tag)
+                if tag in self.stack:
+                    while self.stack and self.stack.pop() != tag:
+                        pass
+                return
+            self.stack.pop()
+            if tag == 'main':
+                self.main_closed = True
+    t58 = TagCheck()
+    t58.feed(h.split('<body>', 1)[1] if '<body>' in h else h)
+    cases.append(('R58', '진단서 HTML 구조: 닫는 태그(</main></body></html>)는 맨 끝에 한 번, 블록 태그 짝이 맞고 <main> 밖에 놓인 내용이 없음',
+                  h.count('</html>') == 1 and h.rstrip().endswith('</main></body></html>') and not t58.bad and t58.outside == 0 and t58.stack == []))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
