@@ -291,11 +291,13 @@ ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
 }));
 ipcMain.handle('diag-cancel', () => { killDiag(); return true; });
 ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; return true; });  // 계획 창에서 취소하면 동의도 지운다
-ipcMain.handle('diag-open', () => {
+ipcMain.handle('diag-open', (_e, anchor) => {
   const d = lastDiag();
   if (!d) return false;
-  lastOpened = path.join(d.dir, 'index.html');
-  if (!IS_TEST) shell.openPath(lastOpened);
+  const file = path.join(d.dir, 'index.html');
+  const a = typeof anchor === 'string' && /^[a-z0-9-]{1,20}$/.test(anchor) ? anchor : '';  // 진단서 안 자리(개선안 등)만, 다른 글은 받지 않음
+  lastOpened = a ? `${file}#${a}` : file;
+  if (!IS_TEST) { if (a) shell.openExternal(`${require('url').pathToFileURL(file).href}#${a}`); else shell.openPath(file); }
   return true;
 });
 
@@ -859,7 +861,7 @@ async function selftest(outFile) {
     // 단추·안내 낱말이 동작과 같음(UX 라이터 점검 17곳, 사람 결정 2026-12-23 "추천대로")
     const T05 = await js(`(() => { const q = (x) => (document.querySelector(x) || {}).textContent || ''; return { see: q('#see-btn'), rep: q('#report-btn'), hist: q('.side a[data-s=history]'), histH: q('#history h2'), ver: q('.ver'), sub: q('#h-sub'), priv: q('#h-privacy'), dg: q('#diag-card') || document.body.innerText, scanLine: q('#scan .row .muted') }; })()`);
     ok('B05', '낱말: "고칠 곳 목록 보기"·"고칠 계획 열기"·"지난 검사"·"Claude 설정 파일은 바꾸지 않습니다"·"훅", 개인정보 안내는 내용 분석과 실측을 나눔, 실측 설명에 명령 이름(claude -p) 없음',
-      T05.see === '고칠 곳 목록 보기' && T05.rep.startsWith('고칠 계획 열기') && T05.hist === '지난 검사' && T05.histH === '지난 검사' && T05.ver === 'Claude 설정 파일은 바꾸지 않습니다'
+      T05.see === '고칠 곳 목록 보기' && T05.rep.startsWith('고칠 계획 열기') && T05.hist === '지난 검사' && T05.histH === '지난 검사' && T05.ver === 'Claude 설정 파일은 바꾸지 않습니다' && !/(?<!설정) 파일은 바꾸지 않고/.test(await js('document.querySelector("#home").innerText'))
       && T05.scanLine.includes('Claude 설정 파일은') && !/hook/.test(fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ')) && fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8').includes('skill·훅을 대화 기록과 비교합니다') && /내용 분석에 동의할 때/.test(T05.priv) && /실측에 동의할 때/.test(T05.priv)
       && !/claude -p/.test(await js('(document.querySelector("#dg-m-at") || document.body).closest("tr").textContent')), JSON.stringify(T05).slice(0, 600));
     // 진단서 개선안과 겹치는 항목(안 쓰는 플러그인)은 목록에 두되 숫자 없이 "진단서에서 다룸" 묶음으로(사람 결정 2026-12-23)
@@ -872,9 +874,36 @@ async function selftest(outFile) {
     lastOpened = '';
     await js('(document.querySelector("#rows .dgover .dgopen") || { click() {} }).click()');
     await new Promise((r) => setTimeout(r, 300));
-    ok('B07', '안 쓰는 플러그인 항목(전제: 이 가짜 홈에 있음)은 "진단서에서 다룸" 묶음 안에만, 숫자(토큰 등) 없이, 묶음의 "진단서 개선안 보기"는 진단서를 엶',
-      pr07.length > 0 && !!ov07 && ov07.head.includes('진단서에서 다룸') && JSON.stringify([...ov07.ids].sort()) === JSON.stringify([...pr07].sort()) && !ov07.outside.some((id) => pr07.includes(id))
-      && ov07.ws.every((w) => !/\d/.test(w)) && lastOpened.endsWith('index.html'), JSON.stringify({ pr07, ov07, lastOpened }).slice(0, 400));
+    const det07 = [];
+    for (const id of pr07) {
+      await js(`document.querySelector('#rows .item[data-id="${id}"]').click()`);
+      await new Promise((r) => setTimeout(r, 150));
+      det07.push(await js('document.querySelector("#detail").innerText'));
+    }
+    const planTok07 = ((state().plan || {}).rows || []).filter((r) => pr07.includes(r.id)).some((r) => r.tok > 0);
+    ok('B07', '안 쓰는 플러그인 항목(전제: 이 가짜 홈에 있고 엔진 값에 토큰이 있음)은 "진단서에서 다룸" 묶음 안에만, 목록 줄과 오른쪽 설명 칸 모두 토큰 숫자 없이(진단서 개선안을 가리킴), "진단서 개선안 보기"는 진단서의 개선안 자리를 엶',
+      pr07.length > 0 && planTok07 && !!ov07 && ov07.head.includes('진단서에서 다룸') && JSON.stringify([...ov07.ids].sort()) === JSON.stringify([...pr07].sort()) && !ov07.outside.some((id) => pr07.includes(id))
+      && ov07.ws.every((w) => !/\d/.test(w)) && det07.length === pr07.length && det07.every((t) => !/토큰/.test(t) && t.includes('진단서 개선안')) && lastOpened.endsWith('index.html#concl'),
+      JSON.stringify({ pr07, planTok07, det07: det07.map((t) => (t.match(/.{0,60}토큰.{0,30}/) || [t.slice(0, 80)])[0]), lastOpened }).slice(0, 600));
+    // 홈 "확인 권장" 칸: 겹치는 항목(진단서에서 다룸)의 토큰은 합계에서 뺌, "약 약" 없음
+    await js('document.querySelector(".side a[data-s=home]").click()');
+    await new Promise((r) => setTimeout(r, 200));
+    const ysub = await js('document.querySelector("#t-yel-sub").textContent');
+    const rest08 = ((state().plan || {}).rows || []).filter((r) => (r.g === 1 || r.g === 2) && r.kind !== 'plugin' && !ig07.has(r.id)).reduce((a, r) => a + (r.tok || 0), 0);
+    const all08 = ((state().plan || {}).rows || []).filter((r) => r.g === 1 || r.g === 2).reduce((a, r) => a + (r.tok || 0), 0);
+    const fmt08 = (t) => (t >= 1e4 ? `${Math.round(t / 1e4).toLocaleString()}만 토큰` : `${Math.round(t).toLocaleString()} 토큰`);
+    ok('B08', '홈 "확인 권장" 칸의 줄일 수 있는 양은 진단서에서 다루는 플러그인을 뺀 합(전제: 빼기 전과 합이 다름), "약 약" 없음, 플러그인은 진단서에서 다룬다고 적음',
+      all08 !== rest08 && !/약 약/.test(ysub) && (rest08 ? ysub.includes(fmt08(rest08)) : !/토큰/.test(ysub)) && !ysub.includes(fmt08(all08)) && ysub.includes('진단서'), `${ysub} | ${rest08}/${all08}`);
+    // 업데이트 "설치 명령 복사"도 실패하면 복사했다고 하지 않음, 지시서 단추 옆에 "전체" 탭에서 담는 범위
+    copyFail = true;
+    await js('document.querySelector("#upd-copy").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const upd09 = await js('document.querySelector("#upd-copy").textContent');
+    copyFail = false;
+    await js('document.querySelector(".side a[data-s=result]").click(); document.querySelector(".tabs [data-f=all]").click()');
+    await new Promise((r) => setTimeout(r, 200));
+    const sc09 = await js('(document.querySelector("#ai-scope") || {}).textContent || ""');
+    ok('B09', '"설치 명령 복사"가 실패하면 "복사했습니다"가 아니라 실패를 알림, "전체" 탭에서 지시서 단추 옆에 "조치 필요·확인 권장만(참고 제외)"', upd09 !== '복사했습니다' && /못했/.test(upd09) && sc09.includes('참고 제외'), `${upd09} | ${sc09}`);
     await js('document.querySelector(".side a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));

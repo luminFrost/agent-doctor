@@ -30,6 +30,8 @@ $$('.tabs button').forEach((b) => (b.onclick = () => setFilter(b.dataset.f)));
 function setFilter(f) {
   filter = f;
   $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.f === f));
+  const sc = $('#ai-scope');
+  if (sc) sc.textContent = f === 'all' ? '전체 탭에서는 조치 필요·확인 권장만 담습니다(참고 제외)' : '';
   renderRows();
 }
 
@@ -50,7 +52,7 @@ async function load() {
 
 function counts(rows) {
   const c = { red: 0, yellow: 0, gray: 0, save: 0 };
-  rows.forEach((r) => { c[SEV(r.g)] += 1; if (r.g === 1 || r.g === 2) c.save += r.tok || 0; });
+  rows.forEach((r) => { c[SEV(r.g)] += 1; if ((r.g === 1 || r.g === 2) && !(S.diag && r.kind === 'plugin')) c.save += r.tok || 0; });  // 진단서에서 다루는 플러그인 몫은 빼고(두 곳 숫자가 어긋나지 않게)
   return c;
 }
 
@@ -68,7 +70,8 @@ function renderHome() {
   $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 버전(${p.version})` : '예전 버전'}에서 만든 것입니다. 지금 버전(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
   const c = counts(p.rows);
   $('#t-red').textContent = c.red; $('#t-yel').textContent = c.yellow; $('#t-gray').textContent = c.gray;
-  $('#t-yel-sub').textContent = c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 최대 약 ${fmtTok(c.save)}을 줄일 수 있다고 계산됩니다(실제는 더 작을 수 있음)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙';
+  const ovr = S.diag && p.rows.some((r) => r.kind === 'plugin') ? ' · 안 쓰는 플러그인은 진단서에서 다룸' : '';
+  $('#t-yel-sub').textContent = (c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 최대 ${fmtTok(c.save)}을 줄일 수 있다고 계산됩니다(실제는 더 작을 수 있음)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙') + ovr;
   if (c.red) { sh.className = 'shield red'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '조치가 필요한 곳이 있습니다'; }
   else if (c.yellow) { sh.className = 'shield yel'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '확인을 권하는 곳이 있습니다'; }
   else if (!p.ntr) { sh.className = 'shield'; $('#shield-t').textContent = '?'; $('#h-title').textContent = '검사할 기록을 찾지 못했습니다'; }  // "고칠 곳 없음"이 아니다
@@ -112,7 +115,7 @@ function renderRows() {
       <div class="gbody">${over.map((r) => itemHtml(Object.assign({}, r, { where_short: String(r.where_short || '').split(' · ')[0] }))).join('')}</div></div>` : '')
     || '<p class="muted" style="padding:16px">이 묶음에는 항목이 없습니다.</p>';
   $$('#rows .item').forEach((it) => (it.onclick = () => showDetail(it.dataset.id)));
-  $$('#rows .dgopen').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); window.api.diagOpen(); }));
+  $$('#rows .dgopen').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); window.api.diagOpen('concl'); }));
   $$('#rows .dgover .ghead').forEach((h) => (h.onclick = () => { const g = h.parentElement; if (g.classList.toggle('open')) { openGroups.add('dgover'); showDetail(g.querySelector('.item').dataset.id); } else openGroups.delete('dgover'); }));
   $$('#rows .grp .ghead').forEach((h) => (h.onclick = () => {
     const g = h.parentElement;
@@ -122,6 +125,15 @@ function renderRows() {
   if (!current || !rows0.some((r) => r.id === current)) showDetail(rows.length ? rows[0].id : (over.length ? over[0].id : null));
 }
 
+// 진단서에서 다루는 항목: 엔진 안내에서 토큰 어림을 빼고 진단서 개선안을 가리킨다(목록 상한 때문에 그만큼 줄지 않을 수 있어 진단서 실측으로 봄)
+function overGuide(r) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = r.guide_html;
+  const walk = document.createTreeWalker(tmp, NodeFilter.SHOW_TEXT);
+  const re = /\s*[(（](?:약 )+[\d,.]+만? ?토큰[^)）]*[)）]|\s*·\s*\d+일 (?:약 )*[\d,.]+만? ?토큰/g;   // 옛 결과의 "약 약"도
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) n.nodeValue = n.nodeValue.replace(re, '');
+  return '<div class="note small">효과(얼마나 줄어드는지)와 끄는 법은 진단서 개선안에 있습니다. <button class="btn g dgopen2">진단서 개선안 보기 ›</button></div>' + tmp.innerHTML;
+}
 function showDetail(id) {
   current = id;
   $$('#rows .item').forEach((x) => x.classList.toggle('on', x.dataset.id === id));
@@ -131,7 +143,8 @@ function showDetail(id) {
   const r = id && S.plan.rows.find((x) => x.id === id);
   $('#browser-btn').disabled = !r;
   if (!r) { $('#detail').innerHTML = '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>'; return; }
-  $('#detail').innerHTML = r.guide_html + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail').innerHTML = (S.diag && r.kind === 'plugin' ? overGuide(r) : r.guide_html) + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $$('#detail .dgopen2').forEach((b) => (b.onclick = () => window.api.diagOpen('concl')));
   $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
   $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); b.textContent = ok ? '복사했습니다' : '복사 다시'; toast(ok ? '복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.' : COPY_FAIL); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
@@ -269,7 +282,7 @@ $('#upd-now').onclick = async () => {
 $('#report-problem').onclick = () => window.api.reportProblem('문제');
 $('#s-report').onclick = () => window.api.reportProblem('문제');
 $('#upd-open').onclick = () => window.api.openRelease(releasePage);
-$('#upd-copy').onclick = async () => { await window.api.copy(installCmd); $('#upd-copy').textContent = '복사했습니다'; setTimeout(() => { $('#upd-copy').textContent = '설치 명령 복사'; }, 2000); };
+$('#upd-copy').onclick = async () => { const ok = await window.api.copy(installCmd).catch(() => false); $('#upd-copy').textContent = ok ? '복사했습니다' : '복사하지 못했습니다 — 글을 직접 골라 복사하세요'; if (!ok) toast(COPY_FAIL); setTimeout(() => { $('#upd-copy').textContent = '설치 명령 복사'; }, ok ? 2000 : 5000); };
 
 const STAGES = ['targets', 'transcripts', 'check', 'render'];
 const PROT_MSG = (f) => `${f.join('·')} 폴더에서 Claude Code를 쓴 프로젝트가 있어, macOS가 "Agent Doctor이(가) … 폴더의 파일에 접근하려고 합니다"라고 물을 수 있습니다. "허용"을 누르면 그 프로젝트도 검사합니다(읽기만 하고 파일은 바꾸지 않음). "허용 안 함"을 누르면 그 프로젝트는 검사하지 못합니다.`;

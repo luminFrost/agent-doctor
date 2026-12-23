@@ -36,7 +36,7 @@
       </div>
       <div class="card diag" id="diag">
         <h3>진단서 — 한눈에</h3>
-        <div class="muted">"지금 검사"를 누르면 고칠 곳과 함께, 세션마다 Claude가 먼저 읽는 양·훅의 막힘·켜 두고 안 쓰는 것을 세어 <b>결론·개선안·기대 효과</b>를 만듭니다. 결론은 여기에, 근거와 자세한 내용은 "진단서 열기"(브라우저)에 있습니다. 파일은 바꾸지 않고 읽은 내용을 밖으로 보내지 않습니다.</div>
+        <div class="muted">"지금 검사"를 누르면 고칠 곳과 함께, 세션마다 Claude가 먼저 읽는 양·훅의 막힘·켜 두고 안 쓰는 것을 세어 <b>결론·개선안·기대 효과</b>를 만듭니다. 결론은 여기에, 근거와 자세한 내용은 "진단서 열기"(브라우저)에 있습니다. Claude 설정 파일은 바꾸지 않고 읽은 내용을 밖으로 보내지 않습니다.</div>
         <div class="muted small" id="dg-last">아직 만들지 않았습니다. "지금 검사"를 누르면 고칠 곳과 함께 만듭니다.</div>
         <div class="one" id="dg-one"></div>
         <ol class="small" id="dg-todo"></ol>
@@ -82,7 +82,7 @@
             <div class="note small" id="r-diag" hidden><span id="r-diag-t"></span> <button class="btn g" id="r-diag-open">진단서 열기</button></div>
             <div class="tabs"><button data-f="all" class="on">전체</button><button data-f="red">조치 필요</button><button data-f="yellow">확인 권장</button><button data-f="gray">참고</button></div></div>
           <div id="rows"></div>
-          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">고칠 계획 열기(브라우저)</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI에게 넘길 지시서 만들기</button></div>
+          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">고칠 계획 열기(브라우저)</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI에게 넘길 지시서 만들기</button><span class="muted small" id="ai-scope">전체 탭에서는 조치 필요·확인 권장만 담습니다(참고 제외)</span></div>
         </div>
         <div class="detail">
           <div class="dbar"><button class="btn g" id="browser-btn" disabled>브라우저로 크게 보기</button><span class="muted" id="toast"></span></div>
