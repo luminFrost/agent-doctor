@@ -405,6 +405,7 @@ def main():
     w(os.path.join(MF, 'CLAUDE.md'), acct)   # 계정 지시 문서 하나(주석 없음) — 문서 글자 수를 따로 셀 수 있게
     pj47 = json.loads((subprocess.run(MENG + ['--review', '--plan-json', '--out', os.path.join(root, 'p47.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
     t47 = pj47.get('text') or ''
+    cases.append(('C53', '사람이 동의 전에 읽는 계획 글(실측·내용 분석)에 명령 이름(claude -p)·영어 낱말(hook) 없음', all(('claude -p' not in t and 'hook' not in t and 'Claude' in t) for t in ((pj46.get('text') or ''), (pj.get('text') or '')))))
     cases.append(('C47', '내용 분석 계획은 문서 글자 수(따로 센 값과 같음)와 지시문을 더한 보내는 글 전체를 나눠 적음',
                   pj47.get('docs') == 1 and pj47.get('doc_chars') == len(acct) and pj47.get('chars', 0) > len(acct) and ('문서 약 %s자' % format(len(acct), ',')) in t47 and ('보내는 글 약 %s자' % format(pj47.get('chars', 0), ',')) in t47))
     # ---- 다음 버전 1단계: 목록 상한·날짜별 기록

@@ -498,7 +498,8 @@ ipcMain.handle('pick-folder', async (_e, title) => {  // 설정 "폴더 추가":
   const r = await dialog.showOpenDialog(win, { title: String(title || '폴더 고르기'), properties: ['openDirectory', 'createDirectory'] });
   return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
 });
-ipcMain.handle('copy', async (_e, text) => { await clipboard.writeText(text); return true; });  // Electron 45: Promise
+let copyFail = false;  // 앱 시험: 복사 실패 길
+ipcMain.handle('copy', async (_e, text) => { try { if (copyFail) throw new Error('시험: 복사 실패'); await clipboard.writeText(text); return true; } catch { return false; } });  // Electron 45: Promise. 실패하면 false(화면이 "복사했습니다"라고 하지 않게)
 const IS_TEST = process.argv.some((a) => a.startsWith('--selftest') || a.startsWith('--shots'));  // 시험 중에는 사람 화면에 다른 창을 띄우지 않는다
 let lastExternal = '';  // 앱 시험에서 바깥 주소를 무엇으로 열려 했는지 확인용
 const savedReports = new Set();  // 사람이 저장한 AI 보고서(다운로드 폴더 등)
@@ -855,6 +856,26 @@ async function selftest(outFile) {
     const diag1 = q1.get(FB.entries.diag) || '';
     ok('A28', '설정의 "문제 알리기" → 진단 정보(버전·macOS·칩·마지막 검사 숫자·마지막 오류 줄)를 채운 의견 폼을 브라우저로, 진단 정보에 경로·사용자 이름 없음', lastExternal.startsWith(FB.form) && q1.get(FB.entries.kind) === '문제' && diag1.includes(app.getVersion()) && /macOS/.test(diag1) && diag1.includes('올바른 JSON') && !leaky(diag1), `${diag1.slice(0, 160)}`);
     lastExternal = '';
+    // 단추·안내 낱말이 동작과 같음(UX 라이터 점검 17곳, 사람 결정 2026-12-23 "추천대로")
+    const T05 = await js(`(() => { const q = (x) => (document.querySelector(x) || {}).textContent || ''; return { see: q('#see-btn'), rep: q('#report-btn'), hist: q('.side a[data-s=history]'), histH: q('#history h2'), ver: q('.ver'), sub: q('#h-sub'), priv: q('#h-privacy'), dg: q('#diag-card') || document.body.innerText, scanLine: q('#scan .row .muted') }; })()`);
+    ok('B05', '낱말: "고칠 곳 목록 보기"·"고칠 계획 열기"·"지난 검사"·"Claude 설정 파일은 바꾸지 않습니다"·"훅", 개인정보 안내는 내용 분석과 실측을 나눔, 실측 설명에 명령 이름(claude -p) 없음',
+      T05.see === '고칠 곳 목록 보기' && T05.rep.startsWith('고칠 계획 열기') && T05.hist === '지난 검사' && T05.histH === '지난 검사' && T05.ver === 'Claude 설정 파일은 바꾸지 않습니다'
+      && T05.scanLine.includes('Claude 설정 파일은') && !/hook/.test(fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ')) && fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8').includes('skill·훅을 대화 기록과 비교합니다') && /내용 분석에 동의할 때/.test(T05.priv) && /실측에 동의할 때/.test(T05.priv)
+      && !/claude -p/.test(await js('(document.querySelector("#dg-m-at") || document.body).closest("tr").textContent')), JSON.stringify(T05).slice(0, 600));
+    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#rows .item").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const gr = await js('(document.querySelector("#detail .greport") || {}).textContent || ""');
+    copyFail = true;
+    await js('(document.querySelector("#detail .gcopy") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const cf = await js('[(document.querySelector("#detail .gcopy") || {}).textContent || "", (document.querySelector("#toast") || {}).textContent || ""]');
+    copyFail = false;
+    await js('(document.querySelector("#detail .gcopy") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const cs = await js('(document.querySelector("#detail .gcopy") || {}).textContent || ""');
+    ok('B06', '항목 단추는 "틀렸다고 알리기(의견 폼 열림)", 복사가 실패하면 "복사하지 못했습니다"(복사했다고 하지 않음), 성공하면 "복사했습니다"',
+      gr === '틀렸다고 알리기(의견 폼 열림)' && cf[0] !== '복사했습니다' && cf.join(' ').includes('복사하지 못했습니다') && cs === '복사했습니다', JSON.stringify([gr, cf, cs]));
     await js('document.querySelector(".side a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));
@@ -1034,7 +1055,7 @@ async function selftest(outFile) {
     ok('D10', '다시 "진단서 만들기": claude는 더 부르지 않고 지난 내용 분석을 그 시각 그대로(이어 씀 표시) 이어 씀', d3.dir !== d2.dir && calls().length === 1 && (r3.review || {}).at === (r2.review || {}).at && (r3.review || {}).kept === true, `새 폴더 ${d3.dir !== d2.dir} claude ${calls().length} at ${(r3.review || {}).at}/${(r2.review || {}).at} kept ${(r3.review || {}).kept}`);
     await js('document.querySelector("#dg-m-plan").click()');
     await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.length > 0', 60000);
-    ok('D11', '실측할 플러그인이 없으면(이 가짜 홈) 실측 계획에 그렇게 쓰고 "동의하고 실행"은 잠김', (await js('document.querySelector("#dg-plan-t").textContent')).includes('잴 플러그인이 없습니다') && await js('document.querySelector("#dg-yes").disabled'), await js('document.querySelector("#dg-plan-t").textContent'));
+    ok('D11', '실측할 플러그인이 없으면(이 가짜 홈) 실측 계획에 그렇게 쓰고 "동의하고 실행"은 잠김', (await js('document.querySelector("#dg-plan-t").textContent')).includes('잴 대상이 없습니다') && await js('document.querySelector("#dg-yes").disabled'), await js('document.querySelector("#dg-plan-t").textContent'));
     await js('document.querySelector("#dg-no").click()');
     const keepC = process.env.AD_CLAUDE;
     process.env.AD_CLAUDE = path.join(DATA, 'no-such-claude');

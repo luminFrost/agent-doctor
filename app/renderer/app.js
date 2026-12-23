@@ -33,6 +33,7 @@ function setFilter(f) {
   renderRows();
 }
 
+const COPY_FAIL = '복사하지 못했습니다 — 글을 직접 골라 복사하세요.';
 function toast(msg) {
   $('#toast').textContent = msg;
   setTimeout(() => { if ($('#toast').textContent === msg) $('#toast').textContent = ''; }, 4000);
@@ -67,7 +68,7 @@ function renderHome() {
   $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 버전(${p.version})` : '예전 버전'}에서 만든 것입니다. 지금 버전(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
   const c = counts(p.rows);
   $('#t-red').textContent = c.red; $('#t-yel').textContent = c.yellow; $('#t-gray').textContent = c.gray;
-  $('#t-yel-sub').textContent = c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 ${fmtTok(c.save)} 절약(추정)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙';
+  $('#t-yel-sub').textContent = c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 최대 약 ${fmtTok(c.save)}을 줄일 수 있다고 계산됩니다(실제는 더 작을 수 있음)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙';
   if (c.red) { sh.className = 'shield red'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '조치가 필요한 곳이 있습니다'; }
   else if (c.yellow) { sh.className = 'shield yel'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '확인을 권하는 곳이 있습니다'; }
   else if (!p.ntr) { sh.className = 'shield'; $('#shield-t').textContent = '?'; $('#h-title').textContent = '검사할 기록을 찾지 못했습니다'; }  // "고칠 곳 없음"이 아니다
@@ -89,6 +90,8 @@ function itemHtml(r) {
 }
 function renderRows() {
   const box = $('#rows');
+  $('#report-btn').disabled = !(S && S.plan && S.lastDir);  // 결과가 없으면 눌러도 아무 일도 없으므로 끈다
+  $('#report-btn').title = $('#report-btn').disabled ? '먼저 검사하세요' : '';
   if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
   $('#r-when').textContent = `${fmtNow(S.plan.now)} · ${nf(S.plan.rows.length)}건`;
   const ignored = new Set((S.ignore && S.ignore.ids) || []);
@@ -120,9 +123,9 @@ function showDetail(id) {
   const r = id && S.plan.rows.find((x) => x.id === id);
   $('#browser-btn').disabled = !r;
   if (!r) { $('#detail').innerHTML = '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>'; return; }
-  $('#detail').innerHTML = r.guide_html + '<div class="gbtns"><button class="greport">이 항목이 틀렸어요</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail').innerHTML = r.guide_html + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
   $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
-  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { await window.api.copy(b.getAttribute('data-copy')); b.textContent = '복사함'; toast('복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.'); }));
+  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); b.textContent = ok ? '복사했습니다' : '복사 다시'; toast(ok ? '복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.' : COPY_FAIL); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   $$('#detail .gignore').forEach((b) => (b.onclick = async () => {
@@ -169,7 +172,7 @@ function showAiHelp(r) {
       </ul></div>
     <div class="gsec warn"><h3>올리기 전에</h3><p>이 파일에는 이 PC의 파일 경로와 규칙 문장 일부가 들어 있습니다. 회사 밖 서비스(웹 AI 등)에 올리기 전에 회사 규정을 확인하세요.</p></div>
     <div class="gsec ok"><h3>다 끝나면</h3><p>"다시 검사"를 눌러 처리한 항목이 목록에서 사라졌는지 확인하세요.</p></div></div>`;
-  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { await window.api.copy(b.getAttribute('data-copy')); b.textContent = '복사함'; toast('복사했습니다. 쓰는 AI에 붙여 넣으세요.'); }));
+  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); b.textContent = ok ? '복사했습니다' : '복사 다시'; toast(ok ? '복사했습니다. 쓰는 AI에 붙여 넣으세요.' : COPY_FAIL); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   document.querySelector('.detail').scrollTop = 0;
@@ -289,7 +292,7 @@ async function scan() {
   const r = await window.api.scan();
   SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
   ['#dg-make', '#dg-m-plan', '#dg-r-plan'].forEach((b) => { $(b).disabled = b === '#dg-make' && !S.python; });
-  if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 홈에서 "지금 검사"를 누르세요.'; return; }
+  if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 "지금 검사"를 누르세요.'; return; }
   if (!r.ok) {
     $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
     if (r.errFile) { $('#s-err-path').textContent = r.errFile; $('#s-err').hidden = false; $('#s-err-open').onclick = () => window.api.showInFolder(r.errFile); }
@@ -345,7 +348,7 @@ function dgBusy(on, msg) {
 async function diagRun(kind) {
   $('#dg-plan').hidden = true;
   $('#dg-err').hidden = true;
-  dgBusy(true, kind === 'review' ? '내용 분석 중(Claude 답을 기다림, 보통 2~3분)…' : kind === 'measure' ? '실측 중(claude -p를 차례로 실행)…' : '진단서를 만드는 중…');
+  dgBusy(true, kind === 'review' ? '내용 분석 중(Claude 답을 기다림, 보통 2~3분)…' : kind === 'measure' ? '실측 중(Claude를 차례로 실행)…' : '진단서를 만드는 중…');
   let r;
   try { r = await window.api.diagRun(kind); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; } finally { dgBusy(false); }  // 오류가 나도 단추가 잠긴 채 남지 않게
   if (r.busy) { $('#dg-msg').textContent = '이미 검사나 진단이 실행 중입니다. 끝난 뒤 다시 누르세요.'; return; }
@@ -374,7 +377,7 @@ async function diagPlan(kind, note) {
   if (p.cancelled) return;
   if (!p.ok) { $('#dg-msg').textContent = '계획을 세우지 못했습니다: ' + p.error; return; }
   let t = p.text.replace(/ 동의하면 --yes를 붙여 다시 실행하세요\.?/, '');
-  if (p.empty) t = kind === 'measure' ? '잴 플러그인이 없습니다 — 켜 둔 사용자 플러그인 중 세션마다 목록이 실리는 것이 없어 실측할 대상이 없습니다.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
+  if (p.empty) t = kind === 'measure' ? '잴 대상이 없습니다 — 켜 둔 플러그인 중 세션마다 기능 목록을 싣는 것이 없습니다.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
   else if (!p.claude) t = `${p.claude_error || 'claude 명령을 찾지 못했습니다'} — 그래서 지금은 실행할 수 없습니다.`;
   $('#dg-plan-t').textContent = t;
   $('#dg-yes').disabled = !p.canRun;

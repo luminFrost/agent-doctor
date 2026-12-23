@@ -1983,7 +1983,7 @@ def main(argv=None):
                     servers[n] = (orig, 'user')
             cands = measure_top(res['scan'], P)        # 기준 Q3: 목록 글자가 가장 큰 켠 플러그인 하나만
             plan = dict(runs=3 * (1 + len(cands)))      # 번갈아 3번씩
-            say('measure', '실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 hook은 끄고(관리자 설정의 hook은 꺼지지 않을 수 있음), '
+            say('measure', '실측 계획: Claude를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 훅은 끄고(관리자 설정의 훅은 꺼지지 않을 수 있음), '
                 '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
                 % (plan['runs'], len(cands), ', '.join((c.split(':', 1)[1] + (' 플러그인' if c.startswith('plugin:') else ' MCP 서버')) for c in cands) or '없음'), runs=plan['runs'], targets=cands, digest=digest(json.dumps(cands)))
             return
@@ -1992,7 +1992,7 @@ def main(argv=None):
             pr, sk = review_prompt(res['content'])
             skp = set(sk)
             dch = sum(d['chars'] - d.get('comment_chars', 0) for d in res['content']['docs'] if d['path'] not in skp)
-            say('review', '내용 분석 계획: 내 문서 %d개(문서 약 %s자, 지시문을 더한 보내는 글 약 %s자)를 claude -p로 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
+            say('review', '내용 분석 계획: 내 문서 %d개(문서 약 %s자, 지시문을 더한 보내는 글 약 %s자)를 Claude에게 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
                 % (len(res['content']['docs']) - len(sk), format(dch, ','), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''), docs=len(res['content']['docs']) - len(sk), chars=len(pr), doc_chars=dch, digest=digest(pr))
             return
         res = run(a.config, a.days, a.until, a.measure, do_review=a.review, measure_targets=measure_top, expect=a.expect)

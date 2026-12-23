@@ -13,10 +13,10 @@
     <a data-s="home" class="on">홈</a>
     <a data-s="scan">검사</a>
     <a data-s="result">검사 결과</a>
-    <a data-s="history">기록</a>
+    <a data-s="history">지난 검사</a>
     <a data-s="ignore">예외 목록</a>
     <a data-s="settings">설정</a>
-    <div class="ver">파일은 바꾸지 않습니다</div>
+    <div class="ver">Claude 설정 파일은 바꾸지 않습니다</div>
   </nav>
   <main class="main">
     <div id="nopy" class="warn" hidden>
@@ -28,10 +28,10 @@
         <div class="shield" id="shield"><span id="shield-t">?</span></div>
         <div class="grow">
           <h2 id="h-title">아직 검사하지 않았습니다</h2>
-          <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
+          <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·훅을 대화 기록과 비교합니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
           <div class="note" id="h-oldver" hidden></div>
-          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석·실측에 동의할 때(이때 문서가 Claude로 감)만 씁니다</div>
-          <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">결과 보기</button></div>
+          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦)만 씁니다</div>
+          <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">고칠 곳 목록 보기</button></div>
         </div>
       </div>
       <div class="card diag" id="diag">
@@ -45,14 +45,14 @@
         <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
         <h3>사용량이 드는 추가 분석 <span class="muted small">— 누를 때만, 계획을 보고 동의해야 실행합니다</span></h3>
         <table>
-          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정을 번갈아 <code>claude -p</code>로 돌려, 세션 시작 때 읽는 토큰이 실제로 얼마나 줄어드는지 잽니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
+          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
           <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
         </table>
         <div class="note" id="dg-plan" hidden><div id="dg-plan-t"></div><div class="row"><button class="btn" id="dg-yes">동의하고 실행</button><button class="btn g" id="dg-no">취소</button></div></div>
       </div>
       <h3 class="fixh">고칠 곳 <span class="muted small">— 항목마다 고치는 방법</span></h3>
       <div class="tiles">
-        <div class="tile" data-filter="red"><div class="l red">● 조치 필요</div><div class="n red" id="t-red">–</div><div class="muted">Claude가 따라 하다 실패하는 곳(없는 파일·명령·hook)</div></div>
+        <div class="tile" data-filter="red"><div class="l red">● 조치 필요</div><div class="n red" id="t-red">–</div><div class="muted">Claude가 따라 하다 실패하는 곳(없는 파일·명령·훅)</div></div>
         <div class="tile" data-filter="yellow"><div class="l yel">● 확인 권장</div><div class="n yel" id="t-yel">–</div><div class="muted" id="t-yel-sub">안 쓰는데 매번 읽히는 것 · 너무 긴 규칙</div></div>
         <div class="tile" data-filter="gray"><div class="l gray">● 참고</div><div class="n gray" id="t-gray">–</div><div class="muted">여러 곳에 같은 내용 · 직접 보고 정할 것</div></div>
       </div>
@@ -68,11 +68,11 @@
       <table><tr><th>단계</th><th>상태</th></tr>
         <tr data-st="targets"><td>점검 대상 찾기</td><td>대기</td></tr>
         <tr data-st="transcripts"><td>대화 기록 읽기</td><td>대기</td></tr>
-        <tr data-st="check"><td>규칙·문서·skill·hook 점검</td><td>대기</td></tr>
+        <tr data-st="check"><td>규칙·문서·skill·훅 점검</td><td>대기</td></tr>
         <tr data-st="render"><td>고칠 계획 만들기</td><td>대기</td></tr>
         <tr data-st="diag"><td>진단서 만들기(결론·개선안)</td><td>대기</td></tr>
       </table>
-      <div class="row"><button class="btn" id="scan-start">지금 검사</button> <button class="btn g" id="cancel-btn">멈추기</button><span class="muted">파일은 바꾸지 않습니다</span></div>
+      <div class="row"><button class="btn" id="scan-start">지금 검사</button> <button class="btn g" id="cancel-btn">멈추기</button><span class="muted">Claude 설정 파일은 바꾸지 않습니다</span></div>
     </section>
 
     <section class="scr" id="result">
@@ -82,7 +82,7 @@
             <div class="note small" id="r-diag" hidden><span id="r-diag-t"></span> <button class="btn g" id="r-diag-open">진단서 열기</button></div>
             <div class="tabs"><button data-f="all" class="on">전체</button><button data-f="red">조치 필요</button><button data-f="yellow">확인 권장</button><button data-f="gray">참고</button></div></div>
           <div id="rows"></div>
-          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">전체 보고서</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI에게 넘길 지시서 만들기</button></div>
+          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">고칠 계획 열기(브라우저)</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI에게 넘길 지시서 만들기</button></div>
         </div>
         <div class="detail">
           <div class="dbar"><button class="btn g" id="browser-btn" disabled>브라우저로 크게 보기</button><span class="muted" id="toast"></span></div>
@@ -92,7 +92,7 @@
     </section>
 
     <section class="scr" id="history">
-      <h2>기록</h2>
+      <h2>지난 검사</h2>
       <table><thead><tr><th>검사 시각</th><th>조치 필요</th><th>확인 권장</th><th>참고</th><th>바뀐 것</th><th></th></tr></thead><tbody id="hist"></tbody></table>
     </section>
 
