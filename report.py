@@ -1017,6 +1017,8 @@ print(len(K & found))''' % sorted(keys))))
     _sgt = ('이어 쓴 것, 인용 %d개 중 %d개만 지금 파일에 있음 — 다시 분석 권함' % (_rc.get('total', 0), _rc.get('now', 0))) if (RV or {}).get('kept') and _rc.get('now', 0) < _rc.get('total', 0) else '근거 인용 확인됨, 내용은 직접 확인'
     todo.append('<li><a href="#docs">내 문서</a> — %s</li>' % ((('Claude 제안 %d개(%s)' % (nsg, _sgt)) if nsg else '같은 줄 %d묶음' % len(real)) if (nsg or real) else '고칠 점을 찾지 못함'))
     todo.append('<li><a href="#how">바꾸는 법</a> — 직접(/plugin, /mcp) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</li>')
+    plain = lambda x: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', x))).strip()
+    render.summary = dict(one=plain(ONE), todo=[plain(t) for t in todo])   # 앱 홈에 보일 결론·할 일(글자만)
     summ = ['<h2 id="sum">한눈에</h2><div class="card sum">', ONE,
             '<div class="sh">할 일</div><ol>%s</ol>' % ''.join(todo),
             '<div class="sh">효과 <small class="dim">— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황 %s · 보라 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or ''), BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>', ''.join(MEAS_HTML),
@@ -1039,6 +1041,7 @@ def main(argv=None):
     r = json.load(open(a[0], encoding='utf8'))
     out = os.path.abspath(a[1])
     open(out, 'w', encoding='utf8').write(render(r, out))
+    json.dump(getattr(render, 'summary', {}) or {}, open(os.path.join(os.path.dirname(out), 'summary.json'), 'w', encoding='utf8'), ensure_ascii=False)
     print(out)
 
 

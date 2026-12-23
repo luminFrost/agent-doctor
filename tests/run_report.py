@@ -328,6 +328,17 @@ def main():
     R55['scan']['coverage']['earliest_log'] = '2026-12-19T20:00:00+00:00'
     h55 = report.render(R55, out)
     cases.append(('R55', '진단서의 "기록은 ~ 이후" 날짜도 이 PC 날짜', '2026-12-20' in h55 and '2026-12-19' not in h55))
+    report.render(R6, out)
+    sm = getattr(report.render, 'summary', None) or {}
+    cases.append(('R56', '진단서를 만들면 앱 홈에 보일 결론 한 줄·할 일 목록을 글자만으로 냄(태그 없음, 결론은 진단서의 한눈에 첫 줄과 같은 뜻)',
+                  bool(sm.get('one')) and '<' not in sm.get('one', '<') and isinstance(sm.get('todo'), list) and len(sm['todo']) >= 2 and all('<' not in t for t in sm['todo']) and any('바꾸는 법' in t for t in sm['todo'])))
+    o56 = os.path.join(os.path.dirname(out), 'm56', 'index.html')
+    os.makedirs(os.path.dirname(o56), exist_ok=True)
+    j56 = os.path.join(os.path.dirname(out), 'm56', 'r.json')
+    json.dump(R6, open(j56, 'w'), ensure_ascii=False, default=str)
+    report.main([j56, o56])
+    sj = os.path.join(os.path.dirname(o56), 'summary.json')
+    cases.append(('R57', 'report.py를 명령으로 돌리면 진단서 옆에 summary.json(결론·할 일)을 씀', os.path.exists(sj) and json.load(open(sj)).get('one') == sm.get('one')))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
