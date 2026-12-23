@@ -281,7 +281,7 @@ def main():
     cases.append(('R46', '한글은 띄어쓰기에서만 줄이 넘어감(본문 keep-all), 긴 경로는 넘치지 않음(overflow-wrap), 문단 끝 한 낱말 남김 줄임(text-wrap:pretty)', 'word-break:keep-all' in body_css and 'overflow-wrap:break-word' in body_css and 'text-wrap:pretty' in body_css))
     ba = re.findall(r'<div class="ba">.*?</svg>', h)
     figs47 = re.findall(r'<figure class="ch[^"]*">.*?</figure>', h, re.S)
-    fsv = [t for f in figs47 for t in re.findall(r'<svg[^>]*>', f)]
+    fsv = [t for f in figs47 for t in re.findall(r'<svg[^>]*>', f) if 'role="img"' in t]   # 본 그림만(범례 견본 같은 작은 꾸밈은 빼고)
     cases.append(('R47', '그림(목록 막대·①②④)은 화면 폭에 맞춰 줄어듦(viewBox·폭 100%), 옆 숫자는 한 줄로 둠', bool(ba or fsv) and all('viewBox=' in b and 'width:100%' in b for b in ba) and bool(fsv) and all('viewBox=' in t and 'width:100%' in t for t in fsv) and re.search(r'\.bv\{[^}]*white-space:nowrap', css) is not None))
     R48 = copy.deepcopy(R4)
     R48['review']['at'] = '2026-12-21 11:05'
@@ -487,10 +487,67 @@ def main():
     lis = re.findall(r'<li>.*?</li>', sm77[sm77.find('<div class="sh">할 일</div>'):], re.S)
     cases.append(('R77', '할 일 문구(라이터 안): 1번은 "(권장)"과 끄는 길(/plugin → 이름 → 끄기), 2번은 "(선택)"과 맨 위 수에서 1번을 뺀 까닭, 내 문서는 "(개인용, 선택)"',
                   len(lis) >= 3 and '(권장)' in lis[0] and '/plugin → pl → 끄기' in lis[0] and '(선택)' in lis[1] and '개선안 1의' not in lis[1] and any('(개인용, 선택)' in x for x in lis)
-                  and '(맨 위 2개에서 개선안 1의 pl를 뺀 수)' in (lambda d: d[d.find('할 일</div>'):d.find('class="apx"')])(h77)))
+                  and '(맨 위 2개에서 개선안 1의 pl을 뺀 수)' in (lambda d: d[d.find('할 일</div>'):d.find('class="apx"')])(h77)))
     nums78 = re.search(r'아래 숫자 (\d+)개\(([^)]*(?:\([^)]*\)[^)]*)*)\)는 직접 세어 볼 수 있습니다', sm77)
     cases.append(('R78', '믿을 근거: "직접 세어 볼 수 있는 숫자"가 무엇인지 이름과 값을 적음(세어 볼 수 있는 수와 같은 개수)',
                   bool(nums78) and int(nums78.group(1)) == len(re.findall(r'<pre class="recount"', h)) and ('사람 세션 수 %d' % R['scan']['sessions']) in nums78.group(2)))
+    # ---- 검증 5회차: 부록 카드도 몫을 효과처럼 보이지 않음(A), 실측은 그 플러그인을 잰 것만(E)
+    R79 = copy.deepcopy(R51b)
+    R79['scan']['start_size']['cap'] = dict(hit=True, sessions=2, hit_sessions=2, name_only_median=5, chars_min=20, chars_max=31, chars_median=25)
+    h79 = report.render(R79, out)
+    apx79 = h79[h79.find('id="concl"'):h79.find('id="trust"')]
+    apx0 = h[h.find('id="concl"'):h.find('id="trust"')]
+    cases.append(('R79', '상한에 걸리면 부록 개선안 카드에도 "목록 −N자" 대신 "목록 몫 N자(상한 때문에 그만큼 줄지 않음)", 그 플러그인 실측이 있으면 맨 앞에 실측 −N%; 상한이 아니면 "−N자" 그대로',
+                  '세션마다 목록 <b>−' not in apx79 and '목록 몫' in apx79 and '그만큼 줄지 않음' in apx79 and '첫 답 전 토큰(실측) <b>−30%</b>' in apx79
+                  and '세션마다 목록 <b>−' in apx0))
+    R80 = copy.deepcopy(R51b)
+    R80['measure']['rows'][0]['source'] = 'plugin:other'
+    h80 = report.render(R80, out)
+    f80 = first(h80)
+    cases.append(('R80', '실측 줄이 다른 플러그인을 잰 것이면 이 플러그인의 효과로 쓰지 않음(큰 칸 "잰 값 없음", 그림 ① 없음, 할 일에 실측 % 없음)',
+                  'class="kpi none"' in f80 and '<div class="kv">−30%</div>' not in f80 and '<figure class="ch c1">' not in h80 and '−30%</b>(실측)' not in f80))
+    def lum(hx):
+        c = [int(hx[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    ratio = lambda a_, b_: (max(lum(a_), lum(b_)) + 0.05) / (min(lum(a_), lum(b_)) + 0.05)
+    allh = h + h79 + h51b
+    cases.append(('R81', '진단서 안 "복사"는 결과를 기다려 "복사했습니다"/"복사하지 못했습니다"(실패해도 복사됐다고 하지 않음)',
+                  'writeText(' in h and '.then(' in h and '복사했습니다' in h and '복사하지 못했습니다' in h and "textContent='복사됨'" not in h))
+    tagc = set(re.findall(r'--c:(#[0-9a-fA-F]{6})', allh))
+    chipc = set(re.findall(r'class="chip" style="background:(#[0-9a-fA-F]{6});color:(#[0-9a-fA-F]{6})"', allh))
+    smallc = set(re.findall(r'fill="(#[0-9a-fA-F]{6})"[^>]*>[^<]', allh)) | set(re.findall(r'<text[^>]*fill="(#[0-9a-fA-F]{6})"', allh))
+    bad82 = [c for c in tagc if ratio(c, '#ffffff') < 4.5] + [bg + '/' + fg for bg, fg in chipc if ratio(bg, fg) < 4.5] + [c for c in smallc if ratio(c, '#ffffff') < 4.5]
+    cases.append(('R82', '대비: 흰 글자 표시(tag)·칩 글자·그림 글자는 바탕과 4.5:1 이상', bool(tagc) and not bad82))
+    if bad82:
+        print('  대비 모자람:', bad82)
+    svg83 = [t for t in re.findall(r'<svg[^>]*>', allh) if 'viewBox' not in t]
+    wide83 = [t for t in svg83 if int((re.search(r'width="(\d+)"', t) or re.search('(0)', '0')).group(1)) > 240]
+    tabs83 = re.findall(r'(<div class="tw">)?\s*<table class="(pt|ht)"', allh)
+    cases.append(('R83', '좁은 화면: 고정 폭 그림은 240 이하이거나 viewBox로 줄어듦, 줄바꿈 안 하는 넓은 표(pt·ht)는 가로로 밀리는 칸(div.tw) 안에, 본문은 넘치지 않게(main overflow)',
+                  not wide83 and bool(tabs83) and all(x[0] for x in tabs83) and '.tw{overflow-x:auto' in allh))
+    cases.append(('R84', '인쇄 때 펼치는 것은 숨겨 둔 사람 요청 인용(details.rq)을 빼고', 'querySelectorAll("details:not(.rq)")' in h and 'querySelectorAll("details")' not in h))
+    cases.append(('R85', '조사는 이름 끝소리에 맞춤(pl을·pl은 — 피엘)', report.josa('pl', '을', '를') == '을' and report.josa('ecc', '은', '는') == '는' and report.josa('플러그인', '을', '를') == '을'
+                  and report.josa('aif', '은', '는') == '는' and '(맨 위 2개에서 개선안 1의 pl을 뺀 수)' in h77))
+    f86 = first(h51b)
+    one86 = re.search(r'<div class="one">(.*?)</div>', f86, re.S).group(1)
+    cases.append(('R86', '첫 문장: 실측이 있으면 "끄면 … 약 N% 줄었습니다(실측)"(몫의 말 "차지" 아님), 그림 번호는 나오는 순서(①②③), 실측이 없으면 "위의 실측으로 보세요"를 쓰지 않음, 상한 글은 "N개 중 M개"',
+                  '줄었습니다' in one86 and '차지' not in one86 and [m for m in re.findall(r'<figcaption>([①②③④⑤])', h51b)] == sorted(re.findall(r'<figcaption>([①②③④⑤])', h51b))
+                  and '위의 실측으로 보세요' not in h74 and '세션 2개 중 2개에서' in h74 and '모두에서' not in h74))
+    R87 = copy.deepcopy(R74)
+    R87['structure']['plugins'].append(dict(name='zz', on=True, ids=['zz@m'], paths=['/없는/zz'], kinds={'skill': 1}, mcp=0, hooks=0, files={}, mcp_names=[]))
+    R87['scan']['start_size']['per_source']['plugin:zz'] = dict(skills=1, agents=0, chars=4, chars_all=4, tools=0, sessions=2)
+    R87['rx'] = list(R87['rx']) + [dict(next(x for x in R['rx'] if x['kind'] == 'idle'), source='plugin:zz', title='zz')]
+    for x in R87['scan']['listing_series']:
+        x['by_source'] = dict(x['by_source'], **{'plugin:zz': 4})
+    h87 = report.render(R87, out)
+    c2c = (re.search(r'<figure class="ch c2">.*?</figure>', h87, re.S) or re.search('x', 'x')).group(0)
+    leg87 = re.search(r'<div class="leg">(.*?)</div>', c2c, re.S)
+    cases.append(('R87', '목록 몫 그림은 색만으로 구별하지 않음: 세 범주가 서로 다른 무늬(채움·점·가로줄)이고 범례에 이름과 같은 무늬',
+                  bool(re.search(r'fill="url\(#p2dot\)"><title>안 부른 다른 것', c2c)) and bool(re.search(r'fill="url\(#p2line\)"><title>쓰는 것', c2c)) and bool(leg87) and all(x in leg87.group(1) for x in ('pl', '안 부른 다른 것', '쓰는 것')) and leg87.group(1).count('<svg') == 3))
+    svgt73 = re.sub(r'aria-label="[^"]*"', '', c1s)
+    lab73 = (re.search(r'aria-label="([^"]*)"', c1s) or re.search('(x)', 'x')).group(1)
+    cases.append(('R88', '그림 ①의 "효과 아님"은 그림 글자와 화면 읽기 설명 둘 다에', '효과 아님' in svgt73 and '효과 아님' in lab73))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
