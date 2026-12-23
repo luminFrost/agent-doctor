@@ -480,6 +480,17 @@ def main():
     sq = re.search(r'<svg[^>]*class="sq"[^>]*>(.*?)</svg>', s376, re.S)
     cases.append(('R76', '그림 ⑤: 3절 표에 실린 세션을 네모 칸으로(전체 세션 수만큼, 실린 만큼 채움)',
                   bool(sq) and sq.group(1).count('<rect') == 4 and sq.group(1).count('class="on"') == 1))
+    R77 = copy.deepcopy(R)
+    R77['rx'] = list(R77['rx']) + [dict(next(x for x in R['rx'] if x['kind'] == 'idle'), source='plugin:pl', title='pl')]
+    h77 = report.render(R77, out)
+    sm77 = first(h)
+    lis = re.findall(r'<li>.*?</li>', sm77[sm77.find('<div class="sh">할 일</div>'):], re.S)
+    cases.append(('R77', '할 일 문구(라이터 안): 1번은 "(권장)"과 끄는 길(/plugin → 이름 → 끄기), 2번은 "(선택)"과 맨 위 수에서 1번을 뺀 까닭, 내 문서는 "(개인용, 선택)"',
+                  len(lis) >= 3 and '(권장)' in lis[0] and '/plugin → pl → 끄기' in lis[0] and '(선택)' in lis[1] and '개선안 1의' not in lis[1] and any('(개인용, 선택)' in x for x in lis)
+                  and '(맨 위 2개에서 개선안 1의 pl를 뺀 수)' in (lambda d: d[d.find('할 일</div>'):d.find('class="apx"')])(h77)))
+    nums78 = re.search(r'아래 숫자 (\d+)개\(([^)]*(?:\([^)]*\)[^)]*)*)\)는 직접 세어 볼 수 있습니다', sm77)
+    cases.append(('R78', '믿을 근거: "직접 세어 볼 수 있는 숫자"가 무엇인지 이름과 값을 적음(세어 볼 수 있는 수와 같은 개수)',
+                  bool(nums78) and int(nums78.group(1)) == len(re.findall(r'<pre class="recount"', h)) and ('사람 세션 수 %d' % R['scan']['sessions']) in nums78.group(2)))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

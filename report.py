@@ -1050,16 +1050,16 @@ print(len(K & found))''' % sorted(keys))))
     if big:
         eff_t = ('첫 답 전 토큰 <b>−%d%%</b>(실측)' % round(100 * m00['saved'] / MS['base'])) if m00 else (
             '세션마다 읽는 목록에서 차지하는 몫 <b>%s자</b>(%d%%%s)' % (num(big_chars), min(100, round(100 * big_chars / (tot_chars or 1))), ' — 목록 상한 때문에 실제로 그만큼 줄지는 않음' if cap0.get('hit') else ''))
-        todo.append(('<li><a href="#opt1">개선안 1</a> — %s 플러그인 끄기: ' % E(big_name)) + eff_t + ('%s. <span class="dim">잃는 것: 이 플러그인의 skill과 훅 %d개가 하던 일(부른 기록은 %s번) · 되돌리기: /plugin에서 다시 켜기</span></li>' % (
+        todo.append(('<li><a href="#opt1">개선안 1</a> — <b>%s 끄기(권장)</b>: Claude Code에서 /plugin → %s → 끄기. ' % (E(big_name), E(big_name))) + eff_t + ('%s. <span class="dim">잃는 것: 이 플러그인의 skill과 훅 %d개가 하던 일(부른 기록은 %s번) · 되돌리기: /plugin에서 다시 켜기</span></li>' % (
             (', 막힘 글이 이 플러그인 파일에 있는 막힘 %s번' % num(big['blocks'])) if big['blocks'] else '',
             sum(1 for h in big['hook_list'] if h['runs']['runs']), num(big['uses']))))
     if ie:
-        todo.append(('<li><a href="#opt%d">개선안 %d</a> — 실리지만 %d일 동안 안 부른 것 %d개 정리: ' + ('목록 몫 <b>%s자</b>(상한 때문에 실제로 줄지 않을 수 있음)' if cap0.get('hit') else '세션마다 목록 <b>−%s자</b>') + ', MCP 도구 이름 <b>−%d개</b>. <span class="dim">잃는 것: 그 기능(저절로 돈 기록이 있는 것은 그 일도) · 되돌리기: 다시 켜거나 다시 연결</span></li>') % (
+        todo.append(('<li><a href="#opt%d">개선안 %d</a> — <b>(선택) 실리지만 %d일 동안 안 부른 것 %d개 정리</b>' + ((('(맨 위 %d개에서 개선안 1의 %s를 뺀 수)' % (len(idle), E(big_name))) if big and len(idle) != len(ie) else '')).replace('%', '%%') + '. 효과는 1번보다 작고 잰 값이 없습니다: ' + ('목록 몫 <b>%s자</b>(상한 때문에 실제로 줄지 않을 수 있음)' if cap0.get('hit') else '세션마다 목록 <b>−%s자</b>') + ', MCP 도구 이름 <b>−%d개</b>. <span class="dim">잃는 것: 그 기능(저절로 돈 기록이 있는 것은 그 일도) · 되돌리기: 다시 켜거나 다시 연결</span></li>') % (
             2 if big else 1, 2 if big else 1, S['days'], len(ie), num(idle_chars), idle_tools))
     nsg = len((RV or {}).get('suggestions') or [])
     _rc = (RV or {}).get('recheck') or {}
     _sgt = ('이어 쓴 것, 인용 %d개 중 %d개만 지금 파일에 있음 — 다시 분석 권함' % (_rc.get('total', 0), _rc.get('now', 0))) if (RV or {}).get('kept') and _rc.get('now', 0) < _rc.get('total', 0) else '근거 인용 확인됨, 내용은 직접 확인'
-    todo.append('<li><a href="#docs">내 문서</a> — %s</li>' % ((('Claude 제안 %d개(%s)' % (nsg, _sgt)) if nsg else '같은 줄 %d묶음' % len(real)) if (nsg or real) else '고칠 점을 찾지 못함'))
+    todo.append('<li><a href="#docs">내 문서</a> — (개인용, 선택) %s</li>' % ((('Claude 제안 %d개(%s)' % (nsg, _sgt)) if nsg else '같은 줄 %d묶음' % len(real)) if (nsg or real) else '고칠 점을 찾지 못함'))
     todo.append('<li><a href="#how">바꾸는 법</a> — 직접(/plugin, /mcp, claude.ai 연결은 claude.ai 설정) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</li>')
     # ── 한눈에(사람 결정 2026-12-23: 시안 A "판정 먼저") — 대표 효과는 실측, 목록 막대는 "몫"
     days = S['days'] or 30
@@ -1238,7 +1238,8 @@ print(len(K & found))''' % sorted(keys))))
             CH2 or ('<div class="sh">세션마다 읽는 목록을 무엇이 차지하나 <small class="dim">— 효과가 아니라 몫. 주황 %s · 초록 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or '') + (BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>')), capnote,
             ''.join(MEAS_HTML),
             '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
-            '<li>큰 숫자 %d개는 <a href="#trust">직접 세어 볼 수 있음</a> · <a href="#trust">이 진단이 보지 못하는 것</a> · <a href="#judge">판정 기준</a></li></ul></div>' % (S['days'], S['sessions'], len(RC)),
+            '<li>아래 숫자 %d개(%s)는 직접 세어 볼 수 있습니다 — <a href="#trust">세어 보는 명령</a> · <a href="#trust">이 진단이 보지 못하는 것</a> · <a href="#judge">판정 기준</a></li></ul></div>' % (S['days'], S['sessions'], len(RC),
+                ', '.join('%s %s' % (E(re.split(r' — |\(', lab)[0].strip()), num(want)) for lab, want, _c in RC)),
             '<h2 class="apx">부록 — 근거와 자세한 내용</h2>',
             '<nav class="toc">%s</nav>' % ' · '.join('<a href="#%s">%s</a>' % kv for kv in (
                 ('concl', '개선안 자세히'), ('trust', '믿을 근거·판정 기준'), ('docs', '내 문서'), ('s1', '1. 구조'), ('s2', '2. 막거나 다시 하게 한 것'),
