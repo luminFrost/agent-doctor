@@ -1009,7 +1009,13 @@ def find_claude():
     return None
 
 
-NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.local/bin, ~/.claude/local, ~/.npm-global/bin, nvm·volta·bun·pnpm 자리, /opt/homebrew/bin, /usr/local/bin). 터미널에서 which claude로 위치를 확인해 앱의 설정 → claude 위치에서 고르세요'
+NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.local/bin, ~/.claude/local, ~/.npm-global/bin, nvm·volta·bun·pnpm 자리, /opt/homebrew/bin, /usr/local/bin). 터미널에서 which claude로 위치를 확인해 앱의 설정 → 고급 설정 → claude 위치에서 고르세요'
+
+
+def no_claude_msg():
+    """claude를 못 찾은 까닭: 고른 파일(AD_CLAUDE)이 없으면 그것만, 아니면 찾아본 곳"""
+    e = os.environ.get('AD_CLAUDE')
+    return ('고른 claude 파일이 없습니다: %s — 앱의 설정 → 고급 설정 → claude 위치에서 다시 고르거나 "자동으로 찾기"를 누르세요' % e) if e else NO_CLAUDE
 LAST_CLAUDE_ERR = {'msg': None}   # 실측 실행의 마지막 실패 까닭(결과에 남긴다)
 
 
@@ -1025,7 +1031,7 @@ def review_runner(prompt):
     """claude -p 한 번. 실패하면 까닭을 담은 RuntimeError"""
     exe = find_claude()
     if not exe:
-        raise RuntimeError(NO_CLAUDE)
+        raise RuntimeError(no_claude_msg())
     cwd = tempfile.mkdtemp(prefix='ad-review-')
     cmd = [exe, '-p', '--output-format', 'json', '--no-session-persistence', '--settings', json.dumps({'disableAllHooks': True})]
     try:
@@ -1405,7 +1411,7 @@ def safe_env():
 def claude_runner(settings):
     exe = find_claude()
     if not exe:
-        LAST_CLAUDE_ERR['msg'] = NO_CLAUDE
+        LAST_CLAUDE_ERR['msg'] = no_claude_msg()
         return ''
     cwd = tempfile.mkdtemp(prefix='ad-measure-')
     st = dict(settings or {}, disableAllHooks=True)   # 측정 실행에서 사람의 hook(알림·비용 기록·자동 요약 등)이 돌지 않게
@@ -1824,6 +1830,26 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 
 
+def watch_parent():
+    """앱과의 연결(표준 입력)이 끊기면 — 앱 종료·업데이트·충돌·강제 종료 어느 길이든 — 자기 프로세스 묶음(돌던 claude 포함)을 끈다"""
+    import threading
+
+    def run():
+        try:
+            while sys.stdin.buffer.read(4096):
+                pass
+        except (OSError, ValueError):
+            pass
+        try:
+            if os.getpgrp() == os.getpid():   # 앱이 따로 띄운 묶음의 우두머리일 때만 묶음째(다른 프로그램을 끄지 않게)
+                os.killpg(os.getpgrp(), signal.SIGTERM)
+            else:
+                os.kill(os.getpid(), signal.SIGTERM)
+        except OSError:
+            os._exit(143)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def failed_part(kind, v):
     """실측·내용 분석 결과가 실패인가(없음 포함)"""
     if not isinstance(v, dict):
@@ -1862,6 +1888,7 @@ def main(argv=None):
     ap.add_argument('--review', action='store_true', help='내 문서 내용을 Claude(claude -p)로 분석(기본 끔, 사용량이 듦, 문서 내용을 Claude에게 보냄)')
     ap.add_argument('--yes', action='store_true', help='--measure·--review에서 실행 계획을 보고 동의함')
     ap.add_argument('--plan-json', action='store_true', help='--measure·--review의 실행 계획을 한 줄 JSON으로(앱이 씀)')
+    ap.add_argument('--watch-stdin', action='store_true', help='앱이 씀: 표준 입력이 닫히면(앱이 사라짐) 스스로 끝내고 돌던 claude도 끈다')
     ap.add_argument('--expect', help='계획(--plan-json)의 digest — 실행 때 보낼 내용이 다르면 보내지 않고 종료 코드 3')
     ap.add_argument('--keep', help='이번에 다시 하지 않은 실측·내용 분석은 이 지난 결과 파일의 것을 날짜와 함께 이어 씀')
     ap.add_argument('--out', required=True)
@@ -1871,9 +1898,11 @@ def main(argv=None):
         if a.measure == a.review:
             sys.exit('오류: --plan-json은 --measure나 --review 하나와 함께 씁니다')
         a.yes = False
+    if a.watch_stdin:
+        watch_parent()
     if (a.measure or a.review) and a.yes and not find_claude():
-        sys.exit('오류: ' + NO_CLAUDE)
-    say = (lambda kind, text, **k: print(json.dumps(dict(kind=kind, text=text, claude=find_claude(), claude_error=None if find_claude() else NO_CLAUDE, **k), ensure_ascii=False))) if a.plan_json else (lambda kind, text, **k: print(text))
+        sys.exit('오류: ' + no_claude_msg())
+    say = (lambda kind, text, **k: print(json.dumps(dict(kind=kind, text=text, claude=find_claude(), claude_error=None if find_claude() else no_claude_msg(), **k), ensure_ascii=False))) if a.plan_json else (lambda kind, text, **k: print(text))
     try:
         if a.measure and not a.yes:
             res = run(a.config, a.days, a.until)

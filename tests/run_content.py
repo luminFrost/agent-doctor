@@ -176,7 +176,7 @@ def main():
     p23 = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', cfg, '--review', '--yes', '--out', o23] + U, capture_output=True, text=True,
                          env=dict(os.environ, AD_CLAUDE=os.path.join(root, 'nope')))
     cases.append(('C24', 'claude가 없으면 --review --yes는 보내기 전에 "claude 명령을 찾지 못했습니다" 오류로 끝나고 결과 파일을 쓰지 않음',
-                  p23.returncode != 0 and 'claude 명령을 찾지 못했습니다' in p23.stderr and not os.path.exists(o23)))
+                  p23.returncode != 0 and '고른 claude 파일이 없습니다' in p23.stderr and not os.path.exists(o23)))
     p24 = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', cfg, '--review', '--plan-json', '--out', o23] + U, capture_output=True, text=True,
                          env=dict(os.environ, AD_CLAUDE=fc))
     try:
@@ -194,7 +194,7 @@ def main():
         nr = D.content_review(R)
     finally:
         os.environ.pop('AD_CLAUDE', None)
-    cases.append(('C29', '실제 실행기에서 claude가 없으면 오류에 "claude 명령을 찾지 못했습니다"', 'claude 명령을 찾지 못했습니다' in (nr.get('error') or '')))
+    cases.append(('C29', '실제 실행기에서 claude가 없으면 오류에 "claude 명령을 찾지 못했습니다"', '고른 claude 파일이 없습니다' in (nr.get('error') or '')))
     prev = os.path.join(root, 'prev.json')
     json.dump({'measure': {'rows': [], 'at': '2026-12-20 10:00'}, 'review': {'suggestions': [], 'at': '2026-12-21 11:00'}}, open(prev, 'w'))
     o27 = os.path.join(root, 'o27.json')
@@ -227,7 +227,7 @@ def main():
     cases.append(('C30', 'claude를 npm 전역(~/.npm-global/bin)·nvm(~/.nvm/versions/node/*/bin)에서도 찾음', f_nvm == nv and f_npm == ng))
     flog = os.path.join(root, 'fake.log')
     fk = os.path.join(root, 'fakeclaude')
-    w(fk, '#!%s\nimport json, os, sys, time\nopen(%r, "a").write("x\\n")\nm = os.environ.get("FAKE_MODE", "ok")\n'
+    w(fk, '#!%s\nimport json, os, sys, time\nopen(%r, "a").write("%%d\\n" %% os.getpid())\nm = os.environ.get("FAKE_MODE", "ok")\n'
           'if m == "slow":\n    time.sleep(30)\nif m == "fail":\n    sys.stderr.write("로그인이 필요합니다\\n"); sys.exit(1)\n'
           'if "stream-json" in sys.argv:\n    print(json.dumps(dict(type="assistant", message=dict(usage=dict(input_tokens=5000)))))\n'
           'else:\n    sys.stdin.read(); print(json.dumps(dict(result=json.dumps(dict(suggestions=[])))))\n' % (sys.executable, flog))
@@ -301,6 +301,70 @@ def main():
     p36.wait(20)
     _t.sleep(0.3)
     cases.append(('C36', '멈추면(묶음에 SIGTERM) 엔진이 임시 폴더를 지우고 끝남', had and not _g.glob(os.path.join(tmpd, 'ad-review-*'))))
+    # ---- 검증 2회차 고침
+    # C38: 앱과의 연결(표준 입력)이 끊기면(앱 종료·업데이트·충돌·강제 종료) 엔진이 스스로 claude까지 끔
+    n38 = nlog()
+    tmp38 = os.path.join(root, 'tmp38')
+    os.makedirs(tmp38)
+    p38 = subprocess.Popen(ENG + ['--review', '--yes', '--watch-stdin', '--out', os.path.join(root, 'o38.json')] + U, env=dict(FE, FAKE_MODE='slow', TMPDIR=tmp38), start_new_session=True,
+                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = _t.time()
+    while nlog() < n38 + 1 and _t.time() - t0 < 30:
+        _t.sleep(0.2)
+    cpid = int(open(flog).read().splitlines()[n38]) if nlog() > n38 else 0
+    p38.stdin.close()
+    try:
+        p38.wait(15)
+        eng_done = True
+    except subprocess.TimeoutExpired:
+        eng_done = False
+        os.killpg(p38.pid, _sg.SIGKILL)
+    _t.sleep(0.5)
+    try:
+        os.kill(cpid, 0)
+        c_alive = True
+    except OSError:
+        c_alive = False
+    cases.append(('C38', '앱과의 연결(표준 입력)이 끊기면 엔진이 스스로 끝나고 그 아래 claude까지 끄며 임시 폴더를 지움', cpid > 0 and eng_done and not c_alive and not _g.glob(os.path.join(tmp38, 'ad-review-*'))))
+    o39 = os.path.join(root, 'o39.json')
+    gone = os.path.join(root, 'picked-but-gone')
+    p39 = subprocess.run(ENG + ['--review', '--yes', '--out', o39] + U, capture_output=True, text=True, env=dict(os.environ, AD_CLAUDE=gone))
+    p39b = subprocess.run(ENG + ['--review', '--plan-json', '--out', o39] + U, capture_output=True, text=True, env=dict(os.environ, AD_CLAUDE=gone))
+    cases.append(('C39', '고른 claude 파일이 없으면 "고른 claude 파일이 없습니다: 그 경로"와 다시 고르는 곳(설정 → 고급 설정)을 알림(찾아보지 않은 곳을 적지 않음)',
+                  p39.returncode != 0 and '고른 claude 파일이 없습니다' in p39.stderr and gone in p39.stderr and '고급 설정' in p39.stderr and 'PATH' not in p39.stderr and '고른 claude 파일이 없습니다' in p39b.stdout))
+    # 실측 대상이 있는 작은 가짜 PC
+    MF = os.path.join(root, 'mf')
+    mbase = os.path.join(MF, 'plugins', 'cache', 'mkt', 'px', '1.0')
+    w(os.path.join(mbase, '.keep'), '')
+    w(os.path.join(MF, 'plugins', 'installed_plugins.json'), json.dumps({'version': 2, 'plugins': {'px@mkt': [{'scope': 'user', 'installPath': mbase}]}}))
+    w(os.path.join(MF, 'settings.json'), json.dumps({'enabledPlugins': {'px@mkt': True}}))
+    ml = []
+    for i in range(2):
+        k = dict(sessionId='m%d' % i, cwd='/w')
+        ts = '2026-12-20T1%d:00:00Z' % i
+        ml += [dict(type='user', timestamp=ts, uuid='m%du' % i, message=dict(role='user', content='안녕 %d' % i), **k),
+               dict(type='attachment', timestamp=ts, uuid='m%da' % i, attachment=dict(type='skill_listing', content='- px:alpha: 아주 긴 설명 ' * 20 + '\n- px:beta: 설명'), **k),
+               dict(type='assistant', timestamp=ts, uuid='m%db' % i, message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=5000, cache_read_input_tokens=0)), **k)]
+    w(os.path.join(MF, 'projects', '-w', 'x.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in ml))
+    MENG = [sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', MF]
+    pm = subprocess.run(MENG + ['--measure', '--plan-json', '--out', os.path.join(root, 'pm.json')] + U, capture_output=True, text=True, env=FE)
+    try:
+        pmj = json.loads(pm.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        pmj = {}
+    n40 = nlog()
+    o40 = os.path.join(root, 'o40.json')
+    p40 = subprocess.run(MENG + ['--measure', '--yes', '--expect', str(pmj.get('digest')), '--out', o40] + U, capture_output=True, text=True, env=FE)
+    m40 = (json.load(open(o40)) if os.path.exists(o40) else {}).get('measure') or {}
+    cases.append(('C40', '실측: 계획의 대상·"N번"과 실제 claude 호출 수가 같고(지문이 맞으면 실행), 잰 시각이 붙음',
+                  pmj.get('targets') == ['plugin:px'] and pmj.get('runs') == 6 and p40.returncode == 0 and nlog() - n40 == pmj.get('runs') and bool(m40.get('at')) and m40.get('base') == 5000))
+    prevm = os.path.join(root, 'prevm.json')
+    json.dump({'measure': dict(mode='alt', rounds=3, base_runs=[9000, 9000, 9000], base=9000, rows=[dict(source='plugin:px', runs=[6000, 6000, 6000], range=[3000, 3000], saved=3000, why=None)], at='2026-12-19 08:00')}, open(prevm, 'w'))
+    o41 = os.path.join(root, 'o41.json')
+    subprocess.run(MENG + ['--measure', '--yes', '--expect', str(pmj.get('digest')), '--keep', prevm, '--out', o41] + U, capture_output=True, text=True, env=dict(FE, FAKE_MODE='fail'))
+    m41 = (json.load(open(o41)) if os.path.exists(o41) else {}).get('measure') or {}
+    cases.append(('C41', '다시 잰 실측이 실패하면 앞서 잰 것(시각·값 그대로)을 지키고, 마지막 시도의 실패 까닭을 따로 남김',
+                  m41.get('at') == '2026-12-19 08:00' and m41.get('base') == 9000 and '로그인이 필요합니다' in ((m41.get('last_try') or {}).get('error') or '')))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

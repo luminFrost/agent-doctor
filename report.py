@@ -2,7 +2,25 @@
   python3 report.py <결과 json> <출력 html>
 글은 짧게, 숫자는 타일·막대, 구조는 폴더 나무, 자세한 것은 접어 둔다. 파일은 읽기만 한다."""
 import html, json, math, os, re, statistics, sys
+from datetime import datetime
 from collections import Counter
+
+
+def kat(at):
+    """엔진 시각 "2026-12-21 11:05"(이 PC 시각) → "12월 21일 오전 11:05"(앱 화면과 같은 꼴, 올해가 아니면 연도도)"""
+    m = re.match(r'(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)', str(at or ''))
+    if not m:
+        return str(at or '')
+    y, mo, d, h, mi = (int(x) for x in m.groups())
+    return '%s%d월 %d일 %s %d:%02d' % ('' if y == datetime.now().year else '%d년 ' % y, mo, d, '오전' if h < 12 else '오후', h % 12 or 12, mi)
+
+
+def lday(iso):
+    """엔진의 세계 표준시 시각 → 이 PC 날짜(YYYY-MM-DD)"""
+    try:
+        return datetime.fromisoformat(str(iso).replace('Z', '+00:00')).astimezone().strftime('%Y-%m-%d')
+    except ValueError:
+        return str(iso)[:10]
 
 
 def render(r, report_path='(이 진단서 파일 경로)'):
@@ -221,7 +239,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     </style></head><body><main>''')
 
     w('<h1>Claude Code 진단서</h1>')
-    w('<div class="lead">이 PC · 최근 %d일(%s ~ %s) · 사람 세션 %d개 · 파일은 바꾸지 않음 · 숫자는 이 PC의 대화 기록·디스크에서 센 값이 기본이고, <b>계산</b>·<b>실측</b>·<b>Claude 어림</b>은 그렇게 표시했습니다</div>' % (S['days'], S['begin'][:10], S['end'][:10], S['sessions']))
+    w('<div class="lead">이 PC · 최근 %d일(%s ~ %s) · 사람 세션 %d개 · 파일은 바꾸지 않음 · 숫자는 이 PC의 대화 기록·디스크에서 센 값이 기본이고, <b>계산</b>·<b>실측</b>·<b>Claude 어림</b>은 그렇게 표시했습니다</div>' % (S['days'], lday(S['begin']), lday(S['end']), S['sessions']))
     for n in r.get('notices') or []:
         w('<div class="notice">⚠ %s</div>' % E(str(n)))
     w('<div class="dim" style="margin:-6px 0 12px">다른 사람에게 건네기 전 확인: 펼치면 보이는 "요청" 칸에는 당신이 Claude에게 친 글이 들어 있습니다.</div>')
@@ -371,9 +389,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
             body = '%s를 끈 설정으로 잼: 줄어든 양을 확정하지 못함(%s). 잰 값 — 지금 설정 %s · 끈 설정 %s (첫 답 전 토큰)' % (
                 lab, E(m.get('why') or '이유 없음'), ' · '.join(num(x) for x in MS.get('base_runs') or [] if x) or '–', ' · '.join(num(x) for x in m.get('runs') or [] if x) or '–')
         if MS.get('error') and not MS.get('base'):
-            MEAS_HTML.append('<div class="notice"><b>실측하지 못했습니다</b>%s — %s</div>' % ((' <span class="dim">(%s)</span>' % E(MS['at'])) if MS.get('at') else '', E(MS['error'])))
+            MEAS_HTML.append('<div class="notice"><b>실측하지 못했습니다</b>%s — %s</div>' % ((' <span class="dim">(%s)</span>' % E(kat(MS['at']))) if MS.get('at') else '', E(MS['error'])))
             continue
-        MEAS_HTML.append('<div class="meas"><b>실측</b>%s — %s. 빈 폴더에서 잰 값이라 기록 중앙값과는 다릅니다.</div>' % ((' <span class="dim">(%s에 잰 값%s)</span>' % (E(MS['at']), ' · 지난 진단에서 이어 씀' if MS.get('kept') else '')) if MS.get('at') else '', body))
+        if MS.get('last_try'):
+            MEAS_HTML.append('<div class="notice">마지막으로 다시 재려던 실측(%s)은 실패했습니다: %s. 아래는 앞서 잰 값입니다.</div>' % (E(kat(MS['last_try'].get('at'))), E(MS['last_try'].get('error') or '')))
+        MEAS_HTML.append('<div class="meas"><b>실측</b>%s — %s. 빈 폴더에서 잰 값이라 기록 중앙값과는 다릅니다.</div>' % ((' <span class="dim">(%s에 잰 값%s)</span>' % (E(kat(MS['at'])), ' · 지난 진단에서 이어 씀' if MS.get('kept') else '')) if MS.get('at') else '', body))
     for x in MEAS_HTML:
         w(x)
 
@@ -563,9 +583,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         cnt = Counter(s['type'] for s in sg)
         kept = bool(RV.get('kept'))
         rc = RV.get('recheck') or {}
-        w('<h3 style="margin-top:18px">Claude 내용 분석 — 제안 %d개 %s%s</h3>' % (len(sg), (' <span class="dim" style="font-weight:400">%s에 받은 제안%s</span>' % (E(RV['at']), ' · 지난 진단에서 이어 씀' if kept else '')) if RV.get('at') else '', ' '.join(chip('%s %d' % (TYPEK.get(k, TYPEK['other'])[0], v), '#f0f2f5') for k, v in cnt.most_common())))
+        w('<h3 style="margin-top:18px">Claude 내용 분석 — 제안 %d개 %s%s</h3>' % (len(sg), (' <span class="dim" style="font-weight:400">%s에 받은 제안%s</span>' % (E(kat(RV['at'])), ' · 지난 진단에서 이어 씀' if kept else '')) if RV.get('at') else '', ' '.join(chip('%s %d' % (TYPEK.get(k, TYPEK['other'])[0], v), '#f0f2f5') for k, v in cnt.most_common())))
         if RV.get('last_try'):
-            w('<div class="notice">마지막으로 다시 받으려던 내용 분석(%s)은 실패했습니다: %s. 아래는 %s에 받은 제안입니다.</div>' % (E(RV['last_try'].get('at') or ''), E(RV['last_try'].get('error') or ''), E(RV.get('at') or '앞서')))
+            w('<div class="notice">마지막으로 다시 받으려던 내용 분석(%s)은 실패했습니다: %s. 아래는 %s에 받은 제안입니다.</div>' % (E(kat(RV['last_try'].get('at'))), E(RV['last_try'].get('error') or ''), E(kat(RV.get('at')) or '앞서')))
         if kept:
             w('<div class="notice">받은 뒤 문서가 바뀌었을 수 있어, 근거 인용을 지금 파일로 다시 확인했습니다: <b>%d개 중 %d개</b>가 지금도 있습니다.%s 파일 크기·실리는 방식은 지금 값입니다.</div>'
               % (rc.get('total', 0), rc.get('now', 0), ' <b>받은 뒤 문서가 바뀌었습니다 — 다시 분석을 권합니다.</b>' if rc.get('now', 0) < rc.get('total', 0) else ''))
@@ -586,9 +606,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                  ' <span class="warn">— 계정 지시 문서는 모든 세션에 실림(위 주의)</span>' if s['type'] == 'to_account' else '',
                  E(s.get('lose') or '') or '<span class="dim">Claude가 적지 않음</span>', E(s.get('undo') or '') or '<span class="dim">Claude가 적지 않음</span>', facts, quotes))
     elif RV is not None and RV.get('last_try'):
-        w('<div class="dim">다시 받으려던 내용 분석(%s)이 실패했습니다: %s.</div>' % (E(RV['last_try'].get('at') or ''), E(RV['last_try'].get('error') or '')))
+        w('<div class="dim">다시 받으려던 내용 분석(%s)이 실패했습니다: %s.</div>' % (E(kat(RV['last_try'].get('at'))), E(RV['last_try'].get('error') or '')))
     elif RV is not None:
-        w('<div class="dim">Claude 내용 분석을 돌렸지만%s 제안을 받지 못했습니다(%s).</div>' % ((' (%s)' % E(RV['at'])) if RV.get('at') else '', E(RV.get('error') or '제안 없음')))
+        w('<div class="dim">Claude 내용 분석을 돌렸지만%s 제안을 받지 못했습니다(%s).</div>' % ((' (%s)' % E(kat(RV['at']))) if RV.get('at') else '', E(RV.get('error') or '제안 없음')))
     else:
         w('<div class="how"><b>뜻이 같은 내용·옮길 곳까지 보려면</b> — Claude 내용 분석을 켜세요(내 문서 %d개를 Claude에게 한 번 보내 제안을 받음, 사용량이 듦). 영어·한국어로 다르게 적힌 같은 규칙처럼 글자 비교로는 못 찾는 것을 찾습니다.</div>' % tot_docs)
     w('</div>')
@@ -1000,7 +1020,7 @@ print(len(K & found))''' % sorted(keys))))
             '<div class="sh">할 일</div><ol>%s</ol>' % ''.join(todo),
             '<div class="sh">효과 <small class="dim">— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황 %s · 보라 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or ''), BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>', ''.join(MEAS_HTML),
             ''.join('<div class="meas"><b>전체 기준</b> — %s를 끄면 첫 답 전 토큰이 약 <b>%d%%</b> 줄었습니다(실측 중앙값 %s / %s%s). 위 막대의 %%는 skill·명령 목록만의 비율입니다.</div>' % (
-                E(src_label(str(m.get('source')))), round(100 * m['saved'] / MS['base']), num(m['saved']), num(MS['base']), (', %s에 잼' % E(MS['at'])) if MS.get('at') else '') for m in MEAS if m.get('saved') and MS.get('base')),
+                E(src_label(str(m.get('source')))), round(100 * m['saved'] / MS['base']), num(m['saved']), num(MS['base']), (', %s에 잼' % E(kat(MS['at']))) if MS.get('at') else '') for m in MEAS if m.get('saved') and MS.get('base')),
             '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
             '<li>큰 숫자 %d개는 <a href="#trust">직접 세어 볼 수 있음</a> · <a href="#trust">이 진단이 보지 못하는 것</a></li></ul></div>' % (S['days'], S['sessions'], len(RC)),
             '<h2 class="apx">부록 — 근거와 자세한 내용</h2>']

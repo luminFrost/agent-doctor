@@ -289,7 +289,7 @@ def main():
     R48b['review'] = dict(suggestions=[], error='claude 명령을 찾지 못했습니다(찾아본 곳: PATH)', skipped=[], at='2026-12-22 08:00')
     h48b = report.render(R48b, out)
     cases.append(('R48', '실측·내용 분석은 받은 날짜·시각을 보이고, 실패하면 그 까닭을 보임',
-                  '2026-12-21 11:05에 받은' in h48 and '2026-12-20 09:30에 잰' in h48 and 'claude 명령을 찾지 못했습니다' in h48b and '2026-12-22 08:00' in h48b))
+                  '12월 21일 오전 11:05에 받은' in h48 and '12월 20일 오전 9:30에 잰' in h48 and 'claude 명령을 찾지 못했습니다' in h48b and '12월 22일 오전 8:00' in h48b))
     R49 = copy.deepcopy(R4)
     R49['review'] = dict(at='2026-12-21 11:05', kept=True, recheck=dict(total=2, now=1), dropped_quotes=0, skipped=[], suggestions=[dict(type='merge', title='합치기', why='w', change='c', effect='e', lose='', undo='',
                          quotes=[dict(file=s1, text='남아 있는 인용 문장입니다', now=True), dict(file=s1, text='지워진 인용 문장입니다', now=False)])])
@@ -299,7 +299,7 @@ def main():
     R50 = copy.deepcopy(R49)
     R50['review']['last_try'] = dict(at='2026-12-23 09:00', error='claude -p가 실패했습니다(종료 코드 1): 로그인이 필요합니다')
     h50 = report.render(R50, out)
-    cases.append(('R50', '다시 받은 내용 분석이 실패했으면 그 시각·까닭과, 아래는 앞서 받은 것이라고 밝힘', '2026-12-23 09:00' in h50 and '로그인이 필요합니다' in h50 and '2026-12-21 11:05' in h50))
+    cases.append(('R50', '다시 받은 내용 분석이 실패했으면 그 시각·까닭과, 아래는 앞서 받은 것이라고 밝힘', '12월 23일 오전 9:00' in h50 and '로그인이 필요합니다' in h50 and '12월 21일 오전 11:05' in h50))
     R51 = copy.deepcopy(R4)
     R51['measure'] = dict(mode='alt', rounds=3, base_runs=[None, None, None], base=None, rows=[dict(source='plugin:pl', runs=[None, None, None], range=None, saved=None, why='측정 실행 실패: claude -p 실패(종료 코드 1): 토큰 만료')], at='2026-12-22 10:00', error='claude -p 실패(종료 코드 1): 토큰 만료')
     h51 = report.render(R51, out)
@@ -307,7 +307,19 @@ def main():
     R51b['measure'] = dict(mode='alt', rounds=3, base_runs=[10000, 10000, 10000], base=10000, rows=[dict(source='plugin:pl', runs=[7000, 7000, 7000], range=[3000, 3000], saved=3000, why=None)], at='2026-12-20 09:30')
     h51b = report.render(R51b, out)
     cases.append(('R51', '실측이 실패했으면 "실측하지 못했습니다"와 까닭(잰 값이라 하지 않음), 성공한 실측의 전체 기준 줄에는 잰 날짜',
-                  '실측하지 못했습니다' in h51 and '토큰 만료' in h51 and '에 잰 값' not in h51 and '전체 기준' in h51b and '2026-12-20 09:30' in h51b.split('전체 기준')[1][:400]))
+                  '실측하지 못했습니다' in h51 and '토큰 만료' in h51 and '에 잰 값' not in h51 and '전체 기준' in h51b and '12월 20일 오전 9:30' in h51b.split('전체 기준')[1][:400]))
+    R52 = copy.deepcopy(R51b)
+    R52['measure']['last_try'] = dict(at='2026-12-23 14:10', error='claude -p 실패(종료 코드 1): 토큰 만료')
+    R52['measure']['kept'] = True
+    h52 = report.render(R52, out)
+    cases.append(('R52', '다시 잰 실측이 실패했으면 진단서에도 그 시각·까닭과, 보이는 값은 앞서 잰 것이라고 밝힘', '토큰 만료' in h52 and '12월 23일 오후 2:10' in h52 and '12월 20일 오전 9:30에 잰' in h52))
+    R53 = copy.deepcopy(R4)
+    R53['scan']['begin'], R53['scan']['end'] = '2026-11-22T20:00:00+00:00', '2026-12-22T20:00:00+00:00'
+    os.environ['TZ'] = 'Asia/Seoul'
+    import time as _tm
+    _tm.tzset()
+    h53 = report.render(R53, out)
+    cases.append(('R53', '진단서 머리의 기간은 이 PC 날짜로(세계 표준시 20시 = 서울 다음 날 5시)', '2026-11-23 ~ 2026-12-23' in h53))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
