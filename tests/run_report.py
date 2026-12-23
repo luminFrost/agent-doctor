@@ -548,6 +548,14 @@ def main():
     svgt73 = re.sub(r'aria-label="[^"]*"', '', c1s)
     lab73 = (re.search(r'aria-label="([^"]*)"', c1s) or re.search('(x)', 'x')).group(1)
     cases.append(('R88', '그림 ①의 "효과 아님"은 그림 글자와 화면 읽기 설명 둘 다에', '효과 아님' in svgt73 and '효과 아님' in lab73))
+    R89 = copy.deepcopy(R74)
+    for x in R89['scan']['listing_series']:
+        x['day'] = None
+    try:
+        h89 = report.render(R89, out); ok89 = '날짜 모름' in h89 and h89.rstrip().endswith('</html>')
+    except Exception as ex:
+        ok89 = False; print('  R89 오류:', repr(ex))
+    cases.append(('R89', '목록 날짜가 비어 있어도 진단서가 멈추지 않고 "날짜 모름"', ok89))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
