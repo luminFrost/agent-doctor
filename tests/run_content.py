@@ -468,6 +468,18 @@ def main():
     cases.append(('C54', '한 세션에 목록이 여러 번 실리면 마지막 목록 하나만 셈(합치지 않음): 항목 4·글자·이름만 1, 상한 정보에 글자 중앙값',
                   len(ser54) == 1 and ser54[0].get('items') == 4 and ser54[0].get('chars') == want_chars and ser54[0].get('name_only') == 1
                   and (S54.get('start_size') or {}).get('skills_median') == 4 and cap54.get('chars_median') == want_chars))
+    DL = os.path.join(root, 'deltalist')
+    kd = dict(sessionId='d', cwd='/w')
+    rows56 = [dict(type='user', timestamp='2026-12-10T01:00:00Z', uuid='d1', message=dict(role='user', content='안녕'), **kd),
+              dict(type='attachment', timestamp='2026-12-10T01:00:00Z', uuid='d2', attachment=dict(type='skill_listing', isInitial=True, content='- a:x: 설명 x\n- a:y\n- b: 비'), **kd),
+              dict(type='assistant', timestamp='2026-12-10T01:00:01Z', uuid='d3', message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=900, cache_read_input_tokens=0)), **kd),
+              dict(type='attachment', timestamp='2026-12-10T02:00:00Z', uuid='d4', attachment=dict(type='skill_listing', isInitial=False, content='- new:z: 새 것\n- a:y: 이제 설명'), **kd)]
+    w(os.path.join(DL, 'projects', '-w', 'd.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in rows56))
+    S56 = D.scan(os.path.join(DL, 'projects'), 30, '2026-12-21T12:00:00Z')
+    ser56 = (S56.get('listing_series') or [{}])[0]
+    want56 = ['- a:x: 설명 x', '- b: 비', '- new:z: 새 것', '- a:y: 이제 설명']
+    cases.append(('C56', '덧붙임 목록(isInitial=false)은 마지막 전체 목록에 더함(같은 이름은 새것으로 바꿈) — 덧붙임 하나를 세션의 목록으로 보지 않음',
+                  ser56.get('items') == 4 and ser56.get('chars') == sum(len(x) + 1 for x in want56) and ser56.get('name_only') == 0))
     TZB = os.path.join(root, 'tzb')
     for i, (lst, ts) in enumerate((('- a:x: 설명\n- a:y', '2026-12-20T20:30:00Z'), ('- a:x: 설명\n- a:y: 설명', '2026-12-05T10:00:00Z'))):
         kk = dict(sessionId='t%d' % i, cwd='/w')

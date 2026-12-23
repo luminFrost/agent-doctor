@@ -301,7 +301,11 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                             lines = _list_items(str(a.get('content') or ''))     # 설명이 여러 줄인 항목도 한 항목으로
                             names = [LIST_RE.match(ln).group(1).rstrip(':') for ln in lines]
                             names += [str(x) for x in (a.get('names') or [])]
-                            R['sk'] = set(lines)   # 한 세션은 마지막에 실린 목록 하나로 셈(여러 번 실려도 합치지 않음, 사람 결정 2026-12-24)
+                            if a.get('isInitial') is False:   # 덧붙임(새로 생긴 skill만): 지금 목록에 더하고 같은 이름은 새것으로
+                                nm_new = {LIST_RE.match(ln).group(1).rstrip(':') for ln in lines}
+                                R['sk'] = {ln for ln in R['sk'] if LIST_RE.match(ln).group(1).rstrip(':') not in nm_new} | set(lines)
+                            else:
+                                R['sk'] = set(lines)   # 전체 목록: 한 세션은 마지막 전체 목록(+그 뒤 덧붙임)으로 셈, 여러 번 실려도 합치지 않음(사람 결정 2026-12-24)
                             R['skn'].update(names)
                         elif at == 'agent_listing_delta' and not side:
                             names = [str(x) for x in (a.get('addedTypes') or [])]
