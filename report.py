@@ -902,6 +902,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                % (_D.TS_RE.pattern, _D.HOOK_RE.pattern, _D.DENY_RE.pattern, _D.LIST_RE.pattern, tuple(_D.BLOCKING))
                + ''.join(inspect.getsource(f) for f in (_D.parse_ts, _D._text, _D._first_sentence, _D.parse_block, _D._line_key, _D._list_items))
                + ("P=%r;B=parse_ts(%r);N=parse_ts(%r)\n"
+                  "if not os.path.isdir(P): raise SystemExit('이 명령은 진단서를 만든 PC에서 돌려야 합니다(대화 기록 폴더가 없음: '+P+')')\n"
                   "def lines():\n  fs=glob.glob(os.path.join(glob.escape(P),'*','*.jsonl'))+glob.glob(os.path.join(glob.escape(P),'*','*','subagents','*.jsonl'))\n"
                   "  for f in sorted(fs):\n    try: fh=open(f,encoding='utf8',errors='replace')\n    except OSError: continue\n    with fh:\n     for l in fh:\n      try: e=json.loads(l)\n      except ValueError: continue\n"
                   "      if not isinstance(e,dict): continue\n      t=parse_ts(e.get('timestamp'))\n      try: k=str(_line_key(e) or l)\n      except (TypeError, AttributeError): continue\n      if t and B<=t<=N: yield e, k\n"
@@ -992,7 +993,7 @@ print(len(K & found))''' % sorted(keys))))
       '<li>"막힘 글이 이 파일에 있음"은 그 글이 든 곳일 뿐, 그 파일이 막았다는 확인은 아닙니다.</li>'
       '<li>큰 숫자 %d개는 아래 명령으로 직접 세어 볼 수 있습니다.</li></ul></div>' % (S['days'], S['sessions'], len(RC)))
     if RC:
-        w('<details><summary>숫자 직접 세어 보기 — 명령을 터미널에 붙여 넣으면 진단서와 같은 숫자가 나옵니다(엔진과 같은 판정 규칙을 담음)</summary>%s</details>' % ''.join(
+        w('<details><summary>숫자 직접 세어 보기 — 진단서를 만든 이 PC의 터미널에 붙여 넣으면 같은 숫자가 나옵니다(엔진과 같은 판정 규칙을 담음). 진단할 때 열려 있던 세션이 진단 뒤에 기록이 더 쓰이면 조금 커질 수 있습니다</summary>%s</details>' % ''.join(
             '<div style="margin-top:8px"><b>%s</b> — 진단서 값 %s</div><pre class="recount" data-want="%d">%s</pre>' % (E(lab), num(want), want, E("python3 - <<'PY'\n" + code + "\nPY"))
             for lab, want, code in RC))
     w('<details open><summary>이 진단이 보지 못하는 것</summary><ul>%s<li>AI 기록은 %s 이후만 남아 있음. 셸 명령은 쓰기 대상 경로가 보일 때만 잡음</li></ul></details>' % (''.join('<li>%s</li>' % E(k) for k in r['known_limits']), EARLY))
