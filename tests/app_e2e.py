@@ -3,7 +3,7 @@
   python3 tests/app_e2e.py              → 개발 중인 앱(app/)으로
   python3 tests/app_e2e.py --packaged   → 묶은 앱(app/release.noindex/mac-arm64/Agent Doctor.app)으로
 결과는 tests/app-e2e-report.md, 하나라도 실패하면 종료 코드 1"""
-import json, os, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -26,18 +26,39 @@ subprocess.run(['hdiutil', 'create', '-quiet', '-fs', 'HFS+', '-volname', 'Agent
 # 진단서의 실측·내용 분석 시험: 진짜 claude 대신 부른 횟수·프로세스 번호를 남기는 가짜(사용량이 들지 않음). 표시 파일이 있으면 오래 걸리는 척(멈추기 시험)
 fake = os.path.join(WORK, 'fakeclaude')
 open(fake, 'w').write(f"""#!{sys.executable}
-import json, os, sys, time
+import json, os, re, sys, time
 open(os.environ['FAKE_CLAUDE_LOG'], 'a').write('%d %s\\n' % (os.getpid(), ' '.join(sys.argv[1:4])))
 if os.path.exists(os.environ['FAKE_CLAUDE_SLOW']):
     time.sleep(60)
+if os.path.exists(os.environ['FAKE_CLAUDE_FAIL']):
+    sys.stderr.write('로그인이 필요합니다(가짜)\\n')
+    sys.exit(1)
 if 'stream-json' in sys.argv:
     print(json.dumps(dict(type='assistant', message=dict(usage=dict(input_tokens=5000)))))
 else:
-    sys.stdin.read()
-    print(json.dumps(dict(result=json.dumps(dict(suggestions=[])))))
+    prompt = sys.stdin.read()
+    sg = []
+    for m in re.finditer(r'=== 파일: (.+?) \\(종류[^\\n]*\\n(.*?)(?=\\n=== 파일: |\\Z)', prompt, re.S):   # 실제 파일의 한 줄을 인용한 제안 하나
+        line = next((l.strip().lstrip('-*# ').strip() for l in m.group(2).splitlines() if len(l.strip().lstrip('-*# ').strip()) >= 12 and '<!--' not in l and '-->' not in l), None)
+        if line:
+            sg.append(dict(type='merge', title='가짜 제안', why='w', change='c', effect='e', lose='l', undo='u', quotes=[dict(file=m.group(1), text=line)]))
+            break
+    print(json.dumps(dict(result=json.dumps(dict(suggestions=sg), ensure_ascii=False))))
 """)
 os.chmod(fake, 0o755)
-env.update(AD_CLAUDE=fake, FAKE_CLAUDE_LOG=os.path.join(WORK, 'claude-calls.log'), FAKE_CLAUDE_SLOW=os.path.join(WORK, 'claude-slow'))
+env.update(AD_CLAUDE=fake, FAKE_CLAUDE_LOG=os.path.join(WORK, 'claude-calls.log'), FAKE_CLAUDE_SLOW=os.path.join(WORK, 'claude-slow'), FAKE_CLAUDE_FAIL=os.path.join(WORK, 'claude-fail'),
+           CA_CONSENT_MS='4000')   # 동의가 사라지는 시간(시험용으로 짧게)
+# 로그인 셸 흉내: claude 위치를 묻는 명령에 가짜 claude 위치를 답한다(Finder로 연 앱이 로그인 셸에 묻는 길)
+lsh = os.path.join(WORK, 'loginshell')
+open(lsh, 'w').write('#!/bin/sh\necho "loginshell $*" >> "%s"\nprintf "%%s\\n" "AD_CLAUDE_AT=%s"\n' % (os.path.join(WORK, 'loginshell.log'), fake))
+os.chmod(lsh, 0o755)
+env.update(CA_TEST_LOGIN_SHELL=lsh)
+# 앱이 시작될 때 지난번 반쯤 만든 진단서 폴더(meta.json 없음)를 지우는지
+os.makedirs(os.path.join(data, 'diagnoses', '2000-01-01-00-00-00-000-partial'))
+open(os.path.join(data, 'diagnoses', '2000-01-01-00-00-00-000-partial', 'result.json'), 'w').write('{}')
+# 앱을 끌 때 돌던 진단(claude -p)까지 끄는지: 시험 끝에 느린 내용 분석을 걸어 두고 앱을 끈다
+quit_pid = os.path.join(WORK, 'quit-pid')
+env.update(CA_QUIT_TEST=quit_pid)
 env.update(CA_TEST_DMG=os.path.join(upd, 'new.dmg'), CA_UPDATE_TARGET=os.path.join(upd, 'apps', 'Agent Doctor.app'), CA_NO_RELAUNCH='1')
 if packaged:
     exe = os.path.join(ROOT, 'app', 'release.noindex', 'mac-arm64', 'Agent Doctor.app', 'Contents', 'MacOS', 'Agent Doctor')
@@ -54,7 +75,25 @@ for line in subprocess.run(['hdiutil', 'info'], capture_output=True, text=True).
     if m.startswith(os.path.realpath(WORK)) or m.startswith(WORK):
         subprocess.run(['hdiutil', 'detach', '-force', '-quiet', m])
 subprocess.run(['pbcopy'], input=keep_clip)
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+qp = int(open(quit_pid).read().strip() or 0) if os.path.exists(quit_pid) else 0
+t0 = time.time()
+while qp and alive(qp) and time.time() - t0 < 10:
+    time.sleep(0.2)
+ddir = os.path.join(data, 'diagnoses')
+partial = [d for d in (os.listdir(ddir) if os.path.isdir(ddir) else []) if not os.path.exists(os.path.join(ddir, d, 'meta.json'))]
+if os.path.exists(os.path.join(WORK, 'claude-slow')):
+    os.unlink(os.path.join(WORK, 'claude-slow'))
 steps = json.load(open(res)) if os.path.exists(res) else [{'id': 'A00', 'desc': '앱이 시험 결과를 남김', 'ok': False, 'note': (r.stderr or r.stdout)[-300:]}]
+steps.append({'id': 'D26', 'desc': '진단(claude -p) 중에 앱을 끄면 그 claude까지 꺼지고, 반쯤 만든 진단서 폴더가 남지 않음', 'ok': bool(qp) and not alive(qp) and not partial, 'note': f'pid {qp} 살아 있음 {alive(qp) if qp else "-"} 남은 반쪽 {partial}'})
+if packaged:
+    eng = os.path.join(ROOT, 'app', 'release.noindex', 'mac-arm64', 'Agent Doctor.app', 'Contents', 'Resources', 'engine')
+    steps.append({'id': 'D27', 'desc': '묶은 앱으로 검사·진단해도 앱 묶음 안(engine)에 캐시 파일(__pycache__)을 쓰지 않음(서명이 깨지지 않게)', 'ok': not os.path.exists(os.path.join(eng, '__pycache__')), 'note': str(os.listdir(eng))})
 steps.append({'id': 'A35', 'desc': '앱 시험이 끝나면 클립보드가 시험 전 그대로(사람이 복사해 둔 것을 덮어쓰지 않음)', 'ok': after_clip == MARK, 'note': after_clip.decode('utf8', 'replace')[:60]})
 for s in steps:
     print(f"{'통과' if s['ok'] else '실패'}  {s['id']}  {s['desc']}  {s['note'][:120]}")

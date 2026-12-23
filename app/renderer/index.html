@@ -31,7 +31,7 @@
           <h2 id="h-title">아직 검사하지 않았습니다</h2>
           <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
           <div class="note" id="h-oldver" hidden></div>
-          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 업데이트 확인·문제 알리기를 누를 때만 인터넷을 씁니다 · 진단서의 내용 분석·실측은 동의할 때만 Claude로 보냅니다</div>
+          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석·실측에 동의할 때(이때 문서가 Claude로 감)만 씁니다</div>
           <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">결과 보기</button></div>
         </div>
       </div>
@@ -111,6 +111,7 @@
           <tr><th>검사에서 빠진 프로젝트</th><td><div class="muted small">Claude Code를 쓴 프로젝트는 저절로 찾습니다. 검사 결과에 내 프로젝트가 안 보일 때만 그 폴더를 넣으세요.</div><ul class="flist" id="inc-list"></ul><button class="btn g" id="inc-add">폴더 추가…</button></td></tr>
           <tr><th>검사하지 않을 폴더</th><td><div class="muted small">보관용·예전 프로젝트처럼 결과에 나오지 않았으면 하는 폴더입니다. 고른 폴더와 그 안의 프로젝트는 검사하지 않습니다.</div><ul class="flist" id="exc-list"></ul><button class="btn g" id="exc-add">폴더 추가…</button></td></tr>
           <tr><th>모호한 표현 점검</th><td><label><input type="checkbox" id="set-vague"> 켬</label> <span class="muted small">"적절히·필요하면" 같은 기준 없는 말을 찾습니다. 맞는 비율이 절반 정도라 기본은 끔.</span></td></tr>
+          <tr><th>claude 위치</th><td><span id="claude-at" class="mono"></span> <button class="btn g" id="claude-pick">고르기…</button> <button class="btn g" id="claude-auto">자동으로 찾기</button><div class="muted small">진단서의 실측·내용 분석에 씁니다. 자동으로 못 찾으면 터미널에서 <code>which claude</code>로 본 파일을 고르세요.</div></td></tr>
           <tr><th>python3</th><td id="set-py" class="muted"></td></tr>
         </table>
       </details>

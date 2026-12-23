@@ -269,7 +269,7 @@ window.api.onProgress((p) => {
 
 const SCAN_BTNS = ['#scan-btn', '#rescan', '#scan-start'];
 async function scan() {
-  SCAN_BTNS.forEach((b) => { $(b).disabled = true; });  // 검사는 한 번에 하나
+  SCAN_BTNS.concat(['#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes']).forEach((b) => { $(b).disabled = true; });  // 검사·진단은 한 번에 하나
   go('scan');
   $('#prog-bar').style.width = '2%';
   $('#s-msg').textContent = '검사를 시작했습니다…';
@@ -278,6 +278,7 @@ async function scan() {
   $('#s-prot').hidden = true;
   const r = await window.api.scan();
   SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
+  ['#dg-make', '#dg-m-plan', '#dg-r-plan'].forEach((b) => { $(b).disabled = b === '#dg-make' && !S.python; });
   if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 홈에서 "지금 검사"를 누르세요.'; return; }
   if (!r.ok) {
     $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
@@ -300,8 +301,10 @@ function renderDiag() {
   $('#dg-open').hidden = !d;
   $('#dg-make').disabled = !S.python;
   $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${d.days || 30}일 기록` : '아직 만들지 않았습니다.';
-  $('#dg-m-at').textContent = d && d.measure_at ? `실측: ${d.measure_at}에 잰 값이 진단서에 들어 있습니다` : '';
-  $('#dg-r-at').textContent = d && d.review_at ? `내용 분석: ${d.review_at}${d.review_error ? ` — 받지 못함(${d.review_error})` : ` — 제안 ${nf(d.review_n)}개`}` : '';
+  const at = (x) => fmtNow(String(x || '').replace(' ', 'T'));
+  const lastTry = (t) => (t ? ` · 마지막 시도(${at(t.at)})는 실패: ${t.error}` : '');
+  $('#dg-m-at').textContent = d && d.measure_at ? (d.measure_error ? `실측: ${at(d.measure_at)} — 하지 못함(${d.measure_error})` : `실측: ${at(d.measure_at)}에 잰 값이 진단서에 들어 있습니다${lastTry(d.measure_last_try)}`) : '';
+  $('#dg-r-at').textContent = d && d.review_at ? `내용 분석: ${at(d.review_at)}${d.review_error ? ` — 받지 못함(${d.review_error})` : ` — 제안 ${nf(d.review_n)}개`}${lastTry(d.review_last_try)}` : '';
 }
 const localStamp = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`; };
 const DG_BTNS = ['#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes', ...SCAN_BTNS];
@@ -319,6 +322,8 @@ async function diagRun(kind) {
   dgBusy(false);
   if (r.busy) { $('#dg-msg').textContent = '이미 검사나 진단이 실행 중입니다. 끝난 뒤 다시 누르세요.'; return; }
   if (r.cancelled) { $('#dg-msg').textContent = '멈췄습니다. 만들던 진단서는 남기지 않았습니다.'; return; }
+  if (r.planChanged) { await diagPlan(kind, '계획을 본 뒤 보낼 내용이 바뀌어 보내지 않았습니다. 아래 새 계획을 확인하세요.'); return; }
+  if (r.expired) { $('#dg-msg').textContent = r.error; return; }
   if (!r.ok) {
     $('#dg-msg').textContent = '진단서를 만들지 못했습니다: ' + r.error;
     if (r.errFile) { $('#dg-err-path').textContent = r.errFile; $('#dg-err').hidden = false; $('#dg-err-open').onclick = () => window.api.showInFolder(r.errFile); }
@@ -328,17 +333,17 @@ async function diagRun(kind) {
   $('#dg-msg').textContent = `진단서를 만들었습니다(${r.secs}초). 브라우저로 열었습니다 — 다시 보려면 "진단서 열기".`;
   $('#dg-msg').dataset.dir = r.dir.split('/').pop();
 }
-async function diagPlan(kind) {
+async function diagPlan(kind, note) {
   $('#dg-plan').hidden = true;
   dgBusy(true, '계획을 세우는 중…');
   const p = await window.api.diagPlan(kind);
   dgBusy(false);
-  $('#dg-msg').textContent = '';
+  $('#dg-msg').textContent = note || '';
   if (p.busy) { $('#dg-msg').textContent = '이미 검사나 진단이 실행 중입니다.'; return; }
   if (p.cancelled) return;
   if (!p.ok) { $('#dg-msg').textContent = '계획을 세우지 못했습니다: ' + p.error; return; }
   let t = p.text.replace(/ 동의하면 --yes를 붙여 다시 실행하세요\.?/, '');
-  if (p.empty) t = '잴 플러그인이 없습니다 — 켜 둔 사용자 플러그인 중 세션마다 목록이 실리는 것이 없어 실측할 대상이 없습니다.';
+  if (p.empty) t = kind === 'measure' ? '잴 플러그인이 없습니다 — 켜 둔 사용자 플러그인 중 세션마다 목록이 실리는 것이 없어 실측할 대상이 없습니다.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
   else if (!p.claude) t = `${p.claude_error || 'claude 명령을 찾지 못했습니다'} — 그래서 지금은 실행할 수 없습니다.`;
   $('#dg-plan-t').textContent = t;
   $('#dg-yes').disabled = !p.canRun;
@@ -350,6 +355,13 @@ $('#dg-open').onclick = () => window.api.diagOpen();
 $('#dg-cancel').onclick = () => window.api.diagCancel();
 $('#dg-m-plan').onclick = () => diagPlan('measure');
 $('#dg-r-plan').onclick = () => diagPlan('review');
+function renderClaude(c) {
+  const how = { env: '환경 변수 AD_CLAUDE', pick: '직접 고름', shell: '로그인 셸에서 찾음', engine: '자동 — 진단할 때 흔한 자리에서 찾음', later: '자동 — 진단할 때 찾음' }[c.how] || '';
+  $('#claude-at').textContent = c.path ? `${c.path} (${how}${c.missing ? ' — 그 파일이 지금 없습니다' : ''})` : how;
+}
+$('#claude-pick').onclick = async () => renderClaude(await window.api.claudePick());
+$('#claude-auto').onclick = async () => renderClaude(await window.api.claudeAuto());
+$$('.side a[data-s=settings]').forEach((a) => a.addEventListener('click', async () => renderClaude(await window.api.claudeInfo())));
 $('#dg-no').onclick = () => { $('#dg-plan').hidden = true; window.api.diagPlanClear(); };
 
 load();

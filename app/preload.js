@@ -24,4 +24,7 @@ contextBridge.exposeInMainWorld('api', {
   diagCancel: () => ipcRenderer.invoke('diag-cancel'),
   diagOpen: () => ipcRenderer.invoke('diag-open'),
   diagPlanClear: () => ipcRenderer.invoke('diag-plan-clear'),
+  claudeInfo: () => ipcRenderer.invoke('claude-info'),
+  claudePick: () => ipcRenderer.invoke('claude-pick'),
+  claudeAuto: () => ipcRenderer.invoke('claude-auto'),
 });
