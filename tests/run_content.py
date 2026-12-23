@@ -397,6 +397,12 @@ def main():
         dict(type='assistant', timestamp='2026-12-19T20:00:01Z', uuid='q2', sessionId='q', cwd='/w', message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=100, cache_read_input_tokens=0)))]))
     p45 = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', C45, '--out', os.path.join(root, 'o45.json')] + U, capture_output=True, text=True, env=dict(os.environ, TZ='Asia/Seoul'))
     cases.append(('C45', '"대화 기록은 ~부터만" 알림 날짜는 이 PC 날짜(세계 표준시 19일 20시 = 서울 20일)', '대화 기록은 2026-12-20부터만' in p45.stdout))
+    # ---- 검증 4회차 고침: 계획 글
+    pj46 = json.loads((subprocess.run(MENG + ['--measure', '--plan-json', '--out', os.path.join(root, 'p46.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
+    cases.append(('C46', '실측 계획은 내부 이름(plugin:px) 대신 사람이 읽는 이름("px 플러그인")', 'px 플러그인' in (pj46.get('text') or '') and 'plugin:px' not in (pj46.get('text') or '')))
+    pj47 = json.loads((subprocess.run(ENG + ['--review', '--plan-json', '--out', os.path.join(root, 'p47.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
+    t47 = pj47.get('text') or ''
+    cases.append(('C47', '내용 분석 계획은 문서 글자 수와 보내는 글 전체(지시문 포함)를 나눠 적음', isinstance(pj47.get('doc_chars'), int) and ('문서 약 %s자' % format(pj47['doc_chars'], ',')) in t47 and ('보내는 글 약 %s자' % format(pj47.get('chars', 0), ',')) in t47))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:
