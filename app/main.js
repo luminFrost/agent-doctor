@@ -567,7 +567,7 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
 function createWindow() {
   win = new BrowserWindow({
     width: 1120, height: 760, minWidth: 900, minHeight: 600, title: 'AI 설정 진단',
-    show: !process.argv.some((a) => a.startsWith('--selftest') || a.startsWith('--killtest')),
+    show: !process.argv.some((a) => a.startsWith('--selftest') || a.startsWith('--killtest') || a.startsWith('--shellquit')),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   // 앱 창은 앱 화면만 보인다: 링크를 눌러도 창이 바깥 사이트로 넘어가지 않고, 주소는 기본 브라우저로 연다(바깥 페이지가 앱 기능을 부를 수 없게)
@@ -1036,7 +1036,7 @@ async function selftest(outFile) {
     await js('document.querySelector("#dg-r-plan").click()');
     await wait('!document.querySelector("#dg-plan").hidden && !document.querySelector("#dg-yes").disabled', 60000);
     await js('document.querySelector("#dg-yes").click()');
-    await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다") || document.querySelector("#dg-msg").textContent.includes("못했습니다")', 120000);
+    await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다") || document.querySelector("#dg-msg").textContent.includes("못했습니다") || document.querySelector("#dg-msg").textContent.includes("실패했습니다")', 120000);
     fs.unlinkSync(process.env.FAKE_CLAUDE_FAIL);
     const d18 = state().diag || {};
     const r18 = d18.dir ? JSON.parse(fs.readFileSync(path.join(d18.dir, 'result.json'), 'utf8')) : {};
@@ -1090,6 +1090,7 @@ async function selftest(outFile) {
     const shCount = () => { try { return fs.readFileSync(path.join(path.dirname(process.env.CA_TEST_LOGIN_SHELL), 'loginshell.log'), 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
     for (let i = 0; i < 100 && shellProcs.size; i += 1) await new Promise((r) => setTimeout(r, 100));  // 설정 화면을 열 때 시작된 물음이 끝난 뒤에 센다
     await new Promise((r) => setTimeout(r, 300));
+    Object.keys(shellCache).forEach((k) => delete shellCache[k]);  // 기억한 셸 답을 비운다 — 고른 뒤에 셸에 다시 물으면 새 셸이 떠서 잡히게(헛통과 막기)
     const sh37 = shCount();
     const pk = await js('window.api.diagPlan("review")');
     ok('D20', '설정 → claude 위치 "고르기…"로 고른 claude를 저장하고 진단이 그것을 씀(셸이 답하는 것과 다른 파일)', setTxt.includes('직접 고름') && pk.claude === fake2 && (readJSON(CONFIG, {}) || {}).claude_path === fake2, `${setTxt} | ${pk.claude}`);
@@ -1190,6 +1191,21 @@ async function selftest(outFile) {
     const priv = await js('document.querySelector("#h-privacy").textContent');
     ok('D25', '홈 안내: 밖으로 보내지 않음, 인터넷은 업데이트·문제 알리기와 동의한 내용 분석·실측 때만(앞뒤가 어긋나지 않음)', priv.includes('밖으로 보내지 않습니다') && priv.includes('동의할 때') && !priv.includes('누를 때만 인터넷을 씁니다'), priv);
     await js('document.querySelector(".side a[data-s=diag]").click()');
+    // 실측이 실패하면 맨 위 안내도 "실측은 실패했습니다"와 할 일(실측 대상이 있는 가짜 홈으로)
+    const keepHome = process.env.CA_ENGINE_HOME;
+    process.env.CA_ENGINE_HOME = process.env.CA_TEST_MEASURE_HOME;
+    fs.writeFileSync(process.env.FAKE_CLAUDE_FAIL, '1');
+    await js('document.querySelector(".side a[data-s=diag]").click()');
+    await js('document.querySelector("#dg-no").click(); document.querySelector("#dg-plan-t").textContent = ""');
+    await js('document.querySelector("#dg-m-plan").click()');
+    const mplan = await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.includes("실측 계획") && !document.querySelector("#dg-yes").disabled', 60000);
+    const c40 = calls().length;
+    await js('document.querySelector("#dg-yes").click()');
+    await wait('document.querySelector("#dg-msg").textContent.includes("실패했습니다") || document.querySelector("#dg-msg").textContent.includes("만들었습니다") || document.querySelector("#dg-msg").textContent.includes("못했습니다")', 120000);
+    const m40 = await js('document.querySelector("#dg-msg").textContent');
+    fs.unlinkSync(process.env.FAKE_CLAUDE_FAIL);
+    process.env.CA_ENGINE_HOME = keepHome;
+    ok('D40', '동의한 실측이 실패하면(claude 실패) 화면 맨 위에 "실측은 실패했습니다"·까닭·할 일(로그인 확인)', mplan && calls().length > c40 && m40.includes('실측은 실패했습니다') && m40.includes('로그인이 필요합니다') && m40.includes('로그인돼 있는지'), `계획 ${mplan} claude ${c40}→${calls().length} | ${m40.slice(0, 160)}`);
     const wrap = await js('({ wb: getComputedStyle(document.body).wordBreak, ws: getComputedStyle(document.querySelector("#dg-m-plan")).whiteSpace, h: document.querySelector("#dg-m-plan").getBoundingClientRect().height, lh: parseFloat(getComputedStyle(document.querySelector("#dg-m-plan")).lineHeight) || 21 })');
     ok('D14', '앱 글도 한글은 띄어쓰기에서만 줄을 넘기고(keep-all), 단추 글자는 한 줄', wrap.wb === 'keep-all' && wrap.ws === 'nowrap' && wrap.h < wrap.lh * 2 + 4, JSON.stringify(wrap));
   } catch (e) {

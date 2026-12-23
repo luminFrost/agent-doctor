@@ -400,9 +400,12 @@ def main():
     # ---- 검증 4회차 고침: 계획 글
     pj46 = json.loads((subprocess.run(MENG + ['--measure', '--plan-json', '--out', os.path.join(root, 'p46.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
     cases.append(('C46', '실측 계획은 내부 이름(plugin:px) 대신 사람이 읽는 이름("px 플러그인")', 'px 플러그인' in (pj46.get('text') or '') and 'plugin:px' not in (pj46.get('text') or '')))
-    pj47 = json.loads((subprocess.run(ENG + ['--review', '--plan-json', '--out', os.path.join(root, 'p47.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
+    acct = '- 사람에게 보이는 답은 모두 한국어로 쓴다.\n- 커밋하기 전에 시험을 모두 돌린다.\n'
+    w(os.path.join(MF, 'CLAUDE.md'), acct)   # 계정 지시 문서 하나(주석 없음) — 문서 글자 수를 따로 셀 수 있게
+    pj47 = json.loads((subprocess.run(MENG + ['--review', '--plan-json', '--out', os.path.join(root, 'p47.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
     t47 = pj47.get('text') or ''
-    cases.append(('C47', '내용 분석 계획은 문서 글자 수와 보내는 글 전체(지시문 포함)를 나눠 적음', isinstance(pj47.get('doc_chars'), int) and ('문서 약 %s자' % format(pj47['doc_chars'], ',')) in t47 and ('보내는 글 약 %s자' % format(pj47.get('chars', 0), ',')) in t47))
+    cases.append(('C47', '내용 분석 계획은 문서 글자 수(따로 센 값과 같음)와 지시문을 더한 보내는 글 전체를 나눠 적음',
+                  pj47.get('docs') == 1 and pj47.get('doc_chars') == len(acct) and pj47.get('chars', 0) > len(acct) and ('문서 약 %s자' % format(len(acct), ',')) in t47 and ('보내는 글 약 %s자' % format(pj47.get('chars', 0), ',')) in t47))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

@@ -64,6 +64,25 @@ os.chmod(mid, 0o755)
 env.update(CA_TEST_SLOW_SHELL=slow, CA_TEST_MID_SHELL=mid, CA_TEST_SLOW_FLAG=slow_flag)
 # 시험이 이 PC의 진짜 claude(/opt/homebrew 등)를 찾지 않게: PATH를 좁히고 엔진의 흔한 자리 찾기를 비운다
 env.update(PATH='/usr/bin:/bin:/usr/sbin:/sbin', AD_CLAUDE_PLACES='')
+# 실측 대상이 있는 가짜 홈(사용자 범위로 켠 플러그인 + 세션 시작 목록 기록) — 실측 실패 안내 시험(D40)
+import datetime as _dt
+mh = os.path.join(WORK, 'mhome')
+mc = os.path.join(mh, '.claude')
+mb = os.path.join(mc, 'plugins', 'cache', 'mkt', 'px', '1.0')
+os.makedirs(mb)
+open(os.path.join(mb, '.keep'), 'w').close()
+open(os.path.join(mc, 'plugins', 'installed_plugins.json'), 'w').write(json.dumps({'version': 2, 'plugins': {'px@mkt': [{'scope': 'user', 'installPath': mb}]}}))
+open(os.path.join(mc, 'settings.json'), 'w').write(json.dumps({'enabledPlugins': {'px@mkt': True}}))
+os.makedirs(os.path.join(mc, 'projects', '-w'))
+mrows = []
+for i in range(2):
+    ts = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=1, hours=i)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    k = dict(sessionId='m%d' % i, cwd='/w')
+    mrows += [dict(type='user', timestamp=ts, uuid='m%du' % i, message=dict(role='user', content='안녕 %d' % i), **k),
+              dict(type='attachment', timestamp=ts, uuid='m%da' % i, attachment=dict(type='skill_listing', content='- px:alpha: 아주 긴 설명 ' * 20 + '\n- px:beta: 설명'), **k),
+              dict(type='assistant', timestamp=ts, uuid='m%db' % i, message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=5000, cache_read_input_tokens=0)), **k)]
+open(os.path.join(mc, 'projects', '-w', 'x.jsonl'), 'w').write('\n'.join(json.dumps(x, ensure_ascii=False) for x in mrows))
+env.update(CA_TEST_MEASURE_HOME=mh)
 # 앱이 시작될 때 지난번 반쯤 만든 진단서 폴더(meta.json 없음)를 지우는지
 os.makedirs(os.path.join(data, 'diagnoses', '2000-01-01-00-00-00-000-partial'))
 open(os.path.join(data, 'diagnoses', '2000-01-01-00-00-00-000-partial', 'result.json'), 'w').write('{}')
