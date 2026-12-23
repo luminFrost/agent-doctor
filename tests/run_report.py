@@ -320,6 +320,14 @@ def main():
     _tm.tzset()
     h53 = report.render(R53, out)
     cases.append(('R53', '진단서 머리의 기간은 이 PC 날짜로(세계 표준시 20시 = 서울 다음 날 5시)', '2026-11-23 ~ 2026-12-23' in h53))
+    R54 = copy.deepcopy(R4)
+    R54['review'] = dict(at='2026-12-21 11:05', kept=True, recheck=dict(total=0, now=0), suggestions=[], skipped=[], last_try=dict(at='2026-12-23 09:00', error='로그인이 필요합니다'))
+    h54 = report.render(R54, out)
+    cases.append(('R54', '앞서 받은 내용 분석이 제안 0개이고 다시 분석이 실패하면, 실패와 함께 앞서 받은 시각·제안 없음도 밝힘', '로그인이 필요합니다' in h54 and '12월 21일 오전 11:05' in h54 and '제안이 없었습니다' in h54))
+    R55 = copy.deepcopy(R4)
+    R55['scan']['coverage']['earliest_log'] = '2026-12-19T20:00:00+00:00'
+    h55 = report.render(R55, out)
+    cases.append(('R55', '진단서의 "기록은 ~ 이후" 날짜도 이 PC 날짜', '2026-12-20' in h55 and '2026-12-19' not in h55))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

@@ -371,6 +371,32 @@ def main():
     m41 = (json.load(open(o41)) if os.path.exists(o41) else {}).get('measure') or {}
     cases.append(('C41', '다시 잰 실측이 실패하면 앞서 잰 것(시각·값 그대로)을 지키고, 마지막 시도의 실패 까닭을 따로 남김',
                   m41.get('at') == '2026-12-19 08:00' and m41.get('base') == 9000 and '로그인이 필요합니다' in ((m41.get('last_try') or {}).get('error') or '')))
+    # ---- 검증 3회차 고침
+    noexe = os.path.join(root, 'not-executable-claude')
+    w(noexe, 'x')
+    os.chmod(noexe, 0o644)
+    p43 = subprocess.run(ENG + ['--review', '--yes', '--out', os.path.join(root, 'o43.json')] + U, capture_output=True, text=True, env=dict(os.environ, AD_CLAUDE=noexe))
+    cases.append(('C43', '고른 claude 파일이 있지만 실행할 수 없으면 "실행할 수 없습니다"(없다고 하지 않음)', p43.returncode != 0 and '실행할 수 없습니다' in p43.stderr and '없습니다:' not in p43.stderr.replace('실행할 수 없습니다', '')))
+    keep_env = {k: os.environ.get(k) for k in ('PATH', 'AD_CLAUDE', 'AD_CLAUDE_PLACES')}
+    try:
+        os.environ.update(PATH='/usr/bin:/bin', AD_CLAUDE_PLACES='')
+        os.environ.pop('AD_CLAUDE', None)
+        f44 = D.find_claude()
+        os.environ['AD_CLAUDE_PLACES'] = nv
+        f44b = D.find_claude()
+    finally:
+        for k, v in keep_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    cases.append(('C44', '시험용 AD_CLAUDE_PLACES로 찾을 자리를 바꿀 수 있음(비우면 이 PC의 /opt/homebrew 등 진짜 claude를 찾지 않음)', f44 is None and f44b == nv))
+    C45 = os.path.join(root, 'c45')
+    w(os.path.join(C45, 'projects', '-w', 'x.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in [
+        dict(type='user', timestamp='2026-12-19T20:00:00Z', uuid='q1', sessionId='q', cwd='/w', message=dict(role='user', content='안녕')),
+        dict(type='assistant', timestamp='2026-12-19T20:00:01Z', uuid='q2', sessionId='q', cwd='/w', message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=100, cache_read_input_tokens=0)))]))
+    p45 = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', C45, '--out', os.path.join(root, 'o45.json')] + U, capture_output=True, text=True, env=dict(os.environ, TZ='Asia/Seoul'))
+    cases.append(('C45', '"대화 기록은 ~부터만" 알림 날짜는 이 PC 날짜(세계 표준시 19일 20시 = 서울 20일)', '대화 기록은 2026-12-20부터만' in p45.stdout))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

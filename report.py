@@ -30,7 +30,7 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     Z, F = S['start_size'], T['files']
     E = html.escape
     HOME = os.path.expanduser('~')
-    EARLY = (S['coverage'].get('earliest_log') or '?')[:10]
+    EARLY = lday(S['coverage'].get('earliest_log')) if S['coverage'].get('earliest_log') else '?'
 
 
     def short(p):
@@ -606,7 +606,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                  ' <span class="warn">— 계정 지시 문서는 모든 세션에 실림(위 주의)</span>' if s['type'] == 'to_account' else '',
                  E(s.get('lose') or '') or '<span class="dim">Claude가 적지 않음</span>', E(s.get('undo') or '') or '<span class="dim">Claude가 적지 않음</span>', facts, quotes))
     elif RV is not None and RV.get('last_try'):
-        w('<div class="dim">다시 받으려던 내용 분석(%s)이 실패했습니다: %s.</div>' % (E(kat(RV['last_try'].get('at'))), E(RV['last_try'].get('error') or '')))
+        w('<div class="dim">다시 받으려던 내용 분석(%s)이 실패했습니다: %s.%s</div>' % (E(kat(RV['last_try'].get('at'))), E(RV['last_try'].get('error') or ''),
+          (' 앞서 %s에 받은 내용 분석에는 제안이 없었습니다.' % E(kat(RV['at']))) if RV.get('at') and not RV.get('error') else ''))
     elif RV is not None:
         w('<div class="dim">Claude 내용 분석을 돌렸지만%s 제안을 받지 못했습니다(%s).</div>' % ((' (%s)' % E(kat(RV['at']))) if RV.get('at') else '', E(RV.get('error') or '제안 없음')))
     else:

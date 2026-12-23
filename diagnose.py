@@ -986,7 +986,9 @@ def review_prompt(R):
 
 
 def claude_places():
-    """PATH 밖의 흔한 claude 설치 자리(Finder로 연 앱은 PATH가 /usr/bin:/bin 정도라 따로 본다)"""
+    """PATH 밖의 흔한 claude 설치 자리(Finder로 연 앱은 PATH가 /usr/bin:/bin 정도라 따로 본다). AD_CLAUDE_PLACES(콜론 목록)를 주면 그것만(시험용)"""
+    if os.environ.get('AD_CLAUDE_PLACES') is not None:
+        return [x for x in os.environ['AD_CLAUDE_PLACES'].split(':') if x]
     h = os.path.expanduser('~')
     fixed = [os.path.join(h, *p, 'claude') for p in (('.local', 'bin'), ('.claude', 'local'), ('.npm-global', 'bin'), ('.volta', 'bin'), ('.bun', 'bin'),
                                                        ('Library', 'pnpm'), ('.local', 'share', 'pnpm'))] + ['/opt/homebrew/bin/claude', '/usr/local/bin/claude']
@@ -1015,6 +1017,8 @@ NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.loc
 def no_claude_msg():
     """claude를 못 찾은 까닭: 고른 파일(AD_CLAUDE)이 없으면 그것만, 아니면 찾아본 곳"""
     e = os.environ.get('AD_CLAUDE')
+    if e and os.path.isfile(e):
+        return '고른 claude 파일을 실행할 수 없습니다(실행 권한 없음): %s — 앱의 설정 → 고급 설정 → claude 위치에서 claude 명령 파일을 다시 고르세요' % e
     return ('고른 claude 파일이 없습니다: %s — 앱의 설정 → 고급 설정 → claude 위치에서 다시 고르거나 "자동으로 찾기"를 누르세요' % e) if e else NO_CLAUDE
 LAST_CLAUDE_ERR = {'msg': None}   # 실측 실행의 마지막 실패 까닭(결과에 남긴다)
 
@@ -1535,7 +1539,7 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
     cache = {} if cache is None else cache
     app_usage = app_usage or {}
     cov = S['coverage']
-    span = None if cov.get('window_covered') else '대화 기록은 %s부터만 있어 요청한 %d일을 다 덮지 못함' % ((cov.get('earliest_log') or '?')[:10], S['days'])
+    span = None if cov.get('window_covered') else '대화 기록은 %s부터만 있어 요청한 %d일을 다 덮지 못함' % (local_day(cov.get('earliest_log')), S['days'])
     rx = []
     groups = defaultdict(list)
     for b in S['blocks']:
@@ -1794,7 +1798,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     if not cov.get('listings'):
         head.append('이 기록에는 세션 시작 목록이 남아 있지 않아, 무엇이 실렸는지(부른 기록 없는 플러그인·연결)를 알 수 없습니다.')
     if not cov.get('window_covered'):
-        head.append('대화 기록은 %s부터만 있습니다. 요청한 %d일보다 짧습니다.' % ((cov.get('earliest_log') or '?')[:10], days))
+        head.append('대화 기록은 %s부터만 있습니다. 요청한 %d일보다 짧습니다.' % (local_day(cov.get('earliest_log')), days))
     if S['all_program']:
         head.append('모든 세션이 프로그램(SDK 등)이 띄운 것이라 사람 세션 기준 숫자를 낼 수 없습니다. SDK 코드 안의 hook·설정은 이 기록으로 알 수 없습니다.')
     if not hist:
@@ -1848,6 +1852,14 @@ def watch_parent():
         except OSError:
             os._exit(143)
     threading.Thread(target=run, daemon=True).start()
+
+
+def local_day(iso):
+    """세계 표준시 시각 → 이 PC 날짜(YYYY-MM-DD)"""
+    try:
+        return datetime.fromisoformat(str(iso).replace('Z', '+00:00')).astimezone().strftime('%Y-%m-%d')
+    except ValueError:
+        return str(iso or '?')[:10]
 
 
 def failed_part(kind, v):
