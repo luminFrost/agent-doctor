@@ -200,15 +200,15 @@ def main():
     h29 = report.render(R29, out)
     cases.append(('R29', '번갈아 실측은 짝마다 줄어든 양의 범위와 중앙값', '4,000~9,900토큰' in h29 and '중앙값 7,100' in h29))
     St = R['scan']
-    tiles = re.findall(r'<div class="tile[^"]*"><b>([^<]*)</b>', h)
-    want_t = [('%.1f만' % (St['start_median'] / 10000)) if St.get('start_median') else '–', str(St['start_size']['skills_median']),
-              str(sum(x['count'] for x in R['rx'] if x['kind'] == 'block')), str(sum(x['count'] for x in R['rx'] if x['kind'] == 'answer_block')), str(sum(1 for x in R['rx'] if x['kind'] == 'idle'))]
+    tiles = re.findall(r'<b class="tv">([^<]*)</b>', h)
+    want_t = [('%.1f만' % (St['start_median'] / 10000)) if St.get('start_median') else '–',
+              format(sum(x['count'] for x in R['rx'] if x['kind'] == 'block'), ','), format(sum(x['count'] for x in R['rx'] if x['kind'] == 'answer_block'), ','), str(sum(1 for x in R['rx'] if x['kind'] == 'idle'))]
     ps0 = St['start_size']['per_source']['plugin:pl']
     want_pct = min(100, round(100 * ps0['chars_all'] / St['start_size']['skill_chars_median']))
     runs_pl = sum(hh['runs']['runs'] for hh in R['structure']['hook_list'] if hh['plugin'] == 'pl')
-    one = re.search(r'<div class="one">(.*?)</div>', h, re.S).group(1)
-    cases.append(('R30', '진단서 숫자 = 결과 값(넓힘): 타일 다섯, 결론 비율·훅 실행 수, 할 일의 줄어드는 글자',
-                  tiles == want_t and ('%d%%가 pl' % want_pct) in one and ('훅이 <b>%d번</b>' % runs_pl) in one and ('−%s자' % format(ps0['chars_all'], ',')) in h.split('id="sum"')[1].split('class="apx"')[0]))
+    one = re.search(r'<div class="one-detail">(.*?)</div>', h, re.S).group(1)
+    cases.append(('R30', '진단서 숫자 = 결과 값(넓힘): "지금 상태" 칸 넷, 결론 비율·훅 실행 수, 할 일의 줄어드는 글자',
+                  tiles == want_t and ('%d%%가 pl' % want_pct) in one and ('훅이 <b>%d번</b>' % runs_pl) in one and ('차지하는 몫 <b>%s자</b>' % format(ps0['chars_all'], ',')) in h.split('id="sum"')[1].split('class="apx"')[0]))
     if tiles != want_t:
         print('  타일:', tiles, want_t)
     # ── 검증 3회차 지적
@@ -219,10 +219,10 @@ def main():
     summ = h.split('id="sum"')[1].split('class="apx"')[0]
     cases.append(('R32', '횟수의 범위를 밝힘: 막힘·훅 실행·부른 기록은 프로그램 세션·하위 에이전트까지 모든 기록', '하위 에이전트' in summ and '모든 기록' in summ))
     s29 = h29.split('id="sum"')[1].split('class="apx"')[0]
-    cases.append(('R33', '효과를 전체 기준으로 한 줄(실측: 첫 답 전 토큰 중 몇 %가 줄었나)', '전체 기준' in s29 and '%d%%' % round(100 * 7100 / 44000) in s29))
+    cases.append(('R33', '효과를 전체 기준으로(실측: 첫 답 전 토큰 중 몇 %가 줄었나) — 맨 위 큰 칸', ('<div class="kv">−%d%%</div>' % round(100 * 7100 / 44000)) in s29))
     cases.append(('R34', '"할 일" 줄마다 잃는 것과 되돌리기', summ.count('잃는 것') >= 1 and summ.count('되돌리기') >= 1 and all(('잃는 것' in li and '되돌리기' in li) for li in re.findall(r'<li><a href="#opt\d">.*?</li>', summ))))
     gl = re.search(r'<details class="gl">.*?</details>', h, re.S).group(0)
-    cases.append(('R35', '낱말 풀이에 앱 기록·중앙값·실측·사분면, 결론에 1위 플러그인의 설명', all(x in gl for x in ('앱 기록', '중앙값', '실측', '사분면')) and '시험용 플러그인 설명' in summ))
+    cases.append(('R35', '낱말 풀이에 앱 기록·중앙값·실측·사분면, 결론에 1위 플러그인의 설명', all(x in gl for x in ('앱 기록', '중앙값', '실측', '사분면')) and '시험용 플러그인 설명' in h))
     pr = re.search(r'<pre id="ho">(.*?)</pre>', h, re.S).group(1)
     cases.append(('R36', '붙여 넣을 글은 실제 절 이름("한눈에")과 실제 개선안 개수', '한눈에' in pr and '"결론"' not in pr and ('개선안 1·2' not in pr if len(re.findall(r'id="opt\d"', h)) < 2 else True)))
     R36 = copy.deepcopy(R)
@@ -237,8 +237,8 @@ def main():
     R38['structure']['plugins'].append(dict(name='zz', on=True, ids=['zz@m'], paths=['/없는/zz'], kinds={'skill': 9}, mcp=0, hooks=0, files={}, mcp_names=[]))
     R38['scan']['start_size']['per_source']['plugin:zz'] = dict(skills=9, agents=0, chars=30, chars_all=1, tools=0, sessions=1)   # 한 세션에만 크게
     h38 = report.render(R38, out)
-    tile2 = re.findall(r'<div class="tile[^"]*"><b>[^<]*</b><span>([^<]*)</span>', h38)[1]
-    cases.append(('R38', '맨 위 타일과 결론의 1위는 같은 기준(모든 목록 세션 기준)', '(pl ' in tile2 and 'zz' not in tile2 and '가 pl 플러그인' in h38))
+    one38 = (re.search(r'<div class="one">(.*?)</div>', h38[h38.find('id="sum"'):], re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R38', '맨 위 결론의 1위는 모든 목록 세션 기준(한 세션에만 큰 것에 흔들리지 않음), 부록 결론도 같은 1위', 'pl 플러그인' in one38 and 'zz' not in one38 and '가 pl 플러그인' in h38))
     PJD = os.path.join(P['C'], 'projects')
     os.makedirs(os.path.join(PJD, 'dir.jsonl', 'x'), exist_ok=True)                     # .jsonl 이름의 폴더
     LK = os.path.join(PJD, '-lock', 'locked.jsonl')
@@ -307,7 +307,7 @@ def main():
     R51b['measure'] = dict(mode='alt', rounds=3, base_runs=[10000, 10000, 10000], base=10000, rows=[dict(source='plugin:pl', runs=[7000, 7000, 7000], range=[3000, 3000], saved=3000, why=None)], at='2026-12-20 09:30')
     h51b = report.render(R51b, out)
     cases.append(('R51', '실측이 실패했으면 "실측하지 못했습니다"와 까닭(잰 값이라 하지 않음), 성공한 실측의 전체 기준 줄에는 잰 날짜',
-                  '실측하지 못했습니다' in h51 and '토큰 만료' in h51 and '에 잰 값' not in h51 and '전체 기준' in h51b and '12월 20일 오전 9:30' in h51b.split('전체 기준')[1][:400]))
+                  '실측하지 못했습니다' in h51 and '토큰 만료' in h51 and '에 잰 값' not in h51 and '12월 20일 오전 9:30에 잼' in (re.search(r'<div class="kpi">.*?</div></div>', h51b, re.S) or re.search('x', 'x')).group(0)))
     R52 = copy.deepcopy(R51b)
     R52['measure']['last_try'] = dict(at='2026-12-23 14:10', error='claude -p 실패(종료 코드 1): 토큰 만료')
     R52['measure']['kept'] = True
@@ -415,6 +415,22 @@ def main():
     rows64 = dict(re.findall(r'<tr data-src="([^"]+)">(.*?)</tr>', h64, re.S))
     cases.append(('R64', '개선안 2 표의 항목마다 끄는 곳: 플러그인 /plugin, MCP /mcp, claude.ai 연결은 claude.ai 설정',
                   'claude.ai 설정' in rows64.get('mcp:claude_ai_Canva', '') and '/mcp' in rows64.get('mcp:mysrv', '') and any('/plugin' in v for k, v in rows64.items() if k.startswith('plugin:'))))
+    # ---- 2단계: 첫 화면(시안 A, 사람 결정 2026-12-23)
+    import diagnose as D_
+    first = lambda doc: doc[doc.find('id="sum"'):doc.find('class="apx"')] if 'id="sum"' in doc and 'class="apx"' in doc else ''
+    cases.append(('R66', '순서: "한눈에"가 맨 위(쓰는 이유 상자·낱말 풀이보다 앞)', 0 <= h.find('id="sum"') < h.find('이 진단서를 쓰는 이유') and h.find('id="sum"') < h.find('낱말 풀이')))
+    f67 = first(h51b)
+    cases.append(('R67', '실측이 있으면 맨 위 큰 칸은 실측 "첫 답 전 토큰 −N%"(● 실측), 효과 네 줄(사용량·기다림·끊김·잃는 것), 목록 막대는 "효과가 아니라 몫"(옛 "효과" 막대 제목 없음)',
+                  '<div class="kv">−30%</div>' in f67 and '● 실측' in f67 and all(('<b>%s</b>' % x) in f67 for x in ('사용량', '기다림', '끊김', '잃는 것'))
+                  and '효과가 아니라 몫' in f67 and '— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황' not in h51b))
+    f68 = first(h)
+    cases.append(('R68', '실측이 없으면 큰 칸은 "잰 값 없음"과 실측으로 확인하는 곳(숫자를 지어내지 않음), 상한 말은 상한에 걸렸을 때만', 'class="kpi none"' in f68 and (('상한 때문에' in f68) == bool(((R['scan'].get('start_size') or {}).get('cap') or {}).get('hit'))) and '잰 값 없음' in f68 and '끈 효과 실측' in f68))
+    st69 = R['scan']
+    w69 = D_.judge('start_tokens', st69.get('start_median'))
+    cases.append(('R69', '"지금 상태" 칸마다 판정 낱말(엔진 기준표대로), 부록에 판정 기준표 다섯 줄을 그대로 공개',
+                  'class="tiles4"' in f68 and (w69 is None or ('>%s<' % w69) in f68) and all(j['rule'] in h for j in D_.judge_table()) and '판정 기준' in h))
+    cases.append(('R70', '건네기 전 경고 상자: 혼자 보는 판이고 무엇이 함께 가는지(친 글·막힌 명령·사용자 이름이 든 경로·세션 번호·기억) 구체적으로',
+                  'class="share"' in h and '혼자 보는 판' in h and all(x in h for x in ('친 글', '경로', '세션 번호'))))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
