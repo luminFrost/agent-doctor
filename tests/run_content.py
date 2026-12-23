@@ -503,6 +503,10 @@ def main():
     cap55 = (S55.get('start_size') or {}).get('cap') or {}
     cases.append(('C55', '목록·훅 날짜는 이 PC 날짜(세계 표준시 20일 20:30 = 서울 21일), 이름만 실린 세션이 딱 절반(2개 중 1개)이어도 상한으로 봄',
                   days55 == ['2026-12-05', '2026-12-21'] and hd55 == {'2026-12-05': 70, '2026-12-21': 70} and cap55.get('hit') is True and cap55.get('hit_sessions') == 1))
+    cap48m = ((S55.get('start_size') or {}).get('cap') or {})
+    chs48 = sorted(x.get('chars') for x in S55.get('listing_series') or [])
+    cases.append(('C57', '상한 정보의 글자 중앙값은 세션 목록 글자의 가운데 값(세션 둘이면 둘의 평균, 최솟값·최댓값과 다름)', len(chs48) == 2 and chs48[0] != chs48[1]
+                  and cap48m.get('chars_median') == int(round((chs48[0] + chs48[1]) / 2.0)) and cap48m.get('chars_min') == chs48[0] and cap48m.get('chars_max') == chs48[1]))
     o51 = os.path.join(root, 'o51.json')
     subprocess.run(MENG + ['--out', o51] + U, capture_output=True, text=True, env=FE)
     rx51 = (json.load(open(o51)) if os.path.exists(o51) else {}).get('rx') or []

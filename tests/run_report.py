@@ -3,7 +3,7 @@
 B1 부른 기록과 저절로 돈 기록을 나눔 · B2 결론 순서는 매번 실리는 글자로만(가중치 없음) · B7 사분면은 매번 실리는 문서·기억만 · Q1 만든 기록 없는 skill 표시 ·
 Q2 토큰은 실측 때만 · V6 진단서 숫자 = 결과 값 · 빈 PC·글 이스케이프.
   python3 tests/run_report.py   → 하나라도 틀리면 종료 코드 1"""
-import copy, json, os, re, subprocess, sys, tempfile
+import copy, html, json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import report
@@ -527,7 +527,9 @@ def main():
     cases.append(('R83', '좁은 화면: 고정 폭 그림은 240 이하이거나 viewBox로 줄어듦, 줄바꿈 안 하는 넓은 표(pt·ht)는 가로로 밀리는 칸(div.tw) 안에, 본문은 넘치지 않게(main overflow)',
                   not wide83 and bool(tabs83) and all(x[0] for x in tabs83) and '.tw{overflow-x:auto' in allh))
     cases.append(('R84', '인쇄 때 펼치는 것은 숨겨 둔 사람 요청 인용(details.rq)을 빼고', 'querySelectorAll("details:not(.rq)")' in h and 'querySelectorAll("details")' not in h))
-    cases.append(('R85', '조사는 이름 끝소리에 맞춤(pl을·pl은 — 피엘)', report.josa('pl', '을', '를') == '을' and report.josa('ecc', '은', '는') == '는' and report.josa('플러그인', '을', '를') == '을'
+    cases.append(('R85', '조사는 이름 끝소리에 맞춤(pl을·pl은·browser를·learning을·hook을·notebook을·understand-anything을·개선안 1을·할 일을)', report.josa('pl', '을', '를') == '을' and report.josa('ecc', '은', '는') == '는' and report.josa('플러그인', '을', '를') == '을'
+                  and all(report.josa(w_, '을', '를') == j_ for w_, j_ in (('browser', '를'), ('learning', '을'), ('hook', '을'), ('notebook', '을'), ('understand-anything', '을'), ('개선안 1', '을'), ('할 일', '을'), ('개선안 1·2', '를')))
+                  and '개선안 1를' not in h74 and '할 일를' not in h74 and '&quot;한눈에&quot;의 개선안 1을 나와' in report.render(dict(copy.deepcopy(R), rx=[x for x in R['rx'] if x['kind'] != 'idle']), out)
                   and report.josa('aif', '은', '는') == '는' and '(맨 위 2개에서 개선안 1의 pl을 뺀 수)' in h77))
     f86 = first(h51b)
     one86 = re.search(r'<div class="one">(.*?)</div>', f86, re.S).group(1)
@@ -556,6 +558,43 @@ def main():
     except Exception as ex:
         ok89 = False; print('  R89 오류:', repr(ex))
     cases.append(('R89', '목록 날짜가 비어 있어도 진단서가 멈추지 않고 "날짜 모름"', ok89))
+    # ---- 재검증(6회차) 시험 빈틈
+    R90 = copy.deepcopy(R87)
+    R90['scan']['start_size']['per_source']['plugin:zz'].update(chars=40, chars_all=40)
+    h90 = report.render(R90, out)
+    apx90 = h90[h90.find('id="concl"'):h90.find('id="trust"')]
+    o2 = apx90[apx90.find('id="opt2"'):] if 'id="opt2"' in apx90 else apx90[apx90.find('안 부른 것'):]
+    cases.append(('R90', '상한이면 부록 "안 부른 것 정리" 카드도 "목록 몫 N자(상한 때문에 그만큼 줄지 않음)"·표 머리 "목록 몫"(글자가 0이 아닌 자료로)',
+                  '목록 몫 <b>' in o2 and '<th class="n">목록 몫</th>' in o2 and '세션마다 목록 <b>−' not in o2))
+    nums91 = re.findall(r'<figcaption>([①②③④⑤])', h51b)
+    cases.append(('R91', '그림 번호는 겹치지 않고 ①부터 차례로', nums91 == ['①②③④⑤'[i] for i in range(len(nums91))] and len(nums91) >= 2))
+    cases.append(('R92', '목록 몫 그림의 무늬 정의(p2dot·p2line)가 문서에 있음', '<pattern id="p2dot"' in h87 and '<pattern id="p2line"' in h87))
+    R93 = copy.deepcopy(R51b)
+    R93['review'] = dict(suggestions=[dict(type=t, title='제안 ' + t, why='w', change='c', effect='e', lose='', undo='u', quotes=[]) for t in ('merge', 'to_skill', 'to_account', 'move')], dropped=0, dropped_quotes=0, skipped=[])
+    h93 = report.render(R93, out)
+    tc93 = set(re.findall(r'--c:(#[0-9a-fA-F]{6})', h93)) | set(re.findall(r'background:(#[0-9a-fA-F]{6});color:#fff', h93))
+    cases.append(('R93', 'Claude 제안 종류 칩(합치기·skill로 옮기기 등)도 흰 글자와 4.5:1 이상', '#0e7490' in h93 and all(ratio(c, '#ffffff') >= 4.5 for c in tc93)))
+    R94 = copy.deepcopy(R51b)
+    R94['measure'].update(kept=True, at=None)
+    R94b = copy.deepcopy(R51b)
+    R94b['measure'].update(mode='old')
+    k94 = (re.search(r'<div class="kpi">.*?</div></div>', report.render(R94, out), re.S) or re.search('x', 'x')).group(0)
+    k94b = (re.search(r'<div class="kpi">.*?</div></div>', report.render(R94b, out), re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R94', '이어 쓴 실측에 잰 때가 없으면 "지난 진단에서 이어 씀 · 잰 때를 모름", 번갈아 재지 않은 실측은 "N번 잼"(번갈아라고 하지 않음)',
+                  '지난 진단에서 이어 씀 · 잰 때를 모름' in k94 and '3번 잼' in k94b and '번갈아' not in k94b))
+    R95 = copy.deepcopy(R)
+    R95['scan']['blocks'] = [['2026-12-%02dT03:00:00.000Z' % d] + list(R['scan']['blocks'][0][1:]) for d in range(1, 21) for _k in range(3)]   # 60번(30일로 나누면 2.0, 31로 나누면 1.9)
+    h95 = report.render(R95, out)
+    m95 = re.search(r'날짜별 막힘 횟수\. 하루 평균 ([\d.]+)번', h95)
+    cases.append(('R95', '그림의 하루 평균은 진단 기간(일)으로 나눔 — 위 칸과 같은 분모(60번/30일 = 2.0)', bool(m95) and m95.group(1) == '%.1f' % (60.0 / R95['scan']['days'])))
+    R96 = copy.deepcopy(R51b)
+    R96['measure'].update(base_runs=[50000, 50000, 50000], base=50000)
+    R96['measure']['rows'][0].update(runs=[15500, 15500, 50800], saved=34500, range=[-800, 34500])
+    c96 = (re.search(r'<figure class="ch c1">.*?</figure>', report.render(R96, out), re.S) or re.search('x', 'x')).group(0)
+    dots96 = re.findall(r'<circle class="mdot" cx="([\d.]+)" cy="([\d.]+)"', c96)
+    ends96 = [float(t.group(1)) + {'end': 0, 'middle': 3.5}.get(t.group(2), 7.0) * len(html.unescape(t.group(3))) for t in re.finditer(r'<text x="([\d.]+)" y="[\d.]+" font-size="[\d.]+" fill="#[0-9a-f]+" text-anchor="(\w+)"[^>]*>([^<]*)</text>', c96)]
+    cases.append(('R96', '그림 ①: 같은 값 점은 비켜 그려 잰 횟수만큼 보이고, 0보다 작은 값은 0 자리에, 오른쪽 글은 그림 폭(640) 안에서 시작',
+                  len(dots96) == 3 and len(set(dots96)) == 3 and min(float(x) for x, _ in dots96) >= 200 - 0.01 and bool(ends96) and all(e <= 637 for e in ends96)))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

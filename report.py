@@ -481,7 +481,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         no += 1
         w(card(str(no), '그대로 두기 — 쓰고 있거나 일하고 있는 것', ' · '.join(kept), '', '', ''))
     w('<div class="dim" style="margin-top:8px">기대 효과는 이 기간 기록을 그대로 빼서 계산한 값입니다(글자·횟수·시간). 끈 뒤 실제로 얼마나 주는지는 끈 설정으로 Claude를 돌려 잴 수 있습니다(실측, 사용량이 조금 듦).</div>')
-    PROMPT = ('아래 진단서를 읽고 "한눈에"의 %s를 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % ('개선안 1·2' if (big and ie) else '개선안 1' if (big or ie) else '할 일', HOME_REPORT))
+    _what = '개선안 1·2' if (big and ie) else '개선안 1' if (big or ie) else '할 일'
+    PROMPT = ('아래 진단서를 읽고 "한눈에"의 %s%s 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % (_what, josa(_what, '을', '를'), HOME_REPORT))
     w('<div class="how" id="how"><b>바꾸는 법</b> — ① 직접: Claude Code에서 <code>/plugin</code>(플러그인 켜기·끄기), <code>/mcp</code>(MCP 서버) ② Claude에게 맡기기: 아래 글을 복사해 Claude Code에 붙여 넣기'
       '<pre id="ho">%s</pre><button onclick="var b=this;navigator.clipboard.writeText(document.getElementById(\'ho\').innerText).then(function(){b.textContent=\'복사했습니다\'},function(){b.textContent=\'복사하지 못했습니다 — 글을 직접 골라 복사하세요\'})">복사</button></div></div>' % E(PROMPT))
 
@@ -1273,14 +1274,15 @@ print(len(K & found))''' % sorted(keys))))
 
 
 def josa(word, a, b):
-    """받침에 맞는 조사(을/를·은/는·이/가). 영어·숫자는 읽는 소리로(l·m·n·r, 0·1·3·6·7·8은 받침 있음)"""
+    """받침에 맞는 조사(을/를·은/는·이/가). 영어·숫자는 읽는 소리로: -ng·-k·-m·-n·-l(러닝·훅·노트북·피엘)과 0·1·3·6·7·8은 받침 있음, 그 밖(브라우저·이씨씨)은 없음"""
     w_ = str(word or '').strip()
     if not w_:
         return b
     c = w_[-1]
     if '가' <= c <= '힣':
         return a if (ord(c) - 0xAC00) % 28 else b
-    if c.lower() in 'lmnr' or c in '013678':
+    low = w_.lower()
+    if low.endswith(('ng', 'k', 'm', 'n', 'l')) or c in '013678':
         return a
     return b
 
