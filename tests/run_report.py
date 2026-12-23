@@ -408,6 +408,13 @@ def main():
     q63 = subprocess.run(['/bin/sh', '-c', c63.replace(repr(pdir), repr('/nonexistent-agent-doctor/projects'))], capture_output=True, text=True, timeout=60) if c63 else None
     cases.append(('R63', '세어 보기: 다른 PC에서 돌리면(대화 기록 폴더 없음) 0을 내지 않고 "진단서를 만든 PC에서" 오류로 멈춤, 안내는 "같은 숫자" 단정 대신 진단 뒤 기록이 늘면 조금 커질 수 있다고',
                   bool(q63) and q63.returncode != 0 and '진단서를 만든 PC에서' in q63.stderr and q63.stdout.strip() == '' and '진단 뒤에 기록이 더 쓰이면' in h and '진단서와 같은 숫자가 나옵니다' not in h))
+    R64 = copy.deepcopy(R6)
+    R64['rx'] = list(R64['rx']) + [dict(kind='idle', source='mcp:claude_ai_Canva', title='mcp:claude_ai_Canva', sessions_loaded=3, sessions=4, uses=0, facts=[], notes=[]),
+                                   dict(kind='idle', source='mcp:mysrv', title='mcp:mysrv', sessions_loaded=3, sessions=4, uses=0, facts=[], notes=[])]
+    h64 = report.render(R64, out)
+    rows64 = dict(re.findall(r'<tr data-src="([^"]+)">(.*?)</tr>', h64, re.S))
+    cases.append(('R64', '개선안 2 표의 항목마다 끄는 곳: 플러그인 /plugin, MCP /mcp, claude.ai 연결은 claude.ai 설정',
+                  'claude.ai 설정' in rows64.get('mcp:claude_ai_Canva', '') and '/mcp' in rows64.get('mcp:mysrv', '') and any('/plugin' in v for k, v in rows64.items() if k.startswith('plugin:'))))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

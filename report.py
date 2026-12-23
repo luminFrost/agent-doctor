@@ -429,13 +429,18 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                 '잃는 것: 그 훅의 검사 · 되돌리기: 다시 켜기 · 끄는 방법은 그 플러그인의 안내를 따름</div></div>' % E(gate_hook)) if gate else ''))
     if ie:
         no += 1
-        rows2 = ''.join('<tr data-src="%s"><td><b>%s</b></td><td class="n">%s</td><td class="n">%s</td><td class="n">부른 기록 0</td><td class="n">%s</td><td class="dim">%d/%d 세션에 실림</td></tr>' % (
+        def off_where(x):   # 항목마다 끄는 곳(따라 하다 막히지 않게)
+            src = x['source']
+            if src.startswith('mcp:claude_ai_') or any('claude.ai에서 받은 플러그인' in n for n in x.get('notes') or []):
+                return 'claude.ai 설정 → 연결'
+            return '/mcp' if src.startswith('mcp:') else '/plugin'
+        rows2 = ''.join('<tr data-src="%s"><td><b>%s</b></td><td class="n">%s</td><td class="n">%s</td><td class="n">부른 기록 0</td><td class="n">%s</td><td><code>%s</code></td><td class="dim">%d/%d 세션에 실림</td></tr>' % (
             E(x['source']), E(src_label(x['source'])), ('−%s자' % num(c)) if c else '–', ('−%d개' % t) if t else '–',
             ' · '.join(y for y in (('훅 실행 %s번%s' % (num(sr[0]), '(세션을 열 때마다 한 번 — 세션 시작 수와 같음)' if sr[2] else '')) if sr[0] else '', ('시작 글 넣음 %s번(플러그인 이름이 적힌 기록만)' % num(sr[1])) if sr[1] else '') if y) or '–',
-            x['sessions_loaded'], x['sessions']) for (x, c, t), sr in sorted(((e, self_runs(e[0]['source'])) for e in ie), key=lambda r: (-r[0][1], -r[0][2], r[0][0]['source'])))
+            E(off_where(x)), x['sessions_loaded'], x['sessions']) for (x, c, t), sr in sorted(((e, self_runs(e[0]['source'])) for e in ie), key=lambda r: (-r[0][1], -r[0][2], r[0][0]['source'])))
         w(card(str(no), '실리지만 %d일 동안 안 부른 것 %d개 정리%s' % (S['days'], len(ie), (' (%s은 위 개선안에)' % E(big_name)) if big and len(ie) != len(idle) else ''),
                '3절 표 — 세션마다 실리지만 Claude가 부르거나 사람이 /명령으로 친 기록 0번. 부르지 않아도 저절로 돈 기록(훅 실행·시작 글 넣음)은 따로 적음',
-               fx([('세션마다 목록', '−%s자' % num(idle_chars)), ('MCP 도구 이름', '−%d개' % idle_tools)]) + '<table class="mini"><tr><th></th><th class="n">목록 글자</th><th class="n">도구 이름</th><th class="n">부른 기록</th><th class="n">저절로 돈 기록</th><th></th></tr>%s</table>' % rows2,
+               fx([('세션마다 목록', '−%s자' % num(idle_chars)), ('MCP 도구 이름', '−%d개' % idle_tools)]) + '<table class="mini"><tr><th></th><th class="n">목록 글자</th><th class="n">도구 이름</th><th class="n">부른 기록</th><th class="n">저절로 돈 기록</th><th>끄는 곳</th><th></th></tr>%s</table>' % rows2,
                '그 기능. 저절로 돈 기록이 있는 것은 끄면 그 일도 멈춤. 다른 기기·웹에서 쓰는 것은 기록에 없음',
                '다시 켜거나 다시 연결하면 돌아옴'))
     keepers = sorted(((k, v) for k, v in U0.items() if v), key=lambda kv: -kv[1])[:5]
@@ -1021,7 +1026,7 @@ print(len(K & found))''' % sorted(keys))))
     _rc = (RV or {}).get('recheck') or {}
     _sgt = ('이어 쓴 것, 인용 %d개 중 %d개만 지금 파일에 있음 — 다시 분석 권함' % (_rc.get('total', 0), _rc.get('now', 0))) if (RV or {}).get('kept') and _rc.get('now', 0) < _rc.get('total', 0) else '근거 인용 확인됨, 내용은 직접 확인'
     todo.append('<li><a href="#docs">내 문서</a> — %s</li>' % ((('Claude 제안 %d개(%s)' % (nsg, _sgt)) if nsg else '같은 줄 %d묶음' % len(real)) if (nsg or real) else '고칠 점을 찾지 못함'))
-    todo.append('<li><a href="#how">바꾸는 법</a> — 직접(/plugin, /mcp) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</li>')
+    todo.append('<li><a href="#how">바꾸는 법</a> — 직접(/plugin, /mcp, claude.ai 연결은 claude.ai 설정) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</li>')
     plain = lambda x: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', x))).strip()
     render.summary = dict(one=plain(ONE), todo=[plain(t) for t in todo])   # 앱 홈에 보일 결론·할 일(글자만)
     summ = ['<h2 id="sum">한눈에</h2><div class="card sum">', ONE,
