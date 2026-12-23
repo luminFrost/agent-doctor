@@ -301,7 +301,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                             lines = _list_items(str(a.get('content') or ''))     # 설명이 여러 줄인 항목도 한 항목으로
                             names = [LIST_RE.match(ln).group(1).rstrip(':') for ln in lines]
                             names += [str(x) for x in (a.get('names') or [])]
-                            R['sk'].update(lines)
+                            R['sk'] = set(lines)   # 한 세션은 마지막에 실린 목록 하나로 셈(여러 번 실려도 합치지 않음, 사람 결정 2026-12-24)
                             R['skn'].update(names)
                         elif at == 'agent_listing_delta' and not side:
                             names = [str(x) for x in (a.get('addedTypes') or [])]
@@ -508,10 +508,10 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
 def _listing_cap(series):
     """목록 글자 예산(상한) 판정: 이름만 실린 항목이 있는 세션이 절반 이상이면 상한에 걸린 것 — 이때 하나를 꺼도 목록 글자는 그만큼 줄지 않는다(빈자리를 다른 설명이 채움)"""
     if not series:
-        return dict(hit=False, sessions=0, hit_sessions=0, name_only_median=None, chars_min=None, chars_max=None)
+        return dict(hit=False, sessions=0, hit_sessions=0, name_only_median=None, chars_min=None, chars_max=None, chars_median=None)
     hs = [x for x in series if x['name_only'] > 0]
     return dict(hit=len(hs) * 2 >= len(series), sessions=len(series), hit_sessions=len(hs), name_only_median=_med([x['name_only'] for x in series]),
-                chars_min=min(x['chars'] for x in series), chars_max=max(x['chars'] for x in series))
+                chars_min=min(x['chars'] for x in series), chars_max=max(x['chars'] for x in series), chars_median=_med([x['chars'] for x in series]))
 
 
 def _med(xs):

@@ -456,7 +456,7 @@ def main():
     h74 = report.render(R74, out)
     c2b = (re.search(r'<figure class="ch c2">.*?</figure>', h74, re.S) or re.search('x', 'x')).group(0)
     cases.append(('R74', '그림 ②: 실제로 실린 목록(가장 흔한 것·가장 최근 것)의 글자와 날짜, 표로 보기 — 상한에 걸렸을 때만 "끄면(추정)" 줄을 점선(추정)으로, 아니면 없음',
-                  bool(c2s) and '31자' in c2s and '20자' in c2s and '12-20' in c2s and '<details class="tbl">' in c2s and '추정' not in c2s
+                  bool(c2s) and len(R['scan']['listing_series']) == 2 and all(('%s자' % format(x['chars'], ',')) in c2s for x in R['scan']['listing_series']) and '12-20' in c2s and '<details class="tbl">' in c2s and '추정' not in c2s
                   and '추정' in c2b and 'stroke-dasharray' in c2b and '다시 찰 수 있는 자리' in c2b))
     c4 = re.search(r'<figure class="ch c4">.*?</figure>', h, re.S)
     c4s = c4.group(0) if c4 else ''

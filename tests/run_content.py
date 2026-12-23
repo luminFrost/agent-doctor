@@ -2,7 +2,8 @@
 """내 문서 내용 분석 정답 시험: 같은 줄·비슷한 줄이 여러 파일에 있는지, 같은 저장소의 다른 작업 폴더 사본은 따로인지,
 매번 실리는 문서의 조건부 규칙("~할 때"), 실리는 방식, Claude 내용 분석의 근거 인용 확인(없는 인용은 버림).
   python3 tests/run_content.py   → 하나라도 틀리면 종료 코드 1"""
-import json, os, re, subprocess, sys, tempfile
+import json
+import time, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import diagnose as D
@@ -450,6 +451,46 @@ def main():
     o50, _u = D.hook_run_of([dict(event='PreToolUse', text='node x.js')], S50.get('hook_runs'))
     cases.append(('C50', '훅 실행 시간을 날짜별로도 남기고(이 PC 날짜), 플러그인 훅에 맞출 때도 날짜별 합을 넘김',
                   len(hr50) == 1 and dict(hr50[0].get('days') or {}) == {'2026-12-01': 100, '2026-12-20': 250} and dict((o50[0] if o50 else {}).get('days') or {}) == {'2026-12-01': 100, '2026-12-20': 250} and o50[0]['ms'] == 350))
+    # ---- 검증 5회차: 한 세션에 목록이 여러 번 실리면 마지막 목록 하나로(사람 결정 2026-12-24), 이 PC 날짜 경계, 상한 경계(딱 절반)
+    ML = os.path.join(root, 'multilist')
+    k = dict(sessionId='m', cwd='/w')
+    first_l = '- big:a: 설명 a\n- big:c: 설명 c\n- mine: 내 것'
+    last_l = '- big:a: 설명 a\n- big:c\n- mine: 내 것\n- new:z: 새 것'
+    w(os.path.join(ML, 'projects', '-w', 'm.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in [
+        dict(type='user', timestamp='2026-12-10T01:00:00Z', uuid='m1', message=dict(role='user', content='안녕'), **k),
+        dict(type='attachment', timestamp='2026-12-10T01:00:00Z', uuid='m2', attachment=dict(type='skill_listing', content=first_l), **k),
+        dict(type='assistant', timestamp='2026-12-10T01:00:01Z', uuid='m3', message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=900, cache_read_input_tokens=0)), **k),
+        dict(type='attachment', timestamp='2026-12-10T05:00:00Z', uuid='m4', attachment=dict(type='skill_listing', content=last_l), **k)]))
+    S54 = D.scan(os.path.join(ML, 'projects'), 30, '2026-12-21T12:00:00Z')
+    ser54 = S54.get('listing_series') or []
+    want_chars = sum(len(x) + 1 for x in D._list_items(last_l))
+    cap54 = (S54.get('start_size') or {}).get('cap') or {}
+    cases.append(('C54', '한 세션에 목록이 여러 번 실리면 마지막 목록 하나만 셈(합치지 않음): 항목 4·글자·이름만 1, 상한 정보에 글자 중앙값',
+                  len(ser54) == 1 and ser54[0].get('items') == 4 and ser54[0].get('chars') == want_chars and ser54[0].get('name_only') == 1
+                  and (S54.get('start_size') or {}).get('skills_median') == 4 and cap54.get('chars_median') == want_chars))
+    TZB = os.path.join(root, 'tzb')
+    for i, (lst, ts) in enumerate((('- a:x: 설명\n- a:y', '2026-12-20T20:30:00Z'), ('- a:x: 설명\n- a:y: 설명', '2026-12-05T10:00:00Z'))):
+        kk = dict(sessionId='t%d' % i, cwd='/w')
+        w(os.path.join(TZB, 'projects', '-w', 't%d.jsonl' % i), '\n'.join(json.dumps(x, ensure_ascii=False) for x in [
+            dict(type='user', timestamp=ts, uuid='t%du' % i, message=dict(role='user', content='안녕'), **kk),
+            dict(type='attachment', timestamp=ts, uuid='t%da' % i, attachment=dict(type='skill_listing', content=lst), **kk),
+            dict(type='attachment', timestamp=ts, uuid='t%dh' % i, attachment=dict(type='hook_success', hookEvent='PreToolUse', command='node t.js', durationMs=70), **kk),
+            dict(type='assistant', timestamp=ts, uuid='t%db' % i, message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=900, cache_read_input_tokens=0)), **kk)]))
+    old_tz = os.environ.get('TZ')
+    os.environ['TZ'] = 'Asia/Seoul'; time.tzset()
+    try:
+        S55 = D.scan(os.path.join(TZB, 'projects'), 30, '2026-12-22T12:00:00Z')
+    finally:
+        if old_tz is None:
+            os.environ.pop('TZ', None)
+        else:
+            os.environ['TZ'] = old_tz
+        time.tzset()
+    days55 = sorted(x.get('day') for x in S55.get('listing_series') or [])
+    hd55 = next((dict(x.get('days') or {}) for x in S55.get('hook_runs') or [] if x.get('command') == 'node t.js'), {})
+    cap55 = (S55.get('start_size') or {}).get('cap') or {}
+    cases.append(('C55', '목록·훅 날짜는 이 PC 날짜(세계 표준시 20일 20:30 = 서울 21일), 이름만 실린 세션이 딱 절반(2개 중 1개)이어도 상한으로 봄',
+                  days55 == ['2026-12-05', '2026-12-21'] and hd55 == {'2026-12-05': 70, '2026-12-21': 70} and cap55.get('hit') is True and cap55.get('hit_sessions') == 1))
     o51 = os.path.join(root, 'o51.json')
     subprocess.run(MENG + ['--out', o51] + U, capture_output=True, text=True, env=FE)
     rx51 = (json.load(open(o51)) if os.path.exists(o51) else {}).get('rx') or []

@@ -241,8 +241,8 @@ def main():
     pss = ps.get('plugin:pl') or {}
     cases.append(('S11', '출처별 목록 글자의 "모든 목록 세션 기준" 중앙값(안 실린 세션은 0) — 결론 비율의 분자와 분모를 같은 세션 묶음으로',
                   pss.get('chars_all') == 11 and z['list_sessions'] == 2))
-    cases.append(('S10', '출처별 목록 글자 수(줄 길이+줄바꿈, 실렸을 때 중앙값: 9·20 → 14)와 MCP 서버별 도구 이름 수(mcp__ 아닌 도구는 빼고)',
-                  ps.get('(접두 없음)', {}).get('chars') == 14 and {k for k in ps if k.startswith('mcp:')} == {'mcp:usersrv', 'mcp:plsrv', 'mcp:x'} and (ps.get('mcp:usersrv') or {}).get('tools') == 2 and (ps.get('mcp:plsrv') or {}).get('tools') == 1
+    cases.append(('S10', '출처별 목록 글자 수(줄 길이+줄바꿈, 실렸을 때 중앙값: 9·11 → 10 — 한 세션에 두 번 실리면 마지막 목록 하나, 사람 결정 2026-12-24)와 MCP 서버별 도구 이름 수(mcp__ 아닌 도구는 빼고)',
+                  ps.get('(접두 없음)', {}).get('chars') == 10 and {k for k in ps if k.startswith('mcp:')} == {'mcp:usersrv', 'mcp:plsrv', 'mcp:x'} and (ps.get('mcp:usersrv') or {}).get('tools') == 2 and (ps.get('mcp:plsrv') or {}).get('tools') == 1
                   and (ps.get('mcp:x') or {}).get('tools') == 1 and (ps.get('mcp:usersrv') or {}).get('sessions') == 1))
     acc = T['account']
     cases.append(('T01', '계정: 늘 실리는 지시 문서 2, 조건부(paths) 1', len(acc['kinds'].get('지시 문서', [])) == 2 and len(acc['kinds'].get('조건부 지시 문서', [])) == 1))
