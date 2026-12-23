@@ -53,6 +53,16 @@ lsh = os.path.join(WORK, 'loginshell')
 open(lsh, 'w').write('#!/bin/sh\necho "loginshell $*" >> "%s"\nprintf "셸 설정이 줄바꿈 없이 찍은 잡음"\nprintf "\\n__AD__CLAUDE=%s\\n__AD__CONFIG=\\n__AD__PATH=/usr/bin:/bin\\n"\n' % (os.path.join(WORK, 'loginshell.log'), fake))
 os.chmod(lsh, 0o755)
 env.update(CA_TEST_LOGIN_SHELL=lsh)
+# 느린 셸 흉내: 설정이 20초 걸리고, 출력을 쥔 배경 프로그램(40초)을 남긴다 — 8초 제한이 듣는지
+slow = os.path.join(WORK, 'slowshell')
+open(slow, 'w').write('#!/bin/sh\necho "slowshell $*" >> "%s"\nperl -e \'setpgrp(0,0); sleep 40\' &\nsleep 20\nprintf "\\n__AD__CLAUDE=%s\\n"\n' % (os.path.join(WORK, 'loginshell.log'), fake))  # 배경 프로그램은 묶음 밖으로 빠져나가 출력을 쥔다(실제 셸 설정처럼)
+os.chmod(slow, 0o755)
+mid = os.path.join(WORK, 'midshell')   # 4초 걸리는 셸(그동안 멈추기·업데이트가 듣는지)
+open(mid, 'w').write('#!/bin/sh\nsleep 4\nprintf "\\n__AD__CLAUDE=%s\\n"\n' % fake)
+os.chmod(mid, 0o755)
+env.update(CA_TEST_SLOW_SHELL=slow, CA_TEST_MID_SHELL=mid)
+# 시험이 이 PC의 진짜 claude(/opt/homebrew 등)를 찾지 않게: PATH를 좁히고 엔진의 흔한 자리 찾기를 비운다
+env.update(PATH='/usr/bin:/bin:/usr/sbin:/sbin', AD_CLAUDE_PLACES='')
 # 앱이 시작될 때 지난번 반쯤 만든 진단서 폴더(meta.json 없음)를 지우는지
 os.makedirs(os.path.join(data, 'diagnoses', '2000-01-01-00-00-00-000-partial'))
 open(os.path.join(data, 'diagnoses', '2000-01-01-00-00-00-000-partial', 'result.json'), 'w').write('{}')
@@ -64,7 +74,8 @@ if packaged:
     exe = os.path.join(ROOT, 'app', 'release.noindex', 'mac-arm64', 'Agent Doctor.app', 'Contents', 'MacOS', 'Agent Doctor')
     cmd = [exe, f'--selftest={res}']
 else:
-    cmd = [os.path.join(ROOT, 'app', 'node_modules', '.bin', 'electron'), os.path.join(ROOT, 'app'), f'--selftest={res}']
+    # node로 도는 .bin/electron 실행기 대신 Electron 본체를 바로 띄운다(PATH를 좁혀도 뜨게)
+    cmd = [os.path.join(ROOT, 'app', 'node_modules', 'electron', 'dist', 'Electron.app', 'Contents', 'MacOS', 'Electron'), os.path.join(ROOT, 'app'), f'--selftest={res}']
 keep_clip = subprocess.run(['pbpaste'], capture_output=True).stdout  # 사람의 클립보드(글자)를 지키고, 시험이 되돌리는지 표시 글자로 본다
 MARK = '앱시험-클립보드-표시'.encode()
 subprocess.run(['pbcopy'], input=MARK)
@@ -99,6 +110,17 @@ t0 = time.time()
 while not (os.path.exists(kt) and open(kt).read().strip()) and time.time() - t0 < 90:
     time.sleep(0.3)
 kc, ka = (int(x) for x in (open(kt).read().split() if os.path.exists(kt) else ['0', '0']))
+# 앱은 하나만: 첫 앱이 떠 있는 동안 같은 데이터 폴더로 둘째를 열면 곧바로 닫히고 시험을 돌리지 않는다
+res2 = os.path.join(WORK, 'second.json')
+t2 = time.time()
+sp2 = subprocess.Popen([c for c in cmd if not c.startswith('--selftest=')] + [f'--selftest={res2}'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+try:
+    sp2.wait(20)
+    second_ok = not os.path.exists(res2)
+except subprocess.TimeoutExpired:   # 둘째가 닫히지 않음 = 실패(끄고 넘어간다)
+    sp2.kill()
+    sp2.wait()
+    second_ok = False
 if ka:
     os.kill(ka, 9)
 try:
@@ -110,6 +132,7 @@ while kc and alive(kc) and time.time() - t0 < 15:
     time.sleep(0.3)
 os.unlink(os.path.join(WORK, 'claude-slow'))
 steps.append({'id': 'D28', 'desc': '진단(claude -p) 중에 앱이 강제로 죽어도(kill -9, 충돌) 엔진이 연결이 끊긴 것을 보고 claude까지 끔', 'ok': bool(kc) and not alive(kc), 'note': f'claude {kc} 살아 있음 {alive(kc) if kc else "-"} · 앱 {ka}'})
+steps.append({'id': 'D36', 'desc': '앱은 하나만 뜸: 첫 앱이 떠 있는 동안 둘째를 열면 곧바로 닫힘(두 앱이 같은 진단서 폴더를 지우거나 claude를 함께 돌리지 않게)', 'ok': second_ok, 'note': f'{time.time() - t2:.1f}초 · 결과 파일 {os.path.exists(res2)}'})
 steps.append({'id': 'D26', 'desc': '진단(claude -p) 중에 앱을 끄면 그 claude까지 꺼지고, 반쯤 만든 진단서 폴더가 남지 않음', 'ok': bool(qp) and not alive(qp) and not partial, 'note': f'pid {qp} 살아 있음 {alive(qp) if qp else "-"} 남은 반쪽 {partial}'})
 if packaged:
     eng = os.path.join(ROOT, 'app', 'release.noindex', 'mac-arm64', 'Agent Doctor.app', 'Contents', 'Resources', 'engine')

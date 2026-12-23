@@ -320,8 +320,8 @@ async function diagRun(kind) {
   $('#dg-plan').hidden = true;
   $('#dg-err').hidden = true;
   dgBusy(true, kind === 'review' ? '내용 분석 중(Claude 답을 기다림, 보통 2~3분)…' : kind === 'measure' ? '실측 중(claude -p를 차례로 실행)…' : '진단서를 만드는 중…');
-  const r = await window.api.diagRun(kind);
-  dgBusy(false);
+  let r;
+  try { r = await window.api.diagRun(kind); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; } finally { dgBusy(false); }  // 오류가 나도 단추가 잠긴 채 남지 않게
   if (r.busy) { $('#dg-msg').textContent = '이미 검사나 진단이 실행 중입니다. 끝난 뒤 다시 누르세요.'; return; }
   if (r.cancelled) { $('#dg-msg').textContent = '멈췄습니다. 만들던 진단서는 남기지 않았습니다.'; return; }
   if (r.planChanged) { await diagPlan(kind, '계획을 본 뒤 보낼 내용이 바뀌어 보내지 않았습니다. 아래 새 계획을 확인하세요.'); return; }
@@ -338,8 +338,8 @@ async function diagRun(kind) {
 async function diagPlan(kind, note) {
   $('#dg-plan').hidden = true;
   dgBusy(true, '계획을 세우는 중…');
-  const p = await window.api.diagPlan(kind);
-  dgBusy(false);
+  let p;
+  try { p = await window.api.diagPlan(kind); } catch (e) { p = { ok: false, error: String((e && e.message) || e) }; } finally { dgBusy(false); }
   $('#dg-msg').textContent = note || '';
   if (p.busy) { $('#dg-msg').textContent = '이미 검사나 진단이 실행 중입니다.'; return; }
   if (p.cancelled) return;
@@ -359,7 +359,7 @@ $('#dg-m-plan').onclick = () => diagPlan('measure');
 $('#dg-r-plan').onclick = () => diagPlan('review');
 function renderClaude(c) {
   const how = { env: '환경 변수 AD_CLAUDE', pick: '직접 고름', shell: '로그인 셸에서 찾음', engine: '자동 — 진단할 때 흔한 자리에서 찾음', later: '자동 — 진단할 때 찾음' }[c.how] || '';
-  $('#claude-at').textContent = c.path ? `${c.path} (${how}${c.missing ? ' — 그 파일이 지금 없습니다' : ''})` : how;
+  $('#claude-at').textContent = c.path ? `${c.path} (${how}${c.missing ? ' — 그 파일이 지금 없습니다' : c.notRunnable ? ' — 그 파일은 실행할 수 없습니다' : ''})` : how;
 }
 $('#claude-pick').onclick = async () => renderClaude(await window.api.claudePick());
 $('#claude-auto').onclick = async () => renderClaude(await window.api.claudeAuto());
