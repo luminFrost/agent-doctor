@@ -332,7 +332,10 @@ async function diagRun(kind) {
     return;
   }
   await load();
-  $('#dg-msg').textContent = `진단서를 만들었습니다(${r.secs}초). 브라우저로 열었습니다 — 다시 보려면 "진단서 열기".`;
+  const failed = kind === 'review' ? (r.review_error || (r.review_last_try && r.review_last_try.error)) : kind === 'measure' ? (r.measure_error || (r.measure_last_try && r.measure_last_try.error)) : null;
+  $('#dg-msg').textContent = failed
+    ? `진단서를 만들었지만 ${kind === 'review' ? '내용 분석' : '실측'}은 실패했습니다: ${failed}. 터미널에서 claude를 한 번 실행해 로그인돼 있는지 확인한 뒤 다시 시도하세요. 앞서 받은 결과가 있으면 진단서에 그대로 남아 있습니다.`
+    : `진단서를 만들었습니다(${r.secs}초). 브라우저로 열었습니다 — 다시 보려면 "진단서 열기".`;
   $('#dg-msg').dataset.dir = r.dir.split('/').pop();
 }
 async function diagPlan(kind, note) {

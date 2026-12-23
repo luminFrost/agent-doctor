@@ -91,6 +91,7 @@ function lastDiag() {
 // claude 위치: AD_CLAUDE(시험·고급) → 설정에서 고른 것 → 로그인 셸에 물은 것 → 없으면 엔진이 흔한 자리를 찾음
 // Finder로 연 앱은 PATH가 짧아 npm 전역·nvm 등에 깐 claude를 못 찾으므로 로그인 셸(zsh -l)에 한 번 묻는다
 const shellCache = {};
+const shellProcs = new Set();  // 묻고 있는 셸(앱을 끌 때 묶음째 끈다)
 // 대화형 로그인 셸(-il: .zprofile·.zshrc까지 읽음)에 claude 위치·CLAUDE_CONFIG_DIR·PATH를 묻는다. 표식 줄로 감싸 셸 설정이 찍는 잡음에 흔들리지 않게,
 // 입력은 닫고(물음에 멈추지 않게) 8초 제한, 앱이 멈추지 않게 비동기로
 function loginShellAsk() {
@@ -110,12 +111,16 @@ function loginShellAsk() {
       const ok = (x) => (x && path.isAbsolute(x) && fs.existsSync(x) ? x : '');
       let pth = get('PATH');
       if (pth && !pth.includes(':') && pth.includes(' ')) pth = pth.split(/\s+/).join(':');  // fish는 PATH를 빈칸으로 잇는다
-      resolve({ claude: ok(get('CLAUDE')), config: ok(get('CONFIG')), path: pth });
+      const res = { claude: ok(get('CLAUDE')), config: ok(get('CONFIG')), path: pth };
+      if (!res.claude && !res.path) delete shellCache[sh];  // 늦거나 실패한 빈 답은 기억하지 않는다(다음에 다시 묻는다)
+      resolve(res);
     };
     try {
       // 따로 묶어 띄운다: 8초가 지나면 셸과 그 설정이 띄운 것까지 묶음째 끈다
       p = spawn(sh, ['-il', '-c', 'printf "\\n__AD__CLAUDE=%s\\n__AD__CONFIG=%s\\n__AD__PATH=%s\\n" "$(command -v claude)" "$CLAUDE_CONFIG_DIR" "$PATH"'], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
-    } catch { return resolve({}); }
+    } catch { delete shellCache[sh]; return resolve({}); }
+    shellProcs.add(p.pid);
+    p.on('exit', () => shellProcs.delete(p.pid));
     const timer = setTimeout(() => { try { process.kill(-p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch { /* 이미 끝남 */ } } finish(); }, 8000);
     p.stdout.on('data', (d) => { out += d.toString(); });
     p.on('error', finish);
@@ -139,9 +144,14 @@ async function claudeInfo(probe = true) {
 async function engineEnv() {
   const env = { ...process.env };
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
-  const c = await claudeInfo();
-  if (c.path) env.AD_CLAUDE = c.path;
-  const sh = await loginShellAsk();
+  const c = await claudeInfo(false);  // 고른 것·AD_CLAUDE만 본다(셸은 아래에서 한 번만 묻는다)
+  if (c.how === 'pick' || c.how === 'env') {  // 직접 고르면 셸 설정을 읽지 않는다 — 고른 파일의 폴더를 PATH 앞에(같은 폴더의 node로 도는 npm판 claude도 돌게)
+    env.AD_CLAUDE = c.path;
+    env.PATH = `${path.dirname(c.path)}:${env.PATH || ''}`;
+    return env;
+  }
+  const sh = await loginShellAsk();  // 한 번의 진단에서 셸에는 한 번만 묻는다(늦은 답을 두 번 기다리지 않게)
+  if (sh.claude) env.AD_CLAUDE = sh.claude;
   if (!env.CLAUDE_CONFIG_DIR && sh.config) env.CLAUDE_CONFIG_DIR = sh.config;  // 터미널에서 CLAUDE_CONFIG_DIR을 쓰는 PC
   if (sh.path) env.PATH = `${sh.path}:${env.PATH || ''}`;  // node로 도는 claude(npm판)·fnm·asdf가 Finder로 연 앱에서도 돌게
   return env;
@@ -424,6 +434,7 @@ ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) 
 
 ipcMain.handle('scan', () => new Promise((resolve) => {
   if (child || diagLock) return resolve({ ok: false, busy: true });  // 검사·진단은 한 번에 하나
+  if (updating) return resolve({ ok: false, error: '업데이트 중에는 검사하지 않습니다' });
   const py = findPython();
   if (!py) return resolve({ ok: false, error: 'python3를 찾지 못했습니다' });
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -568,10 +579,22 @@ function createWindow() {
   if (au && !fs.existsSync(au)) win.webContents.once('did-finish-load', async () => { fs.writeFileSync(au, 'started'); fs.writeFileSync(au, JSON.stringify(await doUpdate())); });
   const st = process.argv.find((a) => a.startsWith('--selftest='));
   if (st) win.webContents.once('did-finish-load', () => selftest(st.split('=')[1]));
+  const sq = process.argv.find((a) => a.startsWith('--shellquit='));
+  if (sq) win.webContents.once('did-finish-load', () => shellquit(sq.split('=')[1]));
   const kt = process.argv.find((a) => a.startsWith('--killtest='));
   if (kt) win.webContents.once('did-finish-load', () => killtest(kt.split('=')[1]));
   const sh = process.argv.find((a) => a.startsWith('--shots='));
   if (sh) win.webContents.once('did-finish-load', () => shots(sh.split('=')[1]));
+}
+
+// 앱 시험(셸 기다리는 중 종료): 느린 셸에 묻는 동안 셸 번호를 쓰고 앱을 끈다 — app_e2e.py가 셸이 꺼졌는지 본다
+async function shellquit(outFile) {
+  delete process.env.AD_CLAUDE;
+  process.env.CA_TEST_LOGIN_SHELL = process.env.CA_TEST_SLOW_SHELL;
+  win.webContents.executeJavaScript('window.api.diagPlan("review")');
+  await new Promise((r) => setTimeout(r, 1500));
+  fs.writeFileSync(outFile, String([...shellProcs][0] || 0));
+  app.quit();
 }
 
 // 앱 시험(강제 종료): 느린 내용 분석을 걸고 claude·앱 프로세스 번호를 파일에 쓴 뒤 기다린다 — app_e2e.py가 앱을 kill -9 하고 claude가 꺼지는지 본다
@@ -948,7 +971,7 @@ async function selftest(outFile) {
     let dp = {};
     try { dp = JSON.parse(direct.stdout.trim().split('\n').pop()); } catch { dp = {}; }
     const shownPlan = await js('document.querySelector("#dg-plan-t").textContent');
-    ok('D06', '내용 분석 "계획 보기": 엔진이 센 보낼 문서 수·글자 수가 그대로 보이고 "동의하고 실행", 아직 claude는 부르지 않음', planOk && dp.docs > 0 && shownPlan.includes(`내 문서 ${dp.docs}개(약 ${Number(dp.chars).toLocaleString('en-US')}자)`) && !(await js('document.querySelector("#dg-yes").disabled')) && calls().length === 0, `${dp.docs}/${dp.chars} | ${shownPlan}`);
+    ok('D06', '내용 분석 "계획 보기": 엔진이 센 보낼 문서 수·글자 수가 그대로 보이고 "동의하고 실행", 아직 claude는 부르지 않음', planOk && dp.docs > 0 && shownPlan.includes(`내 문서 ${dp.docs}개(문서 약 ${Number(dp.doc_chars).toLocaleString('en-US')}자`) && shownPlan.includes(`보내는 글 약 ${Number(dp.chars).toLocaleString('en-US')}자`) && !(await js('document.querySelector("#dg-yes").disabled')) && calls().length === 0, `${dp.docs}/${dp.chars} | ${shownPlan}`);
     await js('document.querySelector("#dg-no").click()');
     ok('D07', '"취소"하면 계획이 닫히고 claude는 부르지 않음', (await js('document.querySelector("#dg-plan").hidden')) && calls().length === 0);
     const refused = await js('window.api.diagRun("review")');
@@ -1018,7 +1041,8 @@ async function selftest(outFile) {
     const d18 = state().diag || {};
     const r18 = d18.dir ? JSON.parse(fs.readFileSync(path.join(d18.dir, 'result.json'), 'utf8')) : {};
     const t18 = await js('document.querySelector("#dg-r-at").textContent');
-    ok('D18', '다시 받은 내용 분석이 실패하면 앞서 받은 제안(그 시각)을 지키고, 화면에 마지막 시도의 실패 까닭', (r18.review || {}).at === (r2.review || {}).at && t18.includes('로그인이 필요합니다') && t18.includes('제안 1개') && t18.includes('마지막 시도'), t18);
+    const m18 = await js('document.querySelector("#dg-msg").textContent');
+    ok('D18', '다시 받은 내용 분석이 실패하면 앞서 받은 제안(그 시각)을 지키고, 화면에 마지막 시도의 실패 까닭, 맨 위 안내도 "실패"와 할 일', (r18.review || {}).at === (r2.review || {}).at && t18.includes('로그인이 필요합니다') && t18.includes('제안 1개') && t18.includes('마지막 시도') && m18.includes('실패했습니다') && m18.includes('claude'), `${t18} | ${m18}`);
     fs.writeFileSync(process.env.FAKE_CLAUDE_SLOW, '1');
     await js('document.querySelector("#dg-r-plan").click()');
     await wait('!document.querySelector("#dg-plan").hidden && !document.querySelector("#dg-yes").disabled', 60000);
@@ -1055,20 +1079,31 @@ async function selftest(outFile) {
     // claude 위치: 설정에서 직접 고르기, 로그인 셸에 묻기
     const keepAD = process.env.AD_CLAUDE;
     delete process.env.AD_CLAUDE;
-    process.env.CA_PICK_FILE = keepAD;
+    const fake2 = path.join(DATA, 'picked-claude');  // 셸 흉내가 답하는 파일과 다른 파일을 고른다(고른 것을 정말 쓰는지)
+    fs.copyFileSync(keepAD, fake2);
+    fs.chmodSync(fake2, 0o755);
+    process.env.CA_PICK_FILE = fake2;
     await js('document.querySelector(".side a[data-s=settings]").click()');
     await js('document.querySelector("#claude-pick").click()');
-    await wait(`document.querySelector("#claude-at").textContent.includes(${JSON.stringify(keepAD)})`, 10000);
+    await wait(`document.querySelector("#claude-at").textContent.includes(${JSON.stringify(fake2)})`, 10000);
     const setTxt = await js('document.querySelector("#claude-at").textContent');
+    const shCount = () => { try { return fs.readFileSync(path.join(path.dirname(process.env.CA_TEST_LOGIN_SHELL), 'loginshell.log'), 'utf8').split('\n').filter(Boolean).length; } catch { return 0; } };
+    for (let i = 0; i < 100 && shellProcs.size; i += 1) await new Promise((r) => setTimeout(r, 100));  // 설정 화면을 열 때 시작된 물음이 끝난 뒤에 센다
+    await new Promise((r) => setTimeout(r, 300));
+    const sh37 = shCount();
     const pk = await js('window.api.diagPlan("review")');
-    ok('D20', '설정 → claude 위치 "고르기…"로 고른 claude를 저장하고 진단이 그것을 씀', setTxt.includes('직접 고름') && pk.claude === keepAD && (readJSON(CONFIG, {}) || {}).claude_path === keepAD, `${setTxt} | ${pk.claude}`);
+    ok('D20', '설정 → claude 위치 "고르기…"로 고른 claude를 저장하고 진단이 그것을 씀(셸이 답하는 것과 다른 파일)', setTxt.includes('직접 고름') && pk.claude === fake2 && (readJSON(CONFIG, {}) || {}).claude_path === fake2, `${setTxt} | ${pk.claude}`);
+    const env37 = await engineEnv();
+    ok('D37', 'claude를 직접 고르면 셸 설정을 읽지 않고(로그인 셸을 부르지 않음), 고른 파일의 폴더를 PATH 앞에 붙임', shCount() === sh37 && String(env37.PATH || '').startsWith(path.dirname(fake2) + ':'), `셸 ${sh37}→${shCount()} PATH ${String(env37.PATH).slice(0, 80)}`);
     await js('window.api.diagPlanClear()');
+    const sh21 = shCount();
     await js('document.querySelector("#claude-auto").click()');
     await wait('!document.querySelector("#claude-at").textContent.includes("직접 고름")', 10000);
     const pk2 = await js('window.api.diagPlan("review")');
     const shTxt = await js('document.querySelector("#claude-at").textContent');
     const shLog = (() => { try { return fs.readFileSync(path.join(path.dirname(process.env.CA_TEST_LOGIN_SHELL), 'loginshell.log'), 'utf8'); } catch { return ''; } })();
-    ok('D21', '"자동으로 찾기"로 되돌리면 대화형 로그인 셸(-il, .zshrc까지 읽음)에 claude 위치를 물어 찾음(Finder로 연 앱의 짧은 PATH 대비)', pk2.claude === keepAD && !(readJSON(CONFIG, {}) || {}).claude_path && /loginshell -il /.test(shLog) && shTxt.includes('로그인 셸에서 찾음'), `${pk2.claude} | ${shTxt} | ${shLog.slice(0, 80)}`);
+    const newSh = shLog.split('\n').filter(Boolean).slice(sh21);
+    ok('D21', '"자동으로 찾기"로 되돌리면 대화형 로그인 셸(-il, .zshrc까지 읽음)에 이번에 새로 claude 위치를 물어 찾음(Finder로 연 앱의 짧은 PATH 대비)', pk2.claude === keepAD && !(readJSON(CONFIG, {}) || {}).claude_path && newSh.some((l) => /^loginshell -il /.test(l)) && shTxt.includes('로그인 셸에서 찾음'), `${pk2.claude} | ${shTxt} | 새 줄 ${newSh.join(' / ').slice(0, 80)}`);
     // 고른 claude 위치는 같은 설정 화면에서 다른 것을 바꿔 저장해도 남음
     await js('document.querySelector("#claude-pick").click()');
     await wait('document.querySelector("#claude-at").textContent.includes("직접 고름")', 10000);
@@ -1077,7 +1112,7 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 800));
     const cfg29 = readJSON(CONFIG, {}) || {};
     const vAfter = !!((cfg29.checks || {}).vague || {}).enabled;
-    ok('D29', '고른 claude 위치는 같은 설정 화면에서 다른 칸(모호한 표현 점검)을 바꿔 저장해도 지워지지 않음(그 칸은 실제로 저장됨)', vBefore !== vAfter && cfg29.claude_path === keepAD, `${vBefore}→${vAfter} ${JSON.stringify(cfg29).slice(0, 160)}`);
+    ok('D29', '고른 claude 위치는 같은 설정 화면에서 다른 칸(모호한 표현 점검)을 바꿔 저장해도 지워지지 않음(그 칸은 실제로 저장됨)', vBefore !== vAfter && cfg29.claude_path === fake2, `${vBefore}→${vAfter} ${JSON.stringify(cfg29).slice(0, 160)}`);
     await js('document.querySelector("#set-vague").click()');
     await new Promise((r) => setTimeout(r, 500));
     await js('document.querySelector("#claude-auto").click()');
@@ -1093,13 +1128,15 @@ async function selftest(outFile) {
     // 셸이 느려도(20초, 출력을 쥔 배경 프로그램) 8초 제한 안에 넘어가고 자물쇠가 풀림
     const keepSh = process.env.CA_TEST_LOGIN_SHELL;
     process.env.CA_TEST_LOGIN_SHELL = process.env.CA_TEST_SLOW_SHELL;
+    fs.writeFileSync(process.env.CA_TEST_SLOW_FLAG, '1');
     const t32 = Date.now();
     const p32 = await js('window.api.diagPlan("review")');
     const dt32 = Date.now() - t32;
     await js('window.api.diagPlanClear()');
+    fs.unlinkSync(process.env.CA_TEST_SLOW_FLAG);   // 이제 같은 셸이 빨리 답한다 — 늦었던 빈 답을 기억하지 않고 다시 물어야 찾는다
     const free32 = await js('window.api.diagPlan("review")');
     await js('window.api.diagPlanClear()');
-    ok('D32', '로그인 셸이 느리거나 출력을 쥔 배경 프로그램을 남겨도 8초 제한 안에 넘어가고(계획이 13초 안에), 그 뒤 자물쇠가 풀림', dt32 < 13000 && p32 && !p32.busy && free32 && !free32.busy, `${dt32}ms ${JSON.stringify(p32).slice(0, 80)}`);
+    ok('D32', '로그인 셸이 느리거나 출력을 쥔 배경 프로그램을 남겨도 8초 제한 안에 넘어가고(13초 안), 그 늦은 빈 답은 기억하지 않아 셸이 빨라지면 다시 찾음', dt32 < 13000 && p32 && !p32.busy && free32 && !free32.busy && free32.claude === keepAD, `${dt32}ms 다음 ${free32 && free32.claude}`);
     // 셸을 기다리는 동안(엔진 시작 전)에도 업데이트는 거절되고 멈추기가 들음
     process.env.CA_TEST_LOGIN_SHELL = keepSh;  // 계획은 빠른 셸(가짜 claude 위치를 답함)로
     await js('document.querySelector(".side a[data-s=diag]").click()');
@@ -1120,6 +1157,15 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=settings]").click()');
     process.env.AD_CLAUDE = keepAD;
     delete process.env.CA_PICK_FILE;
+    // 업데이트 중에는 진단(계획·실행)과 검사를 거절하고 claude를 부르지 않음
+    const c38 = calls().length;
+    const n38 = nDiag();
+    updating = true;
+    const u1 = await js('window.api.diagPlan("review")');
+    const u2 = await js('window.api.diagRun("base")');
+    const u3 = await js('window.api.scan()');
+    updating = false;
+    ok('D38', '업데이트 중에는 진단 계획·진단서 만들기·지금 검사를 거절(claude 안 부름, 진단서 안 만듦)', [u1, u2, u3].every((u) => u && u.ok === false && /업데이트/.test(u.error || '')) && calls().length === c38 && nDiag() === n38, JSON.stringify([u1, u2, u3]).slice(0, 200));
     await js('document.querySelector(".side a[data-s=diag]").click()');
     // 검사 중에는 진단서 버튼도 잠김
     const lock22v = await js('(() => { const was = document.querySelector("#scan-btn").disabled; document.querySelector("#scan-btn").click(); return { was, make: document.querySelector("#dg-make").disabled, plan: document.querySelector("#dg-r-plan").disabled }; })()');
@@ -1214,6 +1260,7 @@ app.whenReady().then(() => { if (!firstInstance) return; cleanPartialDiags(); cr
 app.on('window-all-closed', () => app.quit());
 // 앱을 끄면 돌던 진단(claude -p까지)을 끄고 반쯤 만든 진단서를 지운다(사용량이 계속 들지 않게)
 app.on('will-quit', () => {
+  shellProcs.forEach((pid) => { try { process.kill(-pid, 'SIGKILL'); } catch { /* 이미 끝남 */ } });  // 묻고 있던 셸도 끈다
   if (child && child.diag) killDiag();
   if (diagDir) { try { fs.rmSync(diagDir, { recursive: true, force: true }); } catch { /* 지우지 못해도 다음 시작 때 지운다 */ } }
 });
