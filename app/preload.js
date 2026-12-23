@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   openReport: (dir, page) => ipcRenderer.invoke('open-report', { dir, page }),
   showInFolder: (p) => ipcRenderer.invoke('show-in-folder', p),
   aiReport: (dir, filter) => ipcRenderer.invoke('ai-report', { dir, filter }),
+  aiSaveAs: (src) => ipcRenderer.invoke('ai-report-saveas', src),
   reportProblem: (kind, item) => ipcRenderer.invoke('report-problem', { kind, item }),
   checkUpdate: () => ipcRenderer.invoke('check-update'),
   doUpdate: () => ipcRenderer.invoke('do-update'),

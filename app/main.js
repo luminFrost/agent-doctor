@@ -531,8 +531,30 @@ ipcMain.handle('open-report', (_e, { dir, page }) => {
 });
 ipcMain.handle('show-in-folder', (_e, p) => { if (p && fs.existsSync(p) && allowedPath(p)) shell.showItemInFolder(p); return true; });
 
-// AI에게 맡길 보고서: 저장 위치를 묻고, 엔진이 결과 폴더에서 그 묶음만 Markdown으로 쓴다(예외 목록은 뺌)
+// AI에게 넘길 지시서: 다운로드 폴더에 바로 두고, 엔진이 결과 폴더에서 그 묶음만 Markdown으로 쓴다(예외 목록은 뺌)
 const AI_SCOPE = { all: 'act', red: 'red', yellow: 'yellow', gray: 'gray' };
+function uniquePath(dir, name) {
+  const ext = path.extname(name);
+  const base = name.slice(0, name.length - ext.length);
+  let p = path.join(dir, name);
+  for (let n = 2; fs.existsSync(p); n += 1) p = path.join(dir, `${base}-${n}${ext}`);
+  return p;
+}
+ipcMain.handle('ai-report-saveas', async (_e, src) => {  // 만든 지시서를 사람이 고른 곳에도 둔다
+  if (!src || !savedReports.has(realOr(src)) || !fs.existsSync(src)) return { ok: false, error: '지시서 파일이 없습니다' };
+  let dst;
+  if (process.env.CA_SAVE_DIR) {  // 앱 시험: 저장 창 대신 이 폴더에
+    fs.mkdirSync(process.env.CA_SAVE_DIR, { recursive: true });
+    dst = uniquePath(process.env.CA_SAVE_DIR, path.basename(src));
+  } else {
+    const r = await dialog.showSaveDialog(win, { title: 'AI에게 넘길 지시서를 다른 곳에 저장', defaultPath: src, filters: [{ name: 'Markdown', extensions: ['md'] }] });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    dst = r.filePath;
+  }
+  try { fs.copyFileSync(src, dst); } catch (e) { return { ok: false, error: `저장하지 못했습니다: ${e.code || e.message}` }; }
+  savedReports.add(realOr(dst));
+  return { ok: true, path: dst };
+});
 ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
   const py = findPython();
   if (!py) return { ok: false, error: 'python3를 찾지 못했습니다' };
@@ -541,15 +563,10 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
   const now = String((readJSON(path.join(dir, 'plan.json'), {}) || {}).now || '');  // 검사 시각(이 PC 시각). 결과 폴더 이름은 세계 표준시라 날짜가 하루 다를 수 있다
   const stamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(now) ? now.replace(/^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d).*/, '$1-$2$3') : path.basename(dir);
   const name = `agent-doctor-ai-report-${stamp}-${scope}.md`;
-  let dst;
-  if (process.env.CA_SAVE_DIR) {  // 앱 시험: 저장 창 대신 이 폴더에
-    fs.mkdirSync(process.env.CA_SAVE_DIR, { recursive: true });
-    dst = path.join(process.env.CA_SAVE_DIR, name);
-  } else {
-    const r = await dialog.showSaveDialog(win, { title: 'AI에게 맡길 보고서 저장', defaultPath: path.join(app.getPath('downloads'), name), filters: [{ name: 'Markdown', extensions: ['md'] }] });
-    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
-    dst = r.filePath;
-  }
+  // 저장 창 없이 다운로드 폴더에 둔다(같은 이름이 있으면 덮어쓰지 않고 -2, -3…). 다른 곳에 두려면 화면의 "다른 곳에 저장…"
+  const dlDir = process.env.CA_DOWNLOADS_DIR || (IS_TEST ? path.join(DATA, 'downloads') : app.getPath('downloads'));  // 앱 시험·화면 찍기는 사람의 다운로드 폴더에 쓰지 않는다
+  fs.mkdirSync(dlDir, { recursive: true });
+  const dst = uniquePath(dlDir, name);
   const env = { ...process.env };
   if (process.env.CA_ENGINE_HOME) env.HOME = process.env.CA_ENGINE_HOME;
   // 엔진은 앱 데이터 폴더에 쓰고, 사람이 저장 창에서 고른 자리로는 앱이 옮긴다(다운로드·문서 폴더 접근 허용 창이 python 몫으로 따로 뜨지 않게)
@@ -673,7 +690,7 @@ async function selftest(outFile) {
     const prm = await js('document.querySelector("#detail .gcopy.p").getAttribute("data-copy")');
     const clip = await clipboard.readText();
     ok('A06', '"Claude에게 맡기려면"의 복사를 누르면 그 문장이 클립보드에', clip === prm && prm.length > 10, clip.slice(0, 80));
-    // AI에게 맡기기: 지금 보는 묶음만, 예외 목록(A05에서 숨긴 항목)은 빼고 파일로
+    // AI에게 넘길 지시서: 지금 보는 묶음만, 예외 목록(A05에서 숨긴 항목)은 빼고 파일로
     const ids = (t) => [...t.matchAll(/^- 번호: `([0-9a-f]{12})`/gm)].map((m) => m[1]).sort();
     const want = (f) => plan.rows.filter((r) => r.id !== hookId && f(r.g)).map((r) => r.id).sort();
     const aiRun = async (tab) => {
@@ -684,12 +701,25 @@ async function selftest(outFile) {
       return { p, text: p && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '' };
     };
     const a1 = await aiRun('red');
-    ok('A15', '"조치 필요" 묶음에서 "AI에게 맡기기" → 조치 필요 항목만 담은 보고서 파일(숨긴 항목은 빠짐), 오른쪽에 넘기는 법', !!a1.text && JSON.stringify(ids(a1.text)) === JSON.stringify(want((g) => g === 0)) && want((g) => g === 0).length > 0
+    ok('A15', '"조치 필요" 묶음에서 "AI에게 넘길 지시서 만들기" → 조치 필요 항목만 담은 지시서 파일(숨긴 항목은 빠짐), 오른쪽에 넘기는 법', !!a1.text && JSON.stringify(ids(a1.text)) === JSON.stringify(want((g) => g === 0)) && want((g) => g === 0).length > 0
       && a1.text.includes('## 이 보고서를 받은 AI에게') && (await js('document.querySelector("#detail").innerText')).includes('Cursor'), `${a1.p} ${ids(a1.text).length}개`);
+    // 단추 이름이 실제 동작(지시서 파일을 만들어 다운로드 폴더에 둠)과 같고, 저장 창 없이 바로 넘기는 법을 보임
+    const aiLabel = await js('document.querySelector("#ai-btn").textContent');
+    const dl = process.env.CA_DOWNLOADS_DIR;
+    ok('B01', '단추 이름은 동작대로 "AI에게 넘길 지시서 만들기"(AI가 바로 처리하는 것처럼 보이지 않게)', aiLabel === 'AI에게 넘길 지시서 만들기' && !(await js('document.querySelector("#result").innerText')).includes('AI에게 맡기기'), aiLabel);
+    ok('B02', '누르면 저장 창 없이 다운로드 폴더에 지시서를 만들고, 오른쪽에 "지시서를 만들었습니다"·붙여 넣을 문장·"다른 곳에 저장…"', !!dl && a1.p.startsWith(dl + path.sep) && (await js('document.querySelector("#detail").innerText')).includes('지시서를 만들었습니다') && await js('!!document.querySelector("#detail .aihelp .gsaveas")'), `${a1.p}`);
+    const before03 = fs.existsSync(process.env.CA_SAVE_DIR) ? fs.readdirSync(process.env.CA_SAVE_DIR).length : 0;
+    await js('document.querySelector("#detail .aihelp .gsaveas").click()');
+    await wait(`(document.querySelector("#detail .aihelp")||{dataset:{}}).dataset.path.startsWith(${JSON.stringify(process.env.CA_SAVE_DIR)})`, 10000);
+    const p03 = await js('(document.querySelector("#detail .aihelp")||{dataset:{}}).dataset.path || ""');
+    ok('B03', '"다른 곳에 저장…"으로 고른 곳에 같은 지시서를 두고, 붙여 넣을 문장도 그 위치로 바뀜', p03.startsWith(process.env.CA_SAVE_DIR + path.sep) && fs.existsSync(p03) && fs.readFileSync(p03, 'utf8') === a1.text && fs.readdirSync(process.env.CA_SAVE_DIR).length === before03 + 1 && (await js('document.querySelector("#detail .gcmd code").textContent')).includes(p03), p03);
+    const a1b = await aiRun('red');
+    ok('B04', '같은 분에 다시 만들어도 앞서 만든 지시서를 덮어쓰지 않음(다른 이름)', !!a1b.p && a1b.p !== a1.p && fs.existsSync(a1.p) && fs.existsSync(a1b.p), `${path.basename(a1.p)} / ${path.basename(a1b.p)}`);
+    const curAi = a1b.p;
     await js('(document.querySelector("#detail .aihelp .gcopy.p")||{click(){}}).click()');
     await new Promise((r) => setTimeout(r, 300));
     const clipAi = await clipboard.readText();
-    ok('A16', 'AI에게 넘길 문장의 "복사" → 보고서 파일 경로가 든 문장이 클립보드에', !!a1.p && clipAi.includes(a1.p) && clipAi.includes('하나씩'), clipAi.slice(0, 120));
+    ok('A16', 'AI에게 넘길 문장의 "복사" → 지금 보이는 지시서 파일 경로가 든 문장이 클립보드에', !!curAi && clipAi.includes(curAi) && clipAi.includes('하나씩'), clipAi.slice(0, 120));
     const a2 = await aiRun('all');
     ok('A37', 'AI 보고서는 엔진(python)이 앱 데이터 폴더에 쓰고 앱이 저장 자리로 옮김(다운로드 폴더 권한 창이 python 몫으로 뜨지 않게), 임시 파일은 남지 않음', !!lastReportOut && lastReportOut.startsWith(DATA + path.sep) && !fs.existsSync(lastReportOut) && !!a1.p && fs.existsSync(a1.p), `${lastReportOut} | ${a1.p}`);
     ok('A17', '"전체" 묶음에서 누르면 조치 필요·확인 권장만(참고는 빠짐) 담고 다른 파일 이름', !!a2.text && a2.p !== a1.p && JSON.stringify(ids(a2.text)) === JSON.stringify(want((g) => g <= 2)), `${ids(a2.text).length} vs ${want((g) => g <= 2).length}`);

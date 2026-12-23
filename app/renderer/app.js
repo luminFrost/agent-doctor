@@ -132,7 +132,7 @@ function showDetail(id) {
   document.querySelector('.detail').scrollTop = 0;  // 다른 항목을 누르면 해결 방법 맨 위부터
 }
 $('#report-btn').onclick = () => S.lastDir && window.api.openReport(S.lastDir, 'fixplan.html');  // 전체 보고서(고칠 계획 한 장)
-// AI에게 맡기기: 지금 보는 묶음(전체면 조치 필요·확인 권장)을 AI가 읽는 파일로 저장하고, 넘기는 법을 오른쪽에 보인다
+// AI에게 넘길 지시서: 지금 보는 묶음(전체면 조치 필요·확인 권장)을 AI가 읽는 파일로 다운로드 폴더에 만들고, 넘기는 법을 오른쪽에 보인다
 const SCOPE_TXT = { act: '조치 필요·확인 권장', red: '조치 필요', yellow: '확인 권장', gray: '참고' };
 $('#ai-btn').onclick = async () => {
   if (!S || !S.lastDir) return;
@@ -140,14 +140,24 @@ $('#ai-btn').onclick = async () => {
   if (!r.ok) { if (!r.canceled) toast('저장하지 못했습니다: ' + (r.error || '')); return; }
   showAiHelp(r);
 };
+let lastAi = null;
+document.addEventListener('click', async (ev) => {  // "다른 곳에 저장…": 만든 지시서를 고른 곳에도 두고, 붙여 넣을 문장도 그 위치로
+  const b = ev.target.closest && ev.target.closest('.gsaveas');
+  if (!b || !lastAi) return;
+  const r2 = await window.api.aiSaveAs(b.dataset.path);
+  if (!r2.ok) { if (!r2.canceled) toast('저장하지 못했습니다: ' + (r2.error || '')); return; }
+  showAiHelp({ ...lastAi, path: r2.path });
+});
 function showAiHelp(r) {
   current = null;
   $$('#rows .item').forEach((x) => x.classList.remove('on'));
   $('#browser-btn').disabled = true;
   const say = `${r.path} 파일을 읽고, 맨 위 "이 보고서를 받은 AI에게" 규칙대로 항목을 하나씩 확인하고 처리해 줘.`;
-  $('#detail').innerHTML = `<div class="aihelp" data-path="${esc(r.path)}"><span class="gbadge y">AI에게 맡기기</span><h1 class="gt">보고서를 저장했습니다 (${r.count}개 항목)</h1>
+  lastAi = r;
+  $('#detail').innerHTML = `<div class="aihelp" data-path="${esc(r.path)}"><span class="gbadge y">AI에게 넘길 지시서</span><h1 class="gt">지시서를 만들었습니다 (${r.count}개 항목)</h1>
     <div class="gmeta">${esc(SCOPE_TXT[r.scope] || '')} · <code>${esc(r.path)}</code></div>
-    <div class="gbtns"><button class="gfinder" data-path="${esc(r.path)}">Finder에서 보기</button><button class="gopen" data-path="${esc(r.path)}">파일 열기</button></div>
+    <p class="gnote">앱은 AI를 직접 부르지 않습니다. 아래 문장을 복사해 쓰는 AI에 붙여 넣으면 그 AI가 이 지시서를 읽고 처리합니다.</p>
+    <div class="gbtns"><button class="gfinder" data-path="${esc(r.path)}">Finder에서 보기</button><button class="gopen" data-path="${esc(r.path)}">파일 열기</button><button class="gsaveas" data-path="${esc(r.path)}">다른 곳에 저장…</button></div>
     <div class="gsec"><h3>이 파일은 무엇인가요?</h3><p>AI가 읽고 항목을 하나씩 확인·처리하도록 쓴 보고서입니다. 항목마다 위치, 지금 내용, 확인 명령, 고치는 방법, 그대로 둬도 되는 경우가 들어 있습니다.</p>
       <p>AI는 <b>고치기 전에 바꿀 내용을 보여 주고 승인을 받도록</b> 적혀 있습니다. 끝나면 맨 아래 "처리 결과" 표를 채워 보여 줍니다.</p></div>
     <div class="gsec"><h3>AI에게 이렇게 넘기세요</h3><p class="gnote">아래 문장을 복사해 쓰는 AI에 붙여 넣으세요.</p>
@@ -163,7 +173,7 @@ function showAiHelp(r) {
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   document.querySelector('.detail').scrollTop = 0;
-  toast(`AI에게 맡길 보고서를 저장했습니다 (${r.count}개 항목)`);
+  toast(`AI에게 넘길 지시서를 만들었습니다 (${r.count}개 항목)`);
 }
 $('#browser-btn').onclick = () => { const r = current && S.plan.rows.find((x) => x.id === current); if (r) window.api.openReport(S.lastDir, r.guide_page); };
 

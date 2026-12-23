@@ -16,7 +16,7 @@ os.makedirs(WORK)
 H = build_fixture.build(WORK)
 data = os.path.join(WORK, 'appdata')
 res = os.path.join(WORK, 'selftest.json')
-env = dict(os.environ, CA_DATA_DIR=data, CA_ENGINE_HOME=H, CA_SAVE_DIR=os.path.join(WORK, 'saved'))  # 저장 창 대신 이 폴더에(시험용)
+env = dict(os.environ, CA_DATA_DIR=data, CA_ENGINE_HOME=H, CA_SAVE_DIR=os.path.join(WORK, 'saved'), CA_DOWNLOADS_DIR=os.path.join(WORK, 'downloads'))  # 저장 창 대신 이 폴더에, 다운로드 폴더 대신 이 폴더에(시험용 — 사람의 다운로드 폴더에 쓰지 않게)
 # "지금 업데이트" 시험: 새 판 설치 파일(가짜 앱, 표시 "new")과 바꿀 대상(가짜 깔린 앱, 표시 "old") — 실제 응용 프로그램 폴더·이 앱은 건드리지 않는다
 upd = os.path.join(WORK, 'upd')
 for d, mark in ((os.path.join(upd, 'src'), 'new'), (os.path.join(upd, 'apps'), 'old')):
