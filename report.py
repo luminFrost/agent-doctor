@@ -240,6 +240,8 @@ def render(r, report_path='(이 진단서 파일 경로)'):
 @media (max-width:700px){.hero{grid-template-columns:1fr}.er{grid-template-columns:1fr}}
 .toc{font-size:13.5px;margin:4px 0 14px;line-height:2}.toc a{white-space:nowrap}
 @media print{body{background:#fff}.card,.foot,.why,.share{break-inside:avoid-page;box-shadow:none}a{color:#191919;text-decoration:none}.toc{display:none}h2{break-after:avoid}}
+figure.ch{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}figure.ch figcaption{font-weight:700;font-size:13.5px;margin-bottom:6px;color:#191919}details.tbl{margin-top:6px;font-size:12.5px}
+@media print{details.tbl{display:block}}
 details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;font-size:12px}
 .gl{margin:-4px 0 12px;font-size:13px}.gl summary{cursor:pointer;color:#2563eb}.gl ul{margin:6px 0;padding-left:20px}
 .sum .sh{font-weight:700;margin:12px 0 4px}.sum ol,.sum ul{margin:0;padding-left:20px}h2.apx{margin-top:40px;border-top:2px solid var(--line);padding-top:16px;color:var(--ink2)}
@@ -366,6 +368,19 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     W = 760
     BARS = ''
 
+
+    def squares(on, total):
+        """그림 ⑤: 세션 하나에 네모 하나, 실린 세션은 채움(색 없이도 셀 수 있게 테두리)"""
+        cells = ''.join('<rect %sx="%d" y="0" width="8" height="8" rx="1.5" fill="%s" stroke="#1b64be" stroke-width="1"/>' % ('class="on" ' if i < on else '', i * 10, '#1b64be' if i < on else '#fff') for i in range(total))
+        return '<svg class="sq" width="%d" height="8">%s</svg>' % (total * 10, cells)
+
+    def tbl(head, rows):
+        """그림마다 같은 숫자를 표로(화면 읽기·인쇄·색을 못 가리는 사람)"""
+        return '<details class="tbl"><summary>표로 보기</summary><table class="mini"><tr>%s</tr>%s</table></details>' % (
+            ''.join('<th>%s</th>' % E(x) for x in head), ''.join('<tr>%s</tr>' % ''.join('<td>%s</td>' % E(str(c)) for c in row) for row in rows))
+
+    def secs(ms):
+        return ('%s초' % format(round(ms / 1000.0, 1), 'g')) if ms < 60000 else ('%s분' % format(round(ms / 60000.0, 1), 'g'))
 
     def seg(parts):
         x, out = 0, []
@@ -703,8 +718,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         kind = 'MCP' if x['source'].startswith('mcp:') else '플러그인'
         frac = x['sessions_loaded'] / max(1, x['sessions'])
         facts = x['facts'][:2]
-        w('<tr><td><b>%s</b> <span class="dim">%s</span></td><td style="white-space:nowrap"><svg width="90" height="10"><rect width="90" height="10" rx="3" fill="#eef0f3"/><rect width="%.1f" height="10" rx="3" fill="#1b64be"/></svg> <span class="dim">%d/%d</span></td><td class="dim">%s</td></tr>'
-          % (E(n), kind, 90 * frac, x['sessions_loaded'], x['sessions'], E(' · '.join(brief(f) for f in facts)) or '흔적 없음'))
+        w('<tr><td><b>%s</b> <span class="dim">%s</span></td><td style="white-space:nowrap">%s <span class="dim">%d/%d</span></td><td class="dim">%s</td></tr>'
+          % (E(n), kind, squares(x['sessions_loaded'], x['sessions']) if x['sessions'] <= 40 else '<svg width="90" height="10"><rect width="90" height="10" rx="3" fill="#eef0f3"/><rect width="%.1f" height="10" rx="3" fill="#1b64be"/></svg>' % (90 * frac),
+             x['sessions_loaded'], x['sessions'], E(' · '.join(brief(f) for f in facts)) or '흔적 없음'))
     w('</table><div class="dim" style="margin-top:6px">0번이어도 훅처럼 부르지 않고 도는 기능이 있을 수 있고, 다른 기기·웹에서 쓸 수 있습니다.</div></div>')
 
     # ── 4. 자세히(접음): 플러그인 · 실린 지시 문서 · 훅. 요약 줄에 핵심 숫자, 펼치면 이름표 붙은 표
@@ -1100,13 +1116,126 @@ print(len(K & found))''' % sorted(keys))))
         capnote = ('<div class="dim" style="margin:4px 0 8px">목록 글자에는 상한이 있습니다: 세션 %d개 모두에서 설명 없이 이름만 실린 항목이 있었고(중앙값 %s개), 목록 글자는 대부분 %s~%s자로 거의 같습니다. 그래서 하나를 꺼도 목록 글자는 몫만큼 줄지 않고 빈자리를 다른 항목의 설명이 채웁니다. 효과는 위의 실측으로 보세요.%s</div>'
                    % (cap.get('hit_sessions') or 0, num(cap.get('name_only_median') or 0), num(cap.get('chars_min') or 0), num(cap.get('chars_max') or 0),
                       (' %s의 몫은 %d일 중앙값 %d%%, 최근 세션 %s%%입니다.' % (E(big_name), days, share, '~'.join(str(x) for x in sorted({min(recent), max(recent)})))) if recent else ''))
+    # ── 그림 ①②④ (시각화 시안: 효과는 실측을 범위로, 목록은 실제로 실린 몫, 막힘·훅은 하루 단위). 글자는 글자 색만, 추정은 빈 사선+점선 테
+    CW, INK, INK2, GRID = 640, '#191919', '#4b5563', '#d1d5db'
+    ECC, IDLEC, USED = '#c2410c', '#008a6e', '#1b64be'
+    hatch = lambda pid, col: '<defs><pattern id="%s" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#fff"/><line x1="0" y1="0" x2="0" y2="6" stroke="%s" stroke-width="2"/></pattern></defs>' % (pid, col)
+    txt = lambda x, y, t, anchor='start', bold=False, col=INK2: '<text x="%.1f" y="%.1f" font-size="11.5" fill="%s" text-anchor="%s"%s>%s</text>' % (x, y, col, anchor, ' font-weight="700"' if bold else '', E(t))
+    fig = lambda cls, title, svg, note, table: '<figure class="ch %s"><figcaption>%s</figcaption>%s%s%s</figure>' % (cls, title, svg, ('<div class="dim">%s</div>' % note) if note else '', table)
+    CH1 = CH2 = CH4 = ''
+    if m0 and big:
+        pairs = [(b_, r_) for b_, r_ in zip(MS.get('base_runs') or [], m0.get('runs') or []) if b_]
+        pts = [100.0 * (b_ - r_) / b_ for b_, r_ in pairs]
+        real = sorted(100.0 * m0['saved'] / t for t in (S.get('starts') or []) if t and t > m0['saved'])
+        shr = sorted(set([share] + recent))
+        xmax = max(70, (int(max(pts + real + shr) / 10) + 1) * 10)
+        X = lambda v: 200 + (CW - 220) * v / xmax
+        g = [hatch('h1', ECC)]
+        for t in range(0, xmax + 1, 10):
+            g.append('<line x1="%.1f" y1="8" x2="%.1f" y2="112" stroke="%s" stroke-width="1"/>' % (X(t), X(t), GRID if t else INK2) + txt(X(t), 126, '%d%%' % t, 'middle'))
+        g.append(txt(0, 26, '빈 폴더 실측 %d번' % len(pts), bold=True, col=INK))
+        if pts:
+            g.append('<rect x="%.1f" y="14" width="%.1f" height="16" rx="4" fill="#e5e7eb"/>' % (X(min(pts)), max(2, X(max(pts)) - X(min(pts)))))
+            g += ['<circle class="mdot" cx="%.1f" cy="22" r="5" fill="%s" stroke="#fff" stroke-width="2"><title>%d번째: %.1f%%</title></circle>' % (X(v), INK, i + 1, v) for i, v in enumerate(pts)]
+            g.append(txt(X(max(pts)) + 10, 26, '%.1f~%.1f%%' % (min(pts), max(pts)), col=INK))
+        if real:
+            mid = real[len(real) // 2]
+            g.append(txt(0, 58, '실제 세션에 대면(계산)', col=INK) + '<line x1="%.1f" y1="54" x2="%.1f" y2="54" stroke="%s" stroke-width="2"/><circle cx="%.1f" cy="54" r="5" fill="#fff" stroke="%s" stroke-width="2"/>' % (X(real[0]), X(real[-1]), INK, X(mid), INK)
+                     + txt(X(real[-1]) + 10, 58, '%d~%d%%, 가운데 %d%%' % (round(real[0]), round(real[-1]), round(mid))))
+        g.append('<line x1="0" y1="74" x2="%d" y2="74" stroke="%s" stroke-dasharray="3 3"/>' % (CW, GRID))
+        g.append(txt(0, 96, '참고: 효과 아님 — 목록 몫', col=INK) + '<rect x="%.1f" y="86" width="%.1f" height="14" rx="3" fill="url(#h1)" stroke="%s" stroke-dasharray="4 2"/>' % (X(shr[0]), max(3, X(shr[-1]) - X(shr[0])), ECC)
+                 + txt(min(X(shr[-1]) + 8, CW - 4), 97, ('%s~%s%%' % (shr[0], shr[-1])) if len(shr) > 1 else '%s%%' % shr[0], 'start' if X(shr[-1]) + 60 < CW else 'end'))
+        lab1 = '첫 답 전 토큰이 줄어든 비율. 빈 폴더 실측 %d번: %s.%s 참고(효과 아님): 목록 중 %s 몫 %s%%.' % (
+            len(pts), ', '.join('%.1f%%' % v for v in pts), (' 실제 세션 %d개의 첫 답 전 토큰에 대면 %d~%d%%(계산).' % (len(real), round(real[0]), round(real[-1]))) if real else '', big_name, '~'.join(str(x) for x in (shr[0], shr[-1]) if True) if len(shr) > 1 else shr[0])
+        CH1 = fig('c1', '① 효과 — %s를 끄면 첫 답 전 토큰이 얼마나 줄었나 %s' % (E(big_name), src('m')),
+                  '<svg viewBox="0 0 %d 132" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, E(lab1), CW, ''.join(g)),
+                  '점 하나가 한 번 잰 값입니다. 빗금 띠는 목록에서 차지하는 몫이라 끄면 이만큼 준다는 뜻이 아닙니다. 빈 폴더에서 잰 값이라, 실제 세션(기록 중앙값 %s만 토큰)에 대면 비율은 더 작아집니다.' % ('%.1f' % ((S.get('start_median') or 0) / 10000)),
+                  tbl(['번', '지금 설정', '끈 설정', '줄어든 양', '비율'], [(i + 1, num(b_), num(r_), num(b_ - r_), '%.1f%%' % (100.0 * (b_ - r_) / b_)) for i, (b_, r_) in enumerate(pairs)]))
+    if big and ser:
+        idle_src = {x['source'] for x, _, _ in ie if x['source'].startswith('plugin:')}
+        def parts_of(x):
+            bs = x.get('by_source') or {}
+            b_, i_ = bs.get('plugin:' + big_name, 0), sum(bs.get(k, 0) for k in idle_src)
+            return b_, i_, max(0, x['chars'] - b_ - i_)
+        key = lambda x: (x['chars'], x.get('name_only'), tuple(sorted((x.get('by_source') or {}).items())))
+        cnt = Counter(key(x) for x in ser)
+        common = next(x for x in ser if key(x) == cnt.most_common(1)[0][0])
+        rows2 = [('가장 흔한 목록' if cnt[key(common)] > 1 else '가장 이른 목록', common)] + ([('가장 최근 목록', ser[-1])] if key(ser[-1]) != key(common) else [])
+        chs = sorted(x['chars'] for x in ser)
+        capv = chs[len(chs) // 2] if cap.get('hit') else None
+        cmax = max([x['chars'] for _, x in rows2] + [capv or 0])
+        Xc = lambda v: 200 + (CW - 290) * v / (cmax or 1)
+        g, y = [hatch('h2', IDLEC)], 8
+        for lab, x in rows2:
+            b_, i_, k_ = parts_of(x)
+            g.append(txt(0, y + 13, '%s (%s)' % (lab, x['day'][5:]), col=INK))
+            x0 = 200
+            for v, col, nm in ((b_, ECC, big_name), (i_, IDLEC, '안 부른 다른 것'), (k_, USED, '쓰는 것')):
+                if v:
+                    g.append('<rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="%s"><title>%s %s자</title></rect>' % (x0, y, max(1, Xc(v) - 200 - 2), col, E(nm), num(v)))
+                    x0 += Xc(v) - 200
+            g.append(txt(Xc(x['chars']) + 8, y + 13, '%s자' % num(x['chars']), bold=True, col=INK))
+            g.append(txt(200, y + 32, '설명 없이 이름만 실린 항목 %s/%s개' % (num(x.get('name_only') or 0), num(x.get('items') or 0))))
+            y += 46
+        if capv:
+            b_, i_, k_ = parts_of(rows2[-1][1])
+            g.append(txt(0, y + 13, '%s를 끄면(추정)' % big_name, col=INK))
+            g.append('<rect x="200" y="%d" width="%.1f" height="18" rx="3" fill="%s"/><rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="%s"/>' % (y, max(1, Xc(i_) - 200 - 2), IDLEC, Xc(i_), y, max(1, Xc(i_ + k_) - Xc(i_) - 2), USED))
+            g.append('<rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="url(#h2)" stroke="%s" stroke-dasharray="4 2"><title>추정</title></rect>' % (Xc(i_ + k_), y, max(2, Xc(capv) - Xc(i_ + k_)), INK2))
+            g.append(txt(200, y + 32, '빗금 = 이름만 실리던 항목이 설명을 되찾아 다시 찰 수 있는 자리(추정)'))
+            g.append('<line x1="%.1f" y1="2" x2="%.1f" y2="%d" stroke="%s" stroke-width="1.5" stroke-dasharray="5 3"/>' % (Xc(capv), Xc(capv), y + 22, INK) + txt(Xc(capv) - 4, y + 50, '목록 합이 머문 값 약 %s자(관찰값)' % num(capv), 'end', col=INK))
+            y += 56
+        lab2 = '세션마다 읽는 목록의 몫. ' + ' '.join('%s(%s): %s %s자, 안 부른 다른 것 %s자, 쓰는 것 %s자, 합 %s자.' % ((l, x['day'], big_name) + tuple(num(v) for v in parts_of(x)) + (num(x['chars']),)) for l, x in rows2) + (' 끄면 빈자리를 다른 항목의 설명이 채워 합은 약 %s자 근처에 머물 것으로 추정.' % num(capv) if capv else '')
+        CH2 = fig('c2', '② 세션마다 읽는 목록을 무엇이 차지하나 — 효과가 아니라 몫 <small class="dim">주황 %s · 초록 안 부른 다른 것 · 파랑 쓰는 것</small>' % E(big_name),
+                  '<svg viewBox="0 0 %d %d" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, y + 4, E(lab2), CW, ''.join(g)), '',
+                  tbl(['목록', '날짜', '같은 목록 세션', big_name, '안 부른 다른 것', '쓰는 것', '합', '이름만'],
+                      [(l, x['day'], cnt[key(x)]) + tuple(num(v) for v in parts_of(x)) + (num(x['chars']), num(x.get('name_only') or 0)) for l, x in rows2]))
+    try:
+        import datetime as _dt
+        d0, d1 = _dt.date.fromisoformat(_D.local_day(S['begin'])), _dt.date.fromisoformat(_D.local_day(S['end']))
+        dlist = [(d0 + _dt.timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
+    except Exception:
+        dlist = []
+    bday = Counter(_D.local_day(b0[0]) for b0 in S.get('blocks') or [] if b0 and b0[0])
+    hday = Counter()
+    for h0 in (big['hook_list'] if big else []):
+        hday.update(h0['runs'].get('days') or {})
+    if dlist and (bday or hday):
+        def daybars(cnts, col, fill, fmt, what):
+            n = len(dlist); bw = (CW - 70.0) / n
+            vmax = max(cnts.values() or [1]) or 1
+            mean = sum(cnts.get(d, 0) for d in dlist) / float(n)
+            g = [hatch('h4', col)] if fill.startswith('url') else []
+            for i, d in enumerate(dlist):
+                v = cnts.get(d, 0)
+                if v:
+                    hgt = 56.0 * v / vmax
+                    g.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="2" fill="%s" stroke="%s"><title>%s %s</title></rect>' % (60 + i * bw + 1, 62 - hgt, max(1, bw - 2), hgt, fill, col, d[5:], E(fmt(v))))
+            my = 62 - 56.0 * mean / vmax
+            g.append('<line x1="60" y1="62" x2="%d" y2="62" stroke="%s"/><line x1="60" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-dasharray="4 3"/>' % (CW - 10, INK2, my, CW - 10, my, INK))
+            g.append(txt(0, 14, what, bold=True, col=INK) + txt(0, 30, '하루 평균', col=INK2) + txt(0, 44, fmt(mean), col=INK))
+            g.append(txt(60, 76, dlist[0][5:]) + txt(CW - 10, 76, dlist[-1][5:], 'end'))
+            top_d = max(cnts.items(), key=lambda kv: (kv[1], kv[0]))
+            return g, top_d, mean
+        svgs, rows4, labs = [], [], []
+        if bday:
+            g, tb, mb = daybars(bday, INK, INK, lambda v: '%s번' % (num(v) if isinstance(v, int) else ('%.1f' % v if v < 10 else '%.0f' % v)), '훅이 도구를 막음')
+            svgs.append('<svg viewBox="0 0 %d 82" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, E('날짜별 막힘 횟수. 하루 평균 %.1f번, 가장 많은 날 %s %d번.' % (mb, tb[0][5:], tb[1])), CW, ''.join(g)))
+            labs.append('가장 많은 날 %s %d번' % (tb[0][5:], tb[1]))
+        if hday:
+            g, th, mh = daybars(hday, ECC, 'url(#h4)', secs, '%s 훅 실행 시간' % big_name)
+            svgs.append('<svg viewBox="0 0 %d 82" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, E('날짜별 %s 훅 실행 시간. 하루 평균 %s, 가장 긴 날 %s %s.' % (big_name, secs(mh), th[0][5:], secs(th[1]))), CW, ''.join(g)))
+            labs.append('가장 긴 날 %s %s' % (th[0][5:], secs(th[1])))
+        CH4 = fig('c4', '④ 하루 단위로 보기 — %s' % ' · '.join(labs), ''.join(svgs),
+                  '점선은 하루 평균입니다. 훅 실행 시간은 함께 도는 훅을 더한 값이라 실제로 기다린 시간보다 클 수 있습니다. ■ 계산',
+                  tbl(['날짜', '막힘', '%s 훅 시간' % (big_name or '')], [(d[5:], bday.get(d, 0), secs(hday.get(d, 0)) if hday.get(d) else '–') for d in dlist if bday.get(d) or hday.get(d)]))
     plain = lambda x: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', x))).strip()
     render.summary = dict(one=plain(ONE2), todo=[plain(t) for t in todo])   # 앱 홈에 보일 결론·할 일(글자만)
     summ = ['<h2 id="sum">한눈에</h2><div class="card sum">',
-            '<div class="hero"><div class="hero-l">%s%s</div>%s</div>' % (badge, ONE2, kpi), eff,
-            '<div class="sh">지금 상태 <small class="dim">— 판정 옆 기준은 부록 "판정 기준"</small></div>', TILES,
+            '<div class="hero"><div class="hero-l">%s%s</div>%s</div>' % (badge, ONE2, kpi), eff, CH1,
+            '<div class="sh">지금 상태 <small class="dim">— 판정 옆 기준은 부록 "판정 기준"</small></div>', TILES, CH4,
             '<div class="sh">할 일</div><ol>%s</ol>' % ''.join(todo),
-            '<div class="sh">세션마다 읽는 목록을 무엇이 차지하나 <small class="dim">— 효과가 아니라 몫. 주황 %s · 초록 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or ''), BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>', capnote,
+            CH2 or ('<div class="sh">세션마다 읽는 목록을 무엇이 차지하나 <small class="dim">— 효과가 아니라 몫. 주황 %s · 초록 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or '') + (BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>')), capnote,
             ''.join(MEAS_HTML),
             '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
             '<li>큰 숫자 %d개는 <a href="#trust">직접 세어 볼 수 있음</a> · <a href="#trust">이 진단이 보지 못하는 것</a> · <a href="#judge">판정 기준</a></li></ul></div>' % (S['days'], S['sessions'], len(RC)),

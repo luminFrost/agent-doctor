@@ -280,7 +280,9 @@ def main():
     body_css = re.search(r'body\{([^}]*)\}', css).group(1)
     cases.append(('R46', '한글은 띄어쓰기에서만 줄이 넘어감(본문 keep-all), 긴 경로는 넘치지 않음(overflow-wrap), 문단 끝 한 낱말 남김 줄임(text-wrap:pretty)', 'word-break:keep-all' in body_css and 'overflow-wrap:break-word' in body_css and 'text-wrap:pretty' in body_css))
     ba = re.findall(r'<div class="ba">.*?</svg>', h)
-    cases.append(('R47', '효과 막대는 화면 폭에 맞춰 줄어듦(viewBox·폭 100%), 옆 숫자는 한 줄로 둠', bool(ba) and all('viewBox=' in b and 'width:100%' in b for b in ba) and re.search(r'\.bv\{[^}]*white-space:nowrap', css) is not None))
+    figs47 = re.findall(r'<figure class="ch[^"]*">.*?</figure>', h, re.S)
+    fsv = [t for f in figs47 for t in re.findall(r'<svg[^>]*>', f)]
+    cases.append(('R47', '그림(목록 막대·①②④)은 화면 폭에 맞춰 줄어듦(viewBox·폭 100%), 옆 숫자는 한 줄로 둠', bool(ba or fsv) and all('viewBox=' in b and 'width:100%' in b for b in ba) and bool(fsv) and all('viewBox=' in t and 'width:100%' in t for t in fsv) and re.search(r'\.bv\{[^}]*white-space:nowrap', css) is not None))
     R48 = copy.deepcopy(R4)
     R48['review']['at'] = '2026-12-21 11:05'
     R48['measure'] = dict(base=10000, base_runs=[10000, 10000], stable=True, rows=[dict(source='plugin:pl', runs=[7000, 7000], saved=3000, why=None)], at='2026-12-20 09:30')
@@ -440,6 +442,44 @@ def main():
     cases.append(('R72', '인쇄: 접힌 칸을 펼치고(beforeprint) 인쇄 스타일이 있음, 모든 그림은 설명(aria-label)이 있거나 꾸밈(aria-hidden)으로 표시',
                   '@media print' in h and 'beforeprint' in h and bool(svgs) and all(('aria-label="' in t and 'role="img"' in t) or 'aria-hidden="true"' in t for t in svgs)
                   and any('aria-label="' in t for t in svgs)))
+    # ---- 그림 ①②④⑤ (시각화 시안, 사람 결정 2026-12-23 "추천대로")
+    c1 = re.search(r'<figure class="ch c1">.*?</figure>', h51b, re.S)
+    c1s = c1.group(0) if c1 else ''
+    pcts73 = [int(x) for x in re.findall(r'(\d+)%', re.search(r'aria-label="([^"]*)"', c1s).group(1))] if c1s and 'aria-label="' in c1s else []
+    cases.append(('R73', '그림 ①: 실측이 있으면 점마다 한 번(3번), 범위, "효과 아님" 몫 줄, 표로 보기 — 세션 토큰보다 큰 감소는 그리지 않음(100% 넘는 값 없음), 실측이 없으면 그림 없음',
+                  bool(c1s) and c1s.count('class="mdot"') == 3 and '효과 아님' in c1s and '<details class="tbl">' in c1s and pcts73 and all(x <= 100 for x in pcts73)
+                  and '<figure class="ch c1">' not in h))
+    c2 = re.search(r'<figure class="ch c2">.*?</figure>', h, re.S)
+    c2s = c2.group(0) if c2 else ''
+    R74 = copy.deepcopy(R)
+    R74['scan']['start_size']['cap'] = dict(hit=True, sessions=2, hit_sessions=2, name_only_median=5, chars_min=20, chars_max=31)
+    h74 = report.render(R74, out)
+    c2b = (re.search(r'<figure class="ch c2">.*?</figure>', h74, re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R74', '그림 ②: 실제로 실린 목록(가장 흔한 것·가장 최근 것)의 글자와 날짜, 표로 보기 — 상한에 걸렸을 때만 "끄면(추정)" 줄을 점선(추정)으로, 아니면 없음',
+                  bool(c2s) and '31자' in c2s and '20자' in c2s and '12-20' in c2s and '<details class="tbl">' in c2s and '추정' not in c2s
+                  and '추정' in c2b and 'stroke-dasharray' in c2b and '다시 찰 수 있는 자리' in c2b))
+    c4 = re.search(r'<figure class="ch c4">.*?</figure>', h, re.S)
+    c4s = c4.group(0) if c4 else ''
+    bd = {}
+    for b0 in R['scan']['blocks']:
+        bd[D_.local_day(b0[0])] = bd.get(D_.local_day(b0[0]), 0) + 1
+    top = max(bd.items(), key=lambda kv: (kv[1], kv[0]))
+    hk = sum(v for h0 in R['structure']['hook_list'] if h0['plugin'] == 'pl' for v in (h0['runs'].get('days') or {}).values())
+    R75 = copy.deepcopy(R)
+    R75['scan']['blocks'] = list(R75['scan']['blocks']) + [['2026-12-20T20:30:00.000Z'] + list(R75['scan']['blocks'][0][1:])] * 6   # 이 PC 날짜로는 다음 날일 수 있는 때
+    h75 = report.render(R75, out)
+    c4b = (re.search(r'<figure class="ch c4">.*?</figure>', h75, re.S) or re.search('x', 'x')).group(0)
+    bd5 = {}
+    for b0 in R75['scan']['blocks']:
+        bd5[D_.local_day(b0[0])] = bd5.get(D_.local_day(b0[0]), 0) + 1
+    top5 = max(bd5.items(), key=lambda kv: (kv[1], kv[0]))
+    cases.append(('R75', '그림 ④: 날짜별 막힘(가장 많은 날·그날 횟수가 기록과 같음)과 큰 플러그인 훅 시간을 위아래 두 그림으로(축 하나씩), 표로 보기',
+                  bool(c4s) and c4s.count('<svg') >= 2 and ('가장 많은 날 %s %d번' % (top[0][5:], top[1])) in c4s and '<details class="tbl">' in c4s
+                  and ('%s초' % format(round(hk / 1000.0, 1), 'g')) in c4s and ('가장 많은 날 %s %d번' % (top5[0][5:], top5[1])) in c4b))
+    s376 = h.split('<h2 id="s3">')[1].split('<h2')[0] if '<h2 id="s3">' in h else ''
+    sq = re.search(r'<svg[^>]*class="sq"[^>]*>(.*?)</svg>', s376, re.S)
+    cases.append(('R76', '그림 ⑤: 3절 표에 실린 세션을 네모 칸으로(전체 세션 수만큼, 실린 만큼 채움)',
+                  bool(sq) and sq.group(1).count('<rect') == 4 and sq.group(1).count('class="on"') == 1))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:
