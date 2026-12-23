@@ -423,6 +423,18 @@ def main():
     cases.append(('C48', '목록에 이름만 실린 항목(설명 없음 = 글자 예산에 걸림)을 세어 상한 판정(hit), 세션마다 날짜·글자·항목·이름만 실린 수·출처별 글자를 날짜순으로 남김',
                   cap.get('hit') is True and cap.get('name_only_median') == 2 and cap.get('sessions') == 2 and [x.get('day') for x in ser] == ['2026-12-01', '2026-12-20']
                   and ser[0].get('name_only') == 2 and ser[0].get('items') == 5 and (ser[0].get('by_source') or {}).get('plugin:big', 0) > 0 and isinstance(ser[0].get('chars'), int)))
+    # 실측 메타: 잰 때의 설정 지문 → 이어 쓸 때 지금 설정과 같은지
+    o49a = os.path.join(root, 'o49a.json')
+    o49b = os.path.join(root, 'o49b.json')
+    subprocess.run(MENG + ['--keep', o40, '--out', o49a] + U, capture_output=True, text=True, env=FE)
+    keep_set = open(os.path.join(MF, 'settings.json')).read()
+    w(os.path.join(MF, 'settings.json'), json.dumps({'enabledPlugins': {'px@mkt': False}}))
+    subprocess.run(MENG + ['--keep', o40, '--out', o49b] + U, capture_output=True, text=True, env=FE)
+    w(os.path.join(MF, 'settings.json'), keep_set)
+    m49a = (json.load(open(o49a)) if os.path.exists(o49a) else {}).get('measure') or {}
+    m49b = (json.load(open(o49b)) if os.path.exists(o49b) else {}).get('measure') or {}
+    cases.append(('C49', '실측에 잰 때의 설정 지문을 남기고, 이어 쓸 때 지금 설정과 같은지(same_config) 표시 — 같으면 참, 플러그인을 끈 뒤면 거짓',
+                  bool(m40.get('config_fp')) and m49a.get('same_config') is True and m49b.get('same_config') is False))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

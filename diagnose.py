@@ -1778,6 +1778,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     sfiles = settings or settings_files_for(config, S['cwds'])
     plugins = installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), sfiles)
     servers = mcp_servers(cj, [os.path.join(c, '.mcp.json') for c in S['cwds']])
+    config_fp = digest(json.dumps(dict(p=sorted(n for n, x in plugins.items() if x.get('enabled')), m=sorted(servers)), sort_keys=True))   # 켠 플러그인·MCP 지문(실측이 지금 설정과 같은 때 것인지)
     for n, orig in S['server_names'].items():   # claude.ai 연결: 설정 파일에 없고 시작 목록에만 원래 이름이 있다
         if n.startswith('claude_ai_') and n not in servers:
             servers[n] = (orig, 'user')
@@ -1846,7 +1847,8 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         review['at'] = now
     if isinstance(ab, dict):
         ab['at'] = now
-    return dict(scan=S, structure=structure, content=content, review=review, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
+        ab['config_fp'], ab['same_config'] = config_fp, True
+    return dict(scan=S, structure=structure, content=content, review=review, measure=ab, config_fp=config_fp, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
 
 
@@ -1974,6 +1976,9 @@ def main(argv=None):
                     res[k] = dict(pk, kept=True, last_try=dict(at=(res.get(k) or {}).get('at'), error=(res.get(k) or {}).get('error') or '실패'))
     if isinstance(res.get('review'), dict) and res['review'].get('kept'):
         recheck_quotes(res['review'])
+    m = res.get('measure')
+    if isinstance(m, dict) and m.get('kept'):   # 이어 쓴 실측: 잰 때의 설정이 지금과 같은지(지문이 없던 옛 결과는 모름)
+        m['same_config'] = (m.get('config_fp') == res.get('config_fp')) if m.get('config_fp') else None
     json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1, default=str)
     s = res['scan']
     print(json.dumps(dict(sessions=s['sessions'], auto=sum(s['auto_sessions'].values()), start_median=s['start_median'], blocks=len(s['blocks']), rx=len(res['rx'])), ensure_ascii=False))

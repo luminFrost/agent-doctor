@@ -370,6 +370,18 @@ def main():
     t58.feed(h.split('<body>', 1)[1] if '<body>' in h else h)
     cases.append(('R58', '진단서 HTML 구조: 닫는 태그(</main></body></html>)는 맨 끝에 한 번, 블록 태그 짝이 맞고 <main> 밖에 놓인 내용이 없음',
                   h.count('</html>') == 1 and h.rstrip().endswith('</main></body></html>') and not t58.bad and t58.outside == 0 and t58.stack == []))
+    R59 = copy.deepcopy(R51b)
+    R59['measure'].update(kept=True, same_config=False)
+    h59 = report.render(R59, out)
+    R59b = copy.deepcopy(R51b)
+    R59b['measure'].update(kept=True, same_config=True)
+    h59b = report.render(R59b, out)
+    R59c = copy.deepcopy(R51b)
+    R59c['measure'].update(kept=True)
+    R59c['measure'].pop('same_config', None)
+    h59c = report.render(R59c, out)
+    cases.append(('R59', '이어 쓴 실측은 지금과 같은 설정일 때 잰 것인지 밝힘(같음 / 설정이 바뀜 — 다시 재기 권함 / 잰 때 설정을 모름)',
+                  '지금과 같은 설정' in h59b and '설정이 바뀐 뒤' in h59 and '다시 재' in h59 and '잰 때 설정을 알 수 없' in h59c))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

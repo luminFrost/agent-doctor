@@ -393,7 +393,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
             continue
         if MS.get('last_try'):
             MEAS_HTML.append('<div class="notice">마지막으로 다시 재려던 실측(%s)은 실패했습니다: %s. 아래는 앞서 잰 값입니다.</div>' % (E(kat(MS['last_try'].get('at'))), E(MS['last_try'].get('error') or '')))
-        MEAS_HTML.append('<div class="meas"><b>실측</b>%s — %s. 빈 폴더에서 잰 값이라 기록 중앙값과는 다릅니다.</div>' % ((' <span class="dim">(%s에 잰 값%s)</span>' % (E(kat(MS['at'])), ' · 지난 진단에서 이어 씀' if MS.get('kept') else '')) if MS.get('at') else '', body))
+        MEAS_HTML.append('<div class="meas"><b>실측</b>%s — %s. 빈 폴더에서 잰 값이라 기록 중앙값과는 다릅니다.</div>' % ((' <span class="dim">(%s에 잰 값%s)</span>' % (E(kat(MS['at'])), (' · 지난 진단에서 이어 씀 · ' + ('지금과 같은 설정' if MS.get('same_config') is True else '<span class="warn">설정이 바뀐 뒤라 지금 값과 다를 수 있음 — 다시 재기 권함</span>' if MS.get('same_config') is False else '잰 때 설정을 알 수 없음(옛 결과)')) if MS.get('kept') else '')) if MS.get('at') else '', body))
     for x in MEAS_HTML:
         w(x)
 
