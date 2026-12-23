@@ -674,6 +674,10 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     # ── 3. 실리지만 안 부른 것
     w('\x00SEC:s3')
     w('<h2>3. 매 세션 실리지만 %d일 동안 부른 적 없는 것 <small>%d개</small></h2><div class="card">' % (S['days'], len(idle)))
+    outs = [y for x in r['rx'] if x['kind'] == 'outside_tools' for y in x.get('items') or []]
+    if outs:
+        w('<div class="dim" style="margin-bottom:8px">이 밖에 <b>설정 밖 도구 %d개</b>도 실렸지만 부른 기록이 없습니다: %s. Claude 앱이나 다른 플러그인이 넣은 것이라 끄는 곳을 몰라 위 셈과 개선안에서는 뺐습니다.</div>'
+          % (len(outs), ', '.join('%s(%d세션)' % (E(y['source'].split(':', 1)[1]), y.get('sessions_loaded') or 0) for y in outs)))
     w('<table><tr><th>이름</th><th>실린 세션</th><th>참고할 사실</th></tr>')
     for x in idle:
         n = x['source'].split(':', 1)[1]

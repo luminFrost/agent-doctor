@@ -382,6 +382,13 @@ def main():
     h59c = report.render(R59c, out)
     cases.append(('R59', '이어 쓴 실측은 지금과 같은 설정일 때 잰 것인지 밝힘(같음 / 설정이 바뀜 — 다시 재기 권함 / 잰 때 설정을 모름)',
                   '지금과 같은 설정' in h59b and '설정이 바뀐 뒤' in h59 and '다시 재' in h59 and '잰 때 설정을 알 수 없' in h59c))
+    R60 = copy.deepcopy(R4)
+    base60 = sum(len(x.get('items') or []) for x in R60['rx'] if x.get('kind') == 'outside_tools')
+    R60['rx'] = list(R60['rx']) + [dict(kind='outside_tools', items=[dict(source='mcp:easel', sessions_loaded=11), dict(source='mcp:<i>악성</i>', sessions_loaded=3)])]
+    h60 = report.render(R60, out)
+    s3 = h60.split('<h2>3.')[1][:3000] if '<h2>3.' in h60 else ''
+    cases.append(('R60', '3절에 설정 밖 도구(앱·다른 플러그인이 넣어 끄는 곳을 모름)를 셈에서 뺀 까닭과 이름·실린 세션을 따로 보임(이름은 escape)',
+                  ('설정 밖 도구 %d개' % (base60 + 2)) in s3 and 'easel(11세션)' in s3 and '끄는 곳을 몰라' in s3 and '<i>악성</i>' not in h60 and '&lt;i&gt;악성' in s3))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

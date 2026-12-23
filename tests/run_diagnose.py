@@ -322,7 +322,7 @@ def main():
         ('R04', '기간 전에 쓴 것·입력 기록 흔적은 사실로 날짜와 함께', '2026-10-01' in facts('plugin:oldp') and '입력 기록' in facts('plugin:histp') and '입력 기록' in facts('mcp:mentioned')),
         ('R05', 'claude.ai 연결은 웹 사용을 모른다는 주의, 프로젝트 MCP는 그 사실', 'claude.ai 계정' in notes('mcp:claude_ai_Drive') and '프로젝트에만' in notes('mcp:projsrv')),
         ('R06', '모든 항목에 기록으로 알 수 없는 것(의존·관리자 설정·다른 기기) 주의', all(D.CAUTION in r['notes'] for r in rx if r['kind'] == 'idle')),
-        ('R07', '순서: 막힘 → 답 막힘 → 부른 기록 없는 것(줄어드는 양 큰 순) → 프로그램 세션', [r['kind'] for r in rx] == sorted([r['kind'] for r in rx], key=['block', 'answer_block', 'idle', 'auto'].index) and next(r for r in rx if r['kind'] == 'idle')['source'] == 'plugin:plain'),
+        ('R07', '순서: 막힘 → 답 막힘 → 부른 기록 없는 것(줄어드는 양 큰 순) → 프로그램 세션', [r['kind'] for r in rx] == sorted([r['kind'] for r in rx], key=['block', 'answer_block', 'idle', 'auto', 'outside_tools'].index) and next(r for r in rx if r['kind'] == 'idle')['source'] == 'plugin:plain'),
         # 실측
         ('M01', '끄는 설정: claude.ai 연결은 원래 이름, 플러그인은 설정의 전체 이름', {'deniedMcpServers': [{'serverName': 'claude.ai Canva'}]} in calls and {'enabledPlugins': {'plain@mkt': False}} in calls),
         ('M02', '실측: 기준 앞뒤 + 출처마다 2번, 0인 응답 건너뜀', calls[0] == {} and calls[-1] == {} and calls.count({'enabledPlugins': {'plain@mkt': False}}) == 2 and rxs[('idle', 'plugin:plain')]['saved'] == 3000 and rxs[('idle', 'plugin:plain')]['conf_saved'] == '실측'),

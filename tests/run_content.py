@@ -350,6 +350,7 @@ def main():
         ts = '2026-12-20T1%d:00:00Z' % i
         ml += [dict(type='user', timestamp=ts, uuid='m%du' % i, message=dict(role='user', content='안녕 %d' % i), **k),
                dict(type='attachment', timestamp=ts, uuid='m%da' % i, attachment=dict(type='skill_listing', content='- px:alpha: 아주 긴 설명 ' * 20 + '\n- px:beta: 설명'), **k),
+               dict(type='attachment', timestamp=ts, uuid='m%dt' % i, attachment=dict(type='deferred_tools_delta', addedNames=['mcp__easel__chart', 'mcp__ccd_app__x']), **k),   # 플러그인이 등록한 도구(easel)·앱이 넣는 도구(ccd_)
                dict(type='assistant', timestamp=ts, uuid='m%db' % i, message=dict(role='assistant', content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=5000, cache_read_input_tokens=0)), **k)]
     w(os.path.join(MF, 'projects', '-w', 'x.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in ml))
     MENG = [sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', MF]
@@ -448,6 +449,13 @@ def main():
     o50, _u = D.hook_run_of([dict(event='PreToolUse', text='node x.js')], S50.get('hook_runs'))
     cases.append(('C50', '훅 실행 시간을 날짜별로도 남기고(이 PC 날짜), 플러그인 훅에 맞출 때도 날짜별 합을 넘김',
                   len(hr50) == 1 and dict(hr50[0].get('days') or {}) == {'2026-12-01': 100, '2026-12-20': 250} and dict((o50[0] if o50 else {}).get('days') or {}) == {'2026-12-01': 100, '2026-12-20': 250} and o50[0]['ms'] == 350))
+    o51 = os.path.join(root, 'o51.json')
+    subprocess.run(MENG + ['--out', o51] + U, capture_output=True, text=True, env=FE)
+    rx51 = (json.load(open(o51)) if os.path.exists(o51) else {}).get('rx') or []
+    id51 = {x['source']: x for x in rx51 if x.get('kind') == 'idle'}
+    out51 = [y['source'] for x in rx51 if x.get('kind') == 'outside_tools' for y in x['items']]
+    cases.append(('C51', '설정 파일에 없는 도구(앱·다른 플러그인이 넣은 easel 등)는 끄는 곳을 몰라 "안 부른 것" 셈에서 빼되, 따로 목록(outside_tools)으로 남김',
+                  'mcp:easel' not in id51 and 'mcp:ccd_app' not in id51 and 'mcp:easel' in out51 and 'mcp:ccd_app' in out51))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:

@@ -1593,6 +1593,7 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
     saved = {r['source']: r for r in (ab or {}).get('rows', [])}
     blk_files = [(f, r['count']) for r in rx if r['kind'] == 'block' for f in r['found_in']]
     names = {s[7:] for s in S['loaded'] if s.startswith('plugin:')} & {s[4:] for s in S['loaded'] if s.startswith('mcp:')}
+    outside = []
     for s, n in S['loaded'].items():
         if S['uses'].get(s, 0) or S['invoked'].get(s, 0):
             continue
@@ -1600,7 +1601,8 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
         if s.startswith('plugin:') and not (P and P['enabled']) and not (not P and s[7:] in synced):
             continue                                  # 꺼 둔 플러그인은 빼되, 설치 기록 밖의 claude.ai 플러그인은 본다
         if s.startswith('mcp:') and s[4:] not in servers and not s[4:].startswith('claude_ai_'):
-            continue                                  # Claude 앱이 스스로 넣는 도구
+            outside.append(dict(source=s, sessions_loaded=n))   # 설정 파일에 없는 도구(Claude 앱·다른 플러그인이 넣음) — 끄는 곳을 몰라 셈에서 빼고 따로 보인다
+            continue
         facts, notes = [], []
         if S['last_used'].get(s):
             facts.append('대화 기록상 마지막 사용 %s' % S['last_used'][s][:10])
@@ -1641,6 +1643,8 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
         rx.append(dict(kind='idle', source=s, title=s, sessions_loaded=n, sessions=S['sessions'], uses=0, conf_uses='실측',
                        facts=facts, notes=notes + [CAUTION], saved=m.get('saved'),
                        conf_saved='실측' if m.get('saved') is not None else '재지 않음' if not ab else '알 수 없음', measure_note=m.get('why')))
+    if outside:
+        rx.append(dict(kind='outside_tools', items=sorted(outside, key=lambda x: x['source'])))
     return rx
 
 
@@ -1813,7 +1817,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         if n >= AUTO_REPEAT:
             rx.append(dict(kind='auto', title=t, found_in=text_found_in(t[:30], plugins, hooks, cache), count=n, conf='실측',
                            note='프로그램이 Claude를 따로 실행한 횟수입니다. 이 실행에도 사용량이 듭니다. "들어 있는 파일"은 그 첫 글이 있는 곳일 뿐입니다.'))
-    order = {'block': 0, 'answer_block': 1, 'idle': 2, 'auto': 3}
+    order = {'block': 0, 'answer_block': 1, 'idle': 2, 'auto': 3, 'outside_tools': 4}
     rx.sort(key=lambda r: (order[r['kind']], -(r.get('count') or 0), -(r.get('saved') or 0), -(r.get('sessions_loaded') or 0), r.get('source') or r.get('title') or ''))
     cov = S['coverage']
     head = []
