@@ -9,7 +9,7 @@
 판정(끄기·주인)은 내지 않는다: 사실·근거·주의할 점만, 판단은 사용자가 한다(사람 결정 2026-12-22).
 결정 기록: docs/plan/diagnose-decisions.md(이 PC). 표준 라이브러리만(파이썬 3.9). 파일은 읽기만 한다.
   python3 diagnose.py [--days 30] [--until ISO] [--measure [--yes]] --out result.json"""
-import argparse, fnmatch, glob, hashlib, json, os, re, shutil, statistics, subprocess, sys, tempfile
+import argparse, fnmatch, glob, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -988,7 +988,11 @@ def review_prompt(R):
 def claude_places():
     """PATH 밖의 흔한 claude 설치 자리(Finder로 연 앱은 PATH가 /usr/bin:/bin 정도라 따로 본다)"""
     h = os.path.expanduser('~')
-    return [os.path.join(h, '.local', 'bin', 'claude'), os.path.join(h, '.claude', 'local', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude']
+    fixed = [os.path.join(h, *p, 'claude') for p in (('.local', 'bin'), ('.claude', 'local'), ('.npm-global', 'bin'), ('.volta', 'bin'), ('.bun', 'bin'),
+                                                       ('Library', 'pnpm'), ('.local', 'share', 'pnpm'))] + ['/opt/homebrew/bin/claude', '/usr/local/bin/claude']
+    ver = lambda p: [int(x) if x.isdigit() else 0 for x in re.split(r'[.v]', p.split(os.sep)[-3])]
+    nvm = sorted(glob.glob(os.path.join(glob.escape(h), '.nvm', 'versions', 'node', '*', 'bin', 'claude')), key=ver, reverse=True)   # 새 node 버전 먼저
+    return fixed + nvm
 
 
 def find_claude():
@@ -1005,7 +1009,16 @@ def find_claude():
     return None
 
 
-NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.local/bin, ~/.claude/local, /opt/homebrew/bin, /usr/local/bin). Claude Code가 설치돼 있으면 터미널에서 which claude로 위치를 확인하세요'
+NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.local/bin, ~/.claude/local, ~/.npm-global/bin, nvm·volta·bun·pnpm 자리, /opt/homebrew/bin, /usr/local/bin). 터미널에서 which claude로 위치를 확인해 앱의 설정 → claude 위치에서 고르세요'
+LAST_CLAUDE_ERR = {'msg': None}   # 실측 실행의 마지막 실패 까닭(결과에 남긴다)
+
+
+class PlanChanged(Exception):
+    """계획을 본 뒤 보낼 내용이 바뀜(동의한 것과 다르면 보내지 않는다)"""
+
+
+def digest(text):
+    return hashlib.sha256(text.encode('utf8')).hexdigest()[:16]
 
 
 def review_runner(prompt):
@@ -1032,9 +1045,12 @@ def review_runner(prompt):
         shutil.rmtree(cwd, ignore_errors=True)
 
 
-def content_review(R, runner=review_runner):
-    """Claude 내용 분석. 근거 인용이 그 파일에 실제로 있는 제안만 남긴다(없는 인용은 버림)"""
+def content_review(R, runner=review_runner, expect=None):
+    """Claude 내용 분석. 근거 인용이 그 파일에 실제로 있는 제안만 남긴다(없는 인용은 버림).
+    expect: 계획 때 보인 보낼 글의 지문 — 다르면 보내지 않고 PlanChanged"""
     prompt, skipped = review_prompt(R)
+    if expect is not None and digest(prompt) != expect:
+        raise PlanChanged('계획을 본 뒤 보낼 내용이 바뀌어 보내지 않았습니다(지금 약 %s자). 계획을 다시 보세요' % format(len(prompt), ','))
     try:
         out = runner(prompt) or ''
     except RuntimeError as ex:
@@ -1389,14 +1405,23 @@ def safe_env():
 def claude_runner(settings):
     exe = find_claude()
     if not exe:
+        LAST_CLAUDE_ERR['msg'] = NO_CLAUDE
         return ''
     cwd = tempfile.mkdtemp(prefix='ad-measure-')
     st = dict(settings or {}, disableAllHooks=True)   # 측정 실행에서 사람의 hook(알림·비용 기록·자동 요약 등)이 돌지 않게
     cmd = [exe, '-p', 'ok라고만 답해', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--settings', json.dumps(st)]
     try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300, env=safe_env())
-        return p.stdout if p.returncode == 0 else ''
-    except (OSError, subprocess.TimeoutExpired):
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300, env=safe_env(), stdin=subprocess.DEVNULL)   # 입력을 닫는다(물려받은 입력을 기다리며 멈추지 않게)
+        if p.returncode != 0:
+            tail = [l for l in ((p.stderr or '') + '\n' + (p.stdout or '')).strip().splitlines() if l.strip()]
+            LAST_CLAUDE_ERR['msg'] = 'claude -p 실패(종료 코드 %d)%s' % (p.returncode, (': ' + tail[-1][:200]) if tail else '')
+            return ''
+        return p.stdout
+    except subprocess.TimeoutExpired:
+        LAST_CLAUDE_ERR['msg'] = 'claude -p가 5분 안에 끝나지 않음'
+        return ''
+    except OSError as ex:
+        LAST_CLAUDE_ERR['msg'] = 'claude를 실행하지 못함: %s' % ex
         return ''
     finally:
         shutil.rmtree(cwd, ignore_errors=True)
@@ -1667,6 +1692,7 @@ def measure_candidates(rx, servers, plugins=None):
 def measure_alt(sources, plugins, servers, runner=claude_runner, rounds=3):
     """번갈아 실측(사람 결정 2026-12-22): 지금 설정과 끈 설정을 번갈아 rounds번씩 재고, 짝마다 줄어든 양의 범위·중앙값을 낸다.
     기준이 흔들려도 범위로 보인다. 실행이 하나라도 실패하면 줄어든 양을 내지 않는다"""
+    LAST_CLAUDE_ERR['msg'] = None
     base, rows = [], [dict(source=s, runs=[], st=off_settings(s, plugins, servers)) for s in sources]
     for _ in range(rounds):
         base.append(first_usage(runner({})))
@@ -1680,12 +1706,15 @@ def measure_alt(sources, plugins, servers, runner=claude_runner, rounds=3):
         if not st:
             r['saved'], r['why'] = None, '끄는 설정을 만들 수 없음'
         elif not all(base) or not all(r['runs']) or len(r['runs']) != rounds:
-            r['saved'], r['why'] = None, '측정 실행 실패(로그인·claude 명령 확인)'
+            r['saved'], r['why'] = None, '측정 실행 실패' + ((': ' + LAST_CLAUDE_ERR['msg']) if LAST_CLAUDE_ERR['msg'] else '(로그인·claude 명령 확인)')
         elif max(diffs) <= 0:
             r['saved'], r['why'] = None, '끈 설정에서 줄지 않음'
         else:
             r['saved'], r['why'] = int(statistics.median(diffs)), None
-    return dict(mode='alt', rounds=rounds, base_runs=base, base=int(statistics.median([b for b in base if b])) if any(base) else None, rows=rows)
+    out = dict(mode='alt', rounds=rounds, base_runs=base, base=int(statistics.median([b for b in base if b])) if any(base) else None, rows=rows)
+    if not all(base) or any(len(r['runs']) != rounds or not all(r['runs']) for r in rows if r.get('range') is not None or r['why']):
+        out['error'] = LAST_CLAUDE_ERR['msg'] or '측정 실행 실패(로그인·claude 명령 확인)'
+    return out
 
 
 def measure_top(S, plugins):
@@ -1708,7 +1737,7 @@ def find_claude_json(config):
     return inner if os.path.isfile(inner) else os.path.join(os.path.dirname(os.path.normpath(config)), '.claude.json')
 
 
-def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner, measure_targets=None):
+def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner, measure_targets=None, expect=None):
     """config: Claude 설정 폴더(기본 ~/.claude, CLAUDE_CONFIG_DIR). 결과 dict"""
     pdir = os.path.join(config, 'projects')
     if not glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl')):
@@ -1743,7 +1772,10 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     rx = prescriptions(S, plugins, servers, hooks, unread, hist, None, cache, au, synced)
     ab = None
     if do_measure:
-        ab = measure_alt(measure_targets(S, plugins), plugins, servers, runner) if measure_targets else measure(measure_candidates(rx, servers, plugins), plugins, servers, runner)
+        tg = measure_targets(S, plugins) if measure_targets else None
+        if expect is not None and digest(json.dumps(tg or [])) != expect:
+            raise PlanChanged('계획을 본 뒤 실측 대상이 바뀌어 실행하지 않았습니다(지금 대상: %s). 계획을 다시 보세요' % (', '.join(tg or []) or '없음'))
+        ab = measure_alt(tg, plugins, servers, runner) if measure_targets else measure(measure_candidates(rx, servers, plugins), plugins, servers, runner)
         rx = prescriptions(S, plugins, servers, hooks, unread, hist, ab, cache, au, synced)
     for t, n in sorted(S['auto_sessions'].items()):
         if n >= AUTO_REPEAT:
@@ -1782,7 +1814,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     for d in content['docs']:            # 기억 색인은 이 기간 사람 세션에 실제로 실렸을 때만 "매번 실림"
         if d['kind'] == '기억' and d['load'] == 'always' and d['path'] not in S['start_docs']:
             d['load'] = 'not_loaded'
-    review = content_review(content, reviewer) if do_review else None
+    review = content_review(content, reviewer, expect) if do_review else None
     now = datetime.now().strftime('%Y-%m-%d %H:%M')
     if review is not None:
         review['at'] = now
@@ -1790,6 +1822,34 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         ab['at'] = now
     return dict(scan=S, structure=structure, content=content, review=review, measure=ab, rx=rx, hooks_registered=len(hooks), unread_settings=unread, notices=head, known_limits=KNOWN_LIMITS,
                 read=dict(config=config, claude_json=cj, history=hp, settings=[f for f in sfiles if os.path.exists(f)]))
+
+
+def failed_part(kind, v):
+    """실측·내용 분석 결과가 실패인가(없음 포함)"""
+    if not isinstance(v, dict):
+        return True
+    if v.get('error'):
+        return True
+    if kind == 'measure':
+        return v.get('base') is None
+    return False
+
+
+def recheck_quotes(rv):
+    """이어 쓴 내용 분석: 근거 인용이 지금 파일에도 있는지 다시 본다(받은 뒤 문서가 바뀌었을 수 있음)"""
+    texts, total, now = {}, 0, 0
+    for sg in rv.get('suggestions') or []:
+        for q in sg.get('quotes') or []:
+            f = q.get('file')
+            if f not in texts:
+                try:
+                    texts[f] = _norm_unit(open(f, encoding='utf8', errors='replace').read())
+                except (OSError, TypeError):
+                    texts[f] = None
+            q['now'] = bool(texts[f] is not None and _norm_unit(str(q.get('text') or '')) in texts[f])
+            total += 1
+            now += q['now']
+    rv['recheck'] = dict(total=total, now=now)
 
 
 def main(argv=None):
@@ -1802,10 +1862,14 @@ def main(argv=None):
     ap.add_argument('--review', action='store_true', help='내 문서 내용을 Claude(claude -p)로 분석(기본 끔, 사용량이 듦, 문서 내용을 Claude에게 보냄)')
     ap.add_argument('--yes', action='store_true', help='--measure·--review에서 실행 계획을 보고 동의함')
     ap.add_argument('--plan-json', action='store_true', help='--measure·--review의 실행 계획을 한 줄 JSON으로(앱이 씀)')
+    ap.add_argument('--expect', help='계획(--plan-json)의 digest — 실행 때 보낼 내용이 다르면 보내지 않고 종료 코드 3')
     ap.add_argument('--keep', help='이번에 다시 하지 않은 실측·내용 분석은 이 지난 결과 파일의 것을 날짜와 함께 이어 씀')
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # 멈추면 finally(임시 폴더 지우기)가 돌고, 돌던 claude도 함께 끝낸다
     if a.plan_json:
+        if a.measure == a.review:
+            sys.exit('오류: --plan-json은 --measure나 --review 하나와 함께 씁니다')
         a.yes = False
     if (a.measure or a.review) and a.yes and not find_claude():
         sys.exit('오류: ' + NO_CLAUDE)
@@ -1822,15 +1886,18 @@ def main(argv=None):
             plan = dict(runs=3 * (1 + len(cands)))      # 번갈아 3번씩
             say('measure', '실측 계획: claude -p를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 hook은 끄고(관리자 설정의 hook은 꺼지지 않을 수 있음), '
                 '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
-                % (plan['runs'], len(cands), ', '.join(cands) or '없음'), runs=plan['runs'], targets=cands)
+                % (plan['runs'], len(cands), ', '.join(cands) or '없음'), runs=plan['runs'], targets=cands, digest=digest(json.dumps(cands)))
             return
         if a.review and not a.yes:
             res = run(a.config, a.days, a.until)
             pr, sk = review_prompt(res['content'])
             say('review', '내용 분석 계획: 내 문서 %d개(약 %s자)를 claude -p로 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
-                % (len(res['content']['docs']) - len(sk), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''), docs=len(res['content']['docs']) - len(sk), chars=len(pr))
+                % (len(res['content']['docs']) - len(sk), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''), docs=len(res['content']['docs']) - len(sk), chars=len(pr), digest=digest(pr))
             return
-        res = run(a.config, a.days, a.until, a.measure, do_review=a.review, measure_targets=measure_top)
+        res = run(a.config, a.days, a.until, a.measure, do_review=a.review, measure_targets=measure_top, expect=a.expect)
+    except PlanChanged as ex:
+        sys.stderr.write('오류: %s\n' % ex)
+        sys.exit(3)
     except ValueError as ex:
         sys.exit(str(ex))
     if a.keep:
@@ -1840,8 +1907,14 @@ def main(argv=None):
             prev = None
         if isinstance(prev, dict):
             for k, did in (('measure', a.measure), ('review', a.review)):
-                if not did and res.get(k) is None and isinstance(prev.get(k), dict):
-                    res[k] = prev[k]
+                pk = prev.get(k) if isinstance(prev.get(k), dict) else None
+                if not did:
+                    if res.get(k) is None and pk:
+                        res[k] = dict(pk, kept=True)
+                elif pk and failed_part(k, res.get(k)) and not failed_part(k, pk):   # 다시 해서 실패하면 앞서 받은 것을 지킨다
+                    res[k] = dict(pk, kept=True, last_try=dict(at=(res.get(k) or {}).get('at'), error=(res.get(k) or {}).get('error') or '실패'))
+    if isinstance(res.get('review'), dict) and res['review'].get('kept'):
+        recheck_quotes(res['review'])
     json.dump(res, open(a.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1, default=str)
     s = res['scan']
     print(json.dumps(dict(sessions=s['sessions'], auto=sum(s['auto_sessions'].values()), start_median=s['start_median'], blocks=len(s['blocks']), rx=len(res['rx'])), ensure_ascii=False))

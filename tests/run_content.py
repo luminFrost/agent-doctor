@@ -203,6 +203,104 @@ def main():
     cases.append(('C27', '--keep: 이번에 다시 재지 않은 실측·내용 분석은 지난 결과를 그 날짜와 함께 이어 씀', (k27.get('measure') or {}).get('at') == '2026-12-20 10:00' and (k27.get('review') or {}).get('at') == '2026-12-21 11:00'))
     rv = D.run(cfg, 30, '2026-12-21T12:00:00Z', do_review=True, reviewer=lambda _p: '{"suggestions": []}')
     cases.append(('C28', '새로 받은 내용 분석에는 받은 시각(at)이 붙음', bool(re.match(r'\d{4}-\d\d-\d\d \d\d:\d\d$', (rv.get('review') or {}).get('at') or ''))))
+    # ---- 검증 1회차 고침
+    ENG = [sys.executable, '-B', os.path.join(os.path.dirname(HERE), 'diagnose.py'), '--config', cfg]
+    fh2 = os.path.join(root, 'fakehome2')
+    nv = os.path.join(fh2, '.nvm', 'versions', 'node', 'v20.1.0', 'bin', 'claude')
+    w(nv, '#!/bin/sh\nexit 0\n')
+    os.chmod(nv, 0o755)
+    keep_env = {k: os.environ.get(k) for k in ('HOME', 'PATH', 'AD_CLAUDE')}
+    try:
+        os.environ.update(HOME=fh2, PATH='/usr/bin:/bin')
+        os.environ.pop('AD_CLAUDE', None)
+        f_nvm = nv if nv in D.claude_places() else D.claude_places()   # 이 PC의 /opt/homebrew 등이 먼저 잡혀도 흔들리지 않게 후보 목록으로 본다
+        ng = os.path.join(fh2, '.npm-global', 'bin', 'claude')
+        w(ng, '#!/bin/sh\nexit 0\n')
+        os.chmod(ng, 0o755)
+        f_npm = D.find_claude()
+    finally:
+        for k, v in keep_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    cases.append(('C30', 'claude를 npm 전역(~/.npm-global/bin)·nvm(~/.nvm/versions/node/*/bin)에서도 찾음', f_nvm == nv and f_npm == ng))
+    flog = os.path.join(root, 'fake.log')
+    fk = os.path.join(root, 'fakeclaude')
+    w(fk, '#!%s\nimport json, os, sys, time\nopen(%r, "a").write("x\\n")\nm = os.environ.get("FAKE_MODE", "ok")\n'
+          'if m == "slow":\n    time.sleep(30)\nif m == "fail":\n    sys.stderr.write("로그인이 필요합니다\\n"); sys.exit(1)\n'
+          'if "stream-json" in sys.argv:\n    print(json.dumps(dict(type="assistant", message=dict(usage=dict(input_tokens=5000)))))\n'
+          'else:\n    sys.stdin.read(); print(json.dumps(dict(result=json.dumps(dict(suggestions=[])))))\n' % (sys.executable, flog))
+    os.chmod(fk, 0o755)
+    nlog = lambda: len(open(flog).read().splitlines()) if os.path.exists(flog) else 0
+    FE = dict(os.environ, AD_CLAUDE=fk)
+    pp = subprocess.run(ENG + ['--review', '--plan-json', '--out', os.path.join(root, 'pp.json')] + U, capture_output=True, text=True, env=FE)
+    try:
+        pj2 = json.loads(pp.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        pj2 = {}
+    o31 = os.path.join(root, 'o31.json')
+    p31 = subprocess.run(ENG + ['--review', '--yes', '--expect', '0000000000000000', '--out', o31] + U, capture_output=True, text=True, env=FE)
+    bad31 = (p31.returncode == 3 and '계획을 본 뒤' in p31.stderr and nlog() == 0 and not os.path.exists(o31))
+    p31b = subprocess.run(ENG + ['--review', '--yes', '--expect', str(pj2.get('digest')), '--out', o31] + U, capture_output=True, text=True, env=FE)
+    cases.append(('C31', '계획에 보낼 내용의 지문(digest)이 있고, 실행 때 지문이 다르면 보내지 않고 종료 코드 3("계획을 본 뒤 바뀜"), 같으면 한 번 보냄',
+                  bool(re.match(r'[0-9a-f]{16}$', str(pj2.get('digest')))) and bad31 and p31b.returncode == 0 and nlog() == 1))
+    o32 = os.path.join(root, 'o32.json')
+    p32 = subprocess.run(ENG + ['--plan-json', '--out', o32] + U, capture_output=True, text=True, env=FE)
+    p32b = subprocess.run(ENG + ['--plan-json', '--review', '--yes', '--out', o32] + U, capture_output=True, text=True, env=FE)
+    cases.append(('C32', '--plan-json은 --measure·--review 하나와만(혼자면 오류), --yes가 붙어도 실행하지 않음', p32.returncode != 0 and p32b.returncode == 0 and nlog() == 1 and not os.path.exists(o32)))
+    qf = os.path.join(root, 'quoted.md')
+    w(qf, '- 사람에게 보이는 답은 모두 한국어로 쓴다.\n')
+    prev2 = os.path.join(root, 'prev2.json')
+    json.dump({'review': {'at': '2026-12-21 11:00', 'dropped_quotes': 0, 'skipped': [], 'suggestions': [
+        {'type': 'merge', 'title': 't', 'why': '', 'change': '', 'effect': '', 'lose': '', 'undo': '',
+         'quotes': [{'file': qf, 'text': '사람에게 보이는 답은 모두 한국어로 쓴다.'}, {'file': qf, 'text': '이 줄은 그 뒤에 지워졌다 지워진 줄'}]}]}}, open(prev2, 'w'))
+    o33 = os.path.join(root, 'o33.json')
+    subprocess.run(ENG + ['--keep', prev2, '--out', o33] + U, capture_output=True, text=True, env=FE)
+    rv33 = (json.load(open(o33)) if os.path.exists(o33) else {}).get('review') or {}
+    qs33 = [q.get('now') for sg in rv33.get('suggestions') or [] for q in sg.get('quotes') or []]
+    cases.append(('C33', '이어 쓴 내용 분석은 지금 파일로 인용을 다시 확인(now 참·거짓)하고, 남은 수를 셈', rv33.get('kept') is True and qs33 == [True, False] and (rv33.get('recheck') or {}).get('total') == 2 and rv33['recheck'].get('now') == 1))
+    o34 = os.path.join(root, 'o34.json')
+    subprocess.run(ENG + ['--review', '--yes', '--keep', prev2, '--out', o34] + U, capture_output=True, text=True, env=dict(FE, FAKE_MODE='fail'))
+    rv34 = (json.load(open(o34)) if os.path.exists(o34) else {}).get('review') or {}
+    cases.append(('C34', '다시 받은 내용 분석이 실패하면 앞서 받은 것을 지키고(날짜 그대로), 마지막 시도의 실패 까닭을 따로 남김',
+                  rv34.get('at') == '2026-12-21 11:00' and bool(rv34.get('suggestions')) and '로그인이 필요합니다' in ((rv34.get('last_try') or {}).get('error') or '')))
+    seen35 = {}
+    real_run2 = D.subprocess.run
+
+    def spy35(cmd, **k):
+        seen35.setdefault('stdin', k.get('stdin'))
+        return subprocess.CompletedProcess(cmd, 1, '', '첫 줄\n토큰이 만료됐습니다\n')
+    os.environ['AD_CLAUDE'] = fk
+    D.subprocess.run = spy35
+    try:
+        m35 = D.measure_alt(['plugin:x'], {'x': {'ids': ['x@m']}}, {}, rounds=1)
+    finally:
+        D.subprocess.run = real_run2
+        os.environ.pop('AD_CLAUDE', None)
+    cases.append(('C35', '실측 claude 실행은 입력을 닫고(stdin 없음), 실패 까닭(마지막 줄)을 결과와 줄에 남김',
+                  seen35.get('stdin') == subprocess.DEVNULL and '토큰이 만료됐습니다' in (m35.get('error') or '') and '토큰이 만료됐습니다' in (m35['rows'][0].get('why') or '')))
+    n37 = nlog()
+    o37 = os.path.join(root, 'o37.json')
+    p37 = subprocess.run(ENG + ['--measure', '--yes', '--expect', '0000000000000000', '--out', o37] + U, capture_output=True, text=True, env=FE)
+    cases.append(('C37', '실측도 계획 뒤 대상이 바뀌면(지문 다름) 실행하지 않고 종료 코드 3', p37.returncode == 3 and '계획을 본 뒤' in p37.stderr and nlog() == n37 and not os.path.exists(o37)))
+    import glob as _g, signal as _sg, time as _t
+    tmpd = os.path.join(root, 'tmp36')
+    os.makedirs(tmpd)
+    n36 = nlog()
+    p36 = subprocess.Popen(ENG + ['--review', '--yes', '--out', os.path.join(root, 'o36.json')] + U, env=dict(FE, FAKE_MODE='slow', TMPDIR=tmpd), start_new_session=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = _t.time()
+    while nlog() < n36 + 1 and _t.time() - t0 < 30:
+        _t.sleep(0.2)
+    had = bool(_g.glob(os.path.join(tmpd, 'ad-review-*')))
+    try:
+        os.killpg(p36.pid, _sg.SIGTERM)
+    except OSError:
+        pass
+    p36.wait(20)
+    _t.sleep(0.3)
+    cases.append(('C36', '멈추면(묶음에 SIGTERM) 엔진이 임시 폴더를 지우고 끝남', had and not _g.glob(os.path.join(tmpd, 'ad-review-*'))))
     cases.append(('C10', 'Claude 답을 읽지 못하면 제안 없이 오류로', bad.get('suggestions') == [] and bool(bad.get('error'))))
     fails = 0
     for cid, desc, ok in cases:
