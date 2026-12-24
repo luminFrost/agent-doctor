@@ -20,6 +20,7 @@ let filter = 'all';
 
 function go(s) {
   $$('.scr').forEach((e) => e.classList.toggle('on', e.id === s));
+  if (s === 'result') $('#note2').hidden = true;
   $$('.side a').forEach((a) => a.classList.toggle('on', a.dataset.s === s));
 }
 $$('.side a').forEach((a) => (a.onclick = () => go(a.dataset.s)));
@@ -35,6 +36,13 @@ function setFilter(f) {
   renderRows();
 }
 
+// 검사 결과 화면 밖에서도 보이는 짧은 알림(누르면 결과로)
+function toast2(msg) {
+  const b = $('#note2');
+  b.textContent = `${msg} — 결과 보기 ›`;
+  b.hidden = false;
+  b.onclick = () => { b.hidden = true; go('result'); };
+}
 const COPY_FAIL = '복사하지 못했습니다 — 글을 직접 골라 복사하세요.';
 function toast(msg) {
   $('#toast').textContent = msg;
@@ -70,18 +78,22 @@ function renderHome() {
   $('#home .tiles').hidden = false; $('#home .fixh').hidden = false;
   $('#h-oldver').hidden = p.version === S.version;  // 업데이트 전에 만든 결과면 다시 검사하라고
   $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 버전(${p.version})` : '예전 버전'}에서 만든 것입니다. 지금 버전(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
-  const c = counts(p.rows);
+  const c = counts(shown(p.rows));
   $('#t-red').textContent = c.red; $('#t-yel').textContent = c.yellow; $('#t-gray').textContent = c.gray;
   const ovr = S.diag && p.rows.some((r) => r.kind === 'plugin') ? ' · 안 쓰는 플러그인은 진단서에서 다룸' : '';
   $('#t-yel-sub').textContent = (c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 최대 ${fmtTok(c.save)}을 줄일 수 있다고 계산됩니다(실제는 더 작을 수 있음)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙') + ovr;
-  if (c.red) { sh.className = 'shield red'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '조치가 필요한 곳이 있습니다'; }
-  else if (c.yellow) { sh.className = 'shield yel'; $('#shield-t').textContent = '!'; $('#h-title').textContent = '확인을 권하는 곳이 있습니다'; }
-  else if (!p.ntr) { sh.className = 'shield'; $('#shield-t').textContent = '?'; $('#h-title').textContent = '검사할 기록을 찾지 못했습니다'; }  // "고칠 곳 없음"이 아니다
-  else { sh.className = 'shield ok'; $('#shield-t').textContent = '✓'; $('#h-title').textContent = '고칠 곳이 없습니다'; }
+  sh.hidden = true;                                   // 검사한 뒤의 판정은 맨 위 "오늘의 결론" 한 곳에서만(두 카드가 다른 말을 하지 않게)
+  $('#h-title').textContent = p.ntr ? '다시 검사하기' : '검사할 기록을 찾지 못했습니다';
   $('#h-sub').textContent = `마지막 검사: ${fmtNow(p.now)} · 대화 기록 ${p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳`;
   if (!p.ntr) $('#h-sub').textContent = `찾아본 곳: ${p.projects_dir || '~/.claude/projects'} — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 검사할 것이 없습니다.`;
   $('#h-ign').textContent = p.ignored ? `계속 무시(예외 목록)로 숨긴 항목 ${p.ignored}개` : '';
 }
+
+const ignoredIds = () => (S.ignore && S.ignore.ids) || [];
+const shown = (rows) => rows.filter((r) => !ignoredIds().includes(r.id));   // 방금 숨긴 것은 건수와 결론에서도 바로 뺀다
+const verdictNow = () => (S && S.plan ? window.Verdict.verdict(S.plan, S.diag, ignoredIds()) : null);
+// 지난 검사와 견준 말(main.js가 두 결과로 계산) — 글만 만든다
+const changeText = (c) => (c ? `지난 검사(${fmtNow(c.from)})보다: ${c.text}` : '');
 
 let current = null;  // 오른쪽에 보이는 항목
 const openGroups = new Set();  // 펼친 묶음
@@ -99,9 +111,18 @@ function renderRows() {
   $('#report-btn').title = $('#report-btn').disabled ? '먼저 검사하세요' : '';
   $('#report-btn').textContent = $('#report-btn').disabled ? '고칠 계획 열기(먼저 검사하세요)' : '고칠 계획 열기(브라우저)';  // 마우스를 올리지 않아도 보이게
   if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
-  $('#r-when').textContent = `${fmtNow(S.plan.now)} · ${nf(S.plan.rows.length)}건`;
-  const ignored = new Set((S.ignore && S.ignore.ids) || []);
-  const rows0 = S.plan.rows.filter((r) => !ignored.has(r.id) && (filter === 'all' || SEV(r.g) === filter));
+  const all0 = shown(S.plan.rows);
+  $('#r-when').textContent = `${fmtNow(S.plan.now)} · ${nf(all0.length)}건`;
+  const v = verdictNow();
+  const c = S.change;
+  $('#r-top').hidden = false;
+  $('#r-top').className = `rtop ${v.level}`;
+  $('#r-top').innerHTML = `<b>${esc(v.badge)}</b><div>${esc(v.text)}</div>${c ? `<div class="chg${c.better ? ' good' : ''}">${esc(changeText(c))}</div>` : ''}${v.level === 'ok' ? '' : '<button class="btn g" data-home>할 일 보기(홈) ›</button>'}`;
+  $$('#r-top [data-home]').forEach((b) => (b.onclick = () => go('home')));
+  const nAi = all0.filter((r) => (filter === 'all' ? r.g <= 2 : SEV(r.g) === filter)).length;   // 지시서에 담길 항목 수
+  $('#ai-btn').disabled = !nAi;
+  $('#ai-btn').textContent = nAi ? 'AI에게 넘길 지시서 만들기' : 'AI에게 넘길 항목이 없습니다';
+  const rows0 = all0.filter((r) => filter === 'all' || SEV(r.g) === filter);
   // 진단서 개선안과 겹치는 항목(안 쓰는 플러그인)은 진단서가 있으면 따로 묶고 숫자를 뺀다(두 곳 숫자가 어긋나 보이지 않게, 사람 결정 2026-12-23)
   const over = S.diag ? rows0.filter((r) => r.kind === 'plugin') : [];
   const rows = rows0.filter((r) => !over.includes(r));
@@ -116,7 +137,7 @@ function renderRows() {
   }).join('') + (over.length ? `<div class="dgover${openGroups.has('dgover') ? ' open' : ''}" data-k="dgover"><div class="ghead"><div class="ic g">◇</div>
       <div><div class="t">진단서에서 다룸 — 켜 두고 안 쓰는 플러그인</div><div class="w">효과와 끄는 법은 진단서 개선안에 있습니다 <button class="btn g dgopen">진단서 개선안 보기 ›</button></div></div><span class="chev">›</span></div>
       <div class="gbody">${over.map((r) => itemHtml(Object.assign({}, r, { where_short: String(r.where_short || '').split(' · ')[0] }))).join('')}</div></div>` : '')
-    || '<p class="muted" style="padding:16px">이 묶음에는 항목이 없습니다.</p>';
+    || `<p class="muted" style="padding:16px">${filter === 'all' ? '목록에 보일 항목이 없습니다.' : `"${SEV_TXT[filter][1]}"에 해당하는 항목이 없습니다.`}</p>`;
   $$('#rows .item').forEach((it) => (it.onclick = () => showDetail(it.dataset.id)));
   $$('#rows .dgopen').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); window.api.diagOpen('concl'); }));
   $$('#rows .dgover .ghead').forEach((h) => (h.onclick = () => { const g = h.parentElement; if (g.classList.toggle('open')) { openGroups.add('dgover'); showDetail(g.querySelector('.item').dataset.id); } else openGroups.delete('dgover'); }));
@@ -147,7 +168,7 @@ function showDetail(id) {
   const ovr_ = !!(r && S.diag && r.kind === 'plugin');   // 진단서에서 다루는 항목: 엔진 안내 페이지엔 토큰 어림이 남아 있어 크게 보기는 끄고 진단서 개선안으로
   $('#browser-btn').disabled = !r || ovr_;
   $('#browser-btn').title = ovr_ ? '이 항목은 진단서 개선안에서 다룹니다 — "진단서 개선안 보기"를 누르세요' : '';
-  if (!r) { $('#detail').innerHTML = '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>'; return; }
+  if (!r) { $('#detail').innerHTML = shown(S.plan.rows).length ? '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>' : ''; return; }
   $('#detail').innerHTML = (S.diag && r.kind === 'plugin' ? overGuide(r) : r.guide_html) + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
   $$('#detail .dgopen2').forEach((b) => (b.onclick = () => window.api.diagOpen('concl')));
   $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
@@ -156,7 +177,7 @@ function showDetail(id) {
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   $$('#detail .gignore').forEach((b) => (b.onclick = async () => {
     S.ignore = await window.api.ignore(r.id, { name: r.title, todo: r.where_short }, true);
-    current = null; renderRows(); renderIgnore(); toast('다음 검사부터 이 항목은 보이지 않습니다. 예외 목록에서 되돌릴 수 있습니다.');
+    current = null; renderHome(); renderDiag(); renderRows(); renderIgnore(); toast('숨겼습니다. 다음 검사에도 나오지 않습니다. 예외 목록에서 되돌릴 수 있습니다.');
   }));
   document.querySelector('.detail').scrollTop = 0;  // 다른 항목을 누르면 해결 방법 맨 위부터
 }
@@ -208,9 +229,8 @@ $('#browser-btn').onclick = () => { const r = current && S.plan.rows.find((x) =>
 
 function renderHistory() {
   const rs = S.reports || [];
-  $('#hist').innerHTML = rs.slice().reverse().map((h, i, arr) => {
-    const prev = arr[i + 1];
-    const d = prev ? [['조치 필요', h.red - prev.red], ['확인 권장', h.yellow - prev.yellow], ['참고', h.gray - prev.gray]].filter((x) => x[1]).map((x) => `${x[0]} ${x[1] > 0 ? '+' : ''}${x[1]}`).join(' · ') || '변화 없음' : '첫 검사';
+  $('#hist').innerHTML = rs.slice().reverse().map((h) => {
+    const d = h.change ? h.change.text : '첫 검사';
     return `<tr class="h"><td>${esc(fmtNow(h.now))}</td><td class="red">${h.red}</td><td class="yel">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 계속 무시 ${h.ignored}` : ''}</td><td></td></tr>`;
   }).join('') || '<tr><td colspan="6" class="muted">아직 기록이 없습니다.</td></tr>';
 }
@@ -218,7 +238,7 @@ function renderHistory() {
 function renderIgnore() {
   const it = (S.ignore && S.ignore.items) || [];
   $('#ign').innerHTML = it.map((x) => `<tr class="i" data-id="${esc(x.id)}"><td>${esc(x.name)}</td><td>${esc(x.todo)}</td><td>${esc(x.added)}</td><td class="act"><button>되돌리기</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">예외 목록이 비어 있습니다.</td></tr>';
-  $$('#ign tr.i button').forEach((b) => (b.onclick = async () => { S.ignore = await window.api.ignore(b.closest('tr').dataset.id, null, false); renderIgnore(); renderRows(); }));
+  $$('#ign tr.i button').forEach((b) => (b.onclick = async () => { S.ignore = await window.api.ignore(b.closest('tr').dataset.id, null, false); renderHome(); renderDiag(); renderIgnore(); renderRows(); }));
 }
 
 const tilde = (p) => (S && S.home && (p === S.home || p.startsWith(S.home + '/')) ? '~' + p.slice(S.home.length) : p);
@@ -294,7 +314,8 @@ const PROT_MSG = (f) => `${f.join('·')} 폴더에서 Claude Code를 쓴 프로�
 window.api.onProgress((p) => {
   if (p.stage === 'protected') { $('#s-prot').textContent = PROT_MSG(p.folders || []); $('#s-prot').hidden = false; return; }  // 허용 창보다 먼저 이유를 보인다
   const i = STAGES.indexOf(p.stage);
-  $$('#scan tr[data-st]').forEach((tr, k) => { tr.lastElementChild.textContent = k < i ? '✓ 끝남' : k === i ? '진행 중' : '대기'; });
+  const last = p.stage === 'done' ? STAGES.length : i;   // 다 끝났다는 소식이면 네 단계 모두 끝남(진단서 줄은 따로)
+  $$('#scan tr[data-st]').forEach((tr, k) => { tr.lastElementChild.textContent = k < last ? '✓ 끝남' : k === last && k < STAGES.length ? '진행 중' : '대기'; });
   let pct = i >= 0 ? (i / STAGES.length) * 100 : 100;
   const part = p.total ? Math.min(1, p.done / p.total) : 0;  // 단계 안에서 얼마나 했나
   if (p.stage === 'transcripts' && p.total) { pct = 25 + part * 25; $('#s-msg').textContent = `대화 기록을 읽는 중 (${nf(p.done)} / ${nf(p.total)})`; }
@@ -307,17 +328,19 @@ window.api.onProgress((p) => {
 });
 
 // 검사·진단은 한 번에 하나: 도는 동안 아래 단추를 모두 여기서만 잠그고 푼다(사람 결정 2026-12-24)
-const LOCK_BTNS = ['#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share'];
+const LOCK_BTNS = ['#scan-btn', '#rescan', '#h-rescan', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share'];
 let locked = false;
 let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
 function drawLock() {
-  LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk); });
+  LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#h-rescan' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk); });
 }
 function lockBtns(on) { locked = on; drawLock(); }
 async function scan() {
   lockBtns(true);
   closePlan();  // 열어 둔 계획은 닫고 동의도 지운다(검사 중에 체크를 바꿔 화면과 다른 동의로 보내지 않게)
-  try { await scanSteps(); } finally { lockBtns(false); }  // 오류가 나도 단추가 잠긴 채 남지 않게
+  $('#cancel-btn').disabled = false;   // 멈추기는 검사가 도는 동안만
+  $('#s-done').hidden = true;
+  try { await scanSteps(); } finally { lockBtns(false); $('#cancel-btn').disabled = true; }  // 오류가 나도 단추가 잠긴 채 남지 않게
 }
 async function scanSteps() {
   go('scan');
@@ -341,14 +364,20 @@ async function scanSteps() {
   $('#s-msg').textContent = '고칠 곳 검사를 마쳤습니다. 진단서(결론·개선안)를 만드는 중…';
   let d;
   try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
-  row.lastElementChild.textContent = d && d.ok ? '끝' : '못 함';
+  row.lastElementChild.textContent = d && d.ok ? '✓ 끝남' : '못 함';
   if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? '진단서는 멈췄습니다.' : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
+  current = null;   // 열려 있던 해결 방법도 새 결과로 다시 그린다(옛 줄 수가 남지 않게)
   await load();
   setFilter('all');
-  go('result');
+  $('#prog-bar').style.width = '100%';
+  $('#s-msg').textContent = `검사를 마쳤습니다(${S.plan ? fmtNow(S.plan.now) : ''}).${d && d.ok ? '' : ' 진단서는 만들지 못했습니다 — 까닭은 홈에 있습니다.'}`;
+  $('#s-done').hidden = false;
+  if ($('#scan').classList.contains('on')) go('result');   // 그사이 다른 화면을 보고 있으면 끌고 가지 않는다
+  else toast2('검사가 끝났습니다');
 }
 $('#scan-btn').onclick = scan;
 $('#rescan').onclick = scan;
+$('#h-rescan').onclick = scan;
 $('#scan-start').onclick = scan;
 $('#cancel-btn').onclick = () => window.api.cancel();
 
@@ -359,15 +388,24 @@ function renderDiag() {
   const sm = (d && d.summary) || {};
   $('#diag').hidden = !d && !(S && S.plan);   // 검사 전에는 숨김(홈은 "지금 검사" 하나)
   $('#dg-one').textContent = sm.one || '';
-  const bcls = { '정리 권장': 'warn', '검토할 것': 'rev', '크게 고칠 곳 없음': 'ok' }[sm.badge] || '';
+  const v = verdictNow();   // 배지·할 일은 검사 결과와 진단서를 합친 결론 하나
+  const bcls = v ? { red: 'warn', yel: 'warn', rev: 'rev', ok: 'ok', none: 'rev' }[v.level] : '';
   $('#dg-badge').className = 'badge ' + bcls;
-  $('#dg-badge').textContent = sm.badge ? ({ warn: '! ', rev: '? ', ok: '✓ ' }[bcls] || '') + sm.badge : '';
-  $('#dg-badge').hidden = !sm.badge;
+  $('#dg-badge').textContent = v ? ({ warn: '! ', rev: '? ', ok: '✓ ' }[bcls] || '') + v.badge : '';
+  $('#dg-badge').hidden = !v;
+  $('#h-text').textContent = v ? v.text : '';
+  $('#h-change').hidden = !(v && S.change);
+  $('#h-change').textContent = changeText(S.change);
+  $('#h-change').className = 'chg' + (S.change && S.change.better ? ' good' : '');
+  $('#dg-one-t').hidden = !sm.one;
   $('#dg-eff').innerHTML = (sm.eff || []).map((e) => `<div class="er"><b>${esc(e.k)}</b><span>${esc(e.v)}</span><span class="src">${esc(e.src || '')}</span>${e.d ? `<div class="muted small">${esc(e.d)}</div>` : ''}</div>`).join('');
-  $('#dg-todo').innerHTML = (sm.todo || []).map((t) => `<li>${esc(t)}</li>`).join('');
+  const todo = v ? v.todo : (sm.todo || []).map((t) => ({ t }));
+  $('#dg-todo').innerHTML = todo.map((x) => `<li>${esc(x.t)}${x.go ? ` <button class="lnk" data-f="${x.go}">목록 보기 ›</button>` : ''}</li>`).join('');
+  $$('#dg-todo .lnk').forEach((b) => (b.onclick = () => { setFilter(b.dataset.f); go('result'); }));
+  $('#dg-none').hidden = todo.length > 0;
   $('#dg-open').hidden = !d;
   $('#h-share').hidden = !d;
-  $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${d.days || 30}일 기록` : '아직 만들지 않았습니다.';
+  $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${sm.days || d.days || 30}일 기록` : '아직 만들지 않았습니다.';
   const at = (x) => fmtNow(String(x || '').replace(' ', 'T'));
   const lastTry = (t) => (t ? ` · 마지막 시도(${at(t.at)})는 실패: ${t.error}` : '');
   $('#dg-m-at').textContent = d && d.measure_at ? (d.measure_error ? `실측: ${at(d.measure_at)} — 하지 못함(${d.measure_error})` : `실측: ${at(d.measure_at)}에 잰 값이 진단서에 들어 있습니다${lastTry(d.measure_last_try)}`) : '';

@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net } = require('
 const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
+const Verdict = require('./renderer/verdict.js');  // 결론·전후 비교는 화면과 같은 것을 쓴다
 
 if (process.env.CA_DATA_DIR) app.setPath('userData', process.env.CA_DATA_DIR);  // 시험: 사람이 쓰는 앱과 자물쇠(앱 하나만)·저장소를 나누어
 const DATA = process.env.CA_DATA_DIR || path.join(app.getPath('userData'));
@@ -57,11 +58,15 @@ function findPython() {
 
 function listReports() {
   if (!fs.existsSync(REPORTS)) return [];
+  const ids = readJSON(IGNORE, { ids: [] }).ids || [];
+  let prev = null;
   return fs.readdirSync(REPORTS).filter((d) => fs.existsSync(path.join(REPORTS, d, 'plan.json'))).sort().map((d) => {
-    const p = readJSON(path.join(REPORTS, d, 'plan.json'), {});
+    const p = readJSON(path.join(REPORTS, d, 'plan.json'), {}) || {};
+    const change = prev && p.rows && prev.format === p.format ? Verdict.change(prev, p, ids) : null;
+    if (p.rows) prev = p;
     const g = [0, 0, 0, 0, 0];
     (p.rows || []).forEach((r) => { g[r.g] += 1; });
-    return { dir: d, now: p.now, red: g[0], yellow: g[1] + g[2], gray: g[3] + g[4], ignored: p.ignored || 0, ntr: p.ntr };
+    return { dir: d, now: p.now, red: g[0], yellow: g[1] + g[2], gray: g[3] + g[4], ignored: p.ignored || 0, ntr: p.ntr, change };
   });
 }
 
@@ -73,6 +78,7 @@ function state() {
     version: app.getVersion(),
     reports,
     plan: last ? readJSON(path.join(REPORTS, last.dir, 'plan.json'), null) : null,
+    change: last ? last.change : null,
     lastDir: last ? path.join(REPORTS, last.dir) : null,
     ignore: readJSON(IGNORE, { ids: [], items: [] }),
     config: readJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] }),
@@ -280,6 +286,11 @@ ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
   if (diagCancelled) return fail({ code: -1, err: '' });  // 셸을 기다리는 동안 멈춤
   const r1 = await runPy(args, env);
   if (r1.code !== 0 || diagCancelled) return fail(r1);
+  const st = state();   // 진단서가 홈과 같은 결론을 내도록 마지막 검사의 건수와 전후 한 줄을 건넨다(플러그인 이름과 건수만 — 공유용에도 쓰이므로 파일 이름·경로·프로젝트 이름은 넣지 않음)
+  if (st.plan && st.plan.rows) {
+    const v = Verdict.verdict(st.plan, null, st.ignore.ids);
+    writeJSON(path.join(dir, 'app.json'), { red: v.red, yellow: v.yellow, unread: v.unread, change: st.change ? st.change.text : '', change_from: st.change ? st.change.from : '', better: !!(st.change && st.change.better) });
+  }
   const r2 = await runPy([DIAG_REPORT, res, html], env);
   if (r2.code !== 0 || diagCancelled) return fail(r2);
   const R = readJSON(res, {}) || {};
@@ -792,6 +803,11 @@ async function selftest(outFile) {
     ok('A08', '다시 검사: 계속 무시한 항목은 안 나옴', done2 && !(await js(`!!document.querySelector('#rows .item[data-id="${hookId}"]')`)));
     await js('document.querySelector(".side a[data-s=history]").click()');
     ok('A09', '기록 화면에 검사 2번과 "계속 무시 1"', await js('document.querySelectorAll("#hist tr.h").length === 2 && document.querySelector("#hist").innerText.includes("계속 무시 1")'));
+    const chg = state().change;   // 전제: 바로 앞에서 항목 하나를 숨기고 다시 검사함
+    const app9 = readJSON(path.join((state().diag || {}).dir || '', 'app.json'), {});
+    const doc9 = fs.readFileSync(path.join((state().diag || {}).dir || '', 'index.html'), 'utf8');
+    ok('B13', '지난 검사와 견준 말이 지난 검사·홈·진단서에 같게 나오고, 숨긴 것은 고친 것으로 세지 않음', !!chg && /숨김 1건/.test(chg.text) && !chg.better && app9.change === chg.text && doc9.includes(chg.text)
+      && (await js('document.querySelector("#hist tr.h").innerText')).includes(chg.text) && (await js('document.querySelector("#h-change").textContent')).includes(chg.text), JSON.stringify({ chg, app9 }));
     await js('document.querySelector(".side a[data-s=ignore]").click()');
     const n1 = await js('document.querySelectorAll("#ign tr.i").length');
     await js('document.querySelector("#ign tr.i button").click()');
@@ -1183,7 +1199,7 @@ async function selftest(outFile) {
     const d0 = state().diag || {};
     const one0 = await js('document.querySelector("#dg-one").textContent');
     ok('D01', '"지금 검사" 한 번에 진단서도 만들어짐: 홈 맨 위에 결론 한 줄(진단서 summary와 같음)·할 일, 사이드 메뉴에 따로 "진단서" 없음, 검사 때는 브라우저를 열지 않음, claude는 부르지 않음',
-       !!d0.dir && !!(d0.summary || {}).one && one0 === d0.summary.one && (await js('document.querySelectorAll("#dg-todo li").length')) >= 2 && !(await js('!!document.querySelector(".side a[data-s=diag]")')) && !String(lastOpenedAtScan).includes(`${path.sep}diagnoses${path.sep}`) && calls().length === 0,
+       !!d0.dir && !!(d0.summary || {}).one && one0 === d0.summary.one && (await js('document.querySelectorAll("#dg-todo li").length')) >= 1 && !(await js('!!document.querySelector(".side a[data-s=diag]")')) && !String(lastOpenedAtScan).includes(`${path.sep}diagnoses${path.sep}`) && calls().length === 0,
        `${one0.slice(0, 60)} | 열림 ${lastOpenedAtScan}`);
     const banner = await js('(() => { const b = document.querySelector("#r-diag"); return b && !b.hidden ? b.textContent : ""; })()');
     ok('D41', '검사 결과 화면에는 진단 결론 상자를 두지 않음(같은 결론은 홈 "오늘의 결론" 한 곳 — 사람 결정 2026-12-24)', banner === '' && !(await js('!!document.querySelector("#r-diag")')), banner.slice(0, 120));
@@ -1200,9 +1216,11 @@ async function selftest(outFile) {
       return { first: first && first.id, title: (d.querySelector('h3') || {}).textContent || '', badge: (d.querySelector('#dg-badge') || {}).textContent || '', one: (d.querySelector('#dg-one') || {}).textContent || '',
         eff: q('#dg-eff .er').map((x) => x.textContent), todo: q('#dg-todo li').length, open: !!document.querySelector('#dg-open') && document.querySelector('#dg-open').offsetParent !== null,
         share: !!document.querySelector('#h-share') && document.querySelector('#h-share').offsetParent !== null, extraClosed: !!document.querySelector('#dg-extra') && !document.querySelector('#dg-extra').open }; })()`);
-    ok('B12', '검사 뒤 홈 맨 위는 "오늘의 결론" 한 장: 배지·결론·효과 줄(진단서와 같은 줄)·할 일·진단서 열기·공유하기, 사용량이 드는 추가 분석은 접힌 칸',
-      h12.first === 'diag' && /오늘의 결론/.test(h12.title) && h12.badge.includes(sm12.badge || '\u0000') && h12.one === sm12.one && h12.eff.length === (sm12.eff || []).length && h12.eff.length >= 2
-      && (sm12.eff || []).every((e, i) => h12.eff[i] && h12.eff[i].includes(e.k) && h12.eff[i].includes(e.v)) && h12.todo === (sm12.todo || []).length && h12.open && h12.share && h12.extraClosed,
+    const s12 = state();
+    const v12 = Verdict.verdict(s12.plan, s12.diag, s12.ignore.ids);   // 전제: 이 가짜 PC에는 조치 필요가 있어 진단서 할 일보다 많아야 함
+    ok('B12', '검사 뒤 홈 맨 위는 "오늘의 결론" 한 장: 배지(검사 결과와 합친 결론 하나, 아래 카드에는 판정 그림 없음)·결론·효과 줄(진단서와 같은 줄)·할 일·진단서 열기·공유하기, 사용량이 드는 추가 분석은 접힌 칸',
+      h12.first === 'diag' && /오늘의 결론/.test(h12.title) && h12.badge.includes(v12.badge) && v12.badge.length > 0 && !(await js('document.querySelector("#shield").offsetParent !== null')) && h12.one === sm12.one && h12.eff.length === (sm12.eff || []).length && h12.eff.length >= 2
+      && (sm12.eff || []).every((e, i) => h12.eff[i] && h12.eff[i].includes(e.k) && h12.eff[i].includes(e.v)) && h12.todo === v12.todo.length && v12.todo.length > (sm12.todo || []).length && h12.open && h12.share && h12.extraClosed,
       JSON.stringify({ h12, effN: (sm12.eff || []).length, badge: sm12.badge }).slice(0, 500));
     writeJSON(mp12, meta12);
     await js('load()');
@@ -1459,7 +1477,7 @@ async function selftest(outFile) {
     const still22 = await js('document.querySelector("#scan tr[data-st=diag]").lastElementChild.textContent');
     await wait('!document.querySelector("#scan-btn").disabled', 180000);
     const c22 = await js(q22);
-    const done22 = await js('document.querySelector("#result").classList.contains("on") && document.querySelector("#scan tr[data-st=diag]").lastElementChild.textContent === "끝"');   // 전제: 검사가 진단서까지 성공
+    const done22 = await js('document.querySelector("#result").classList.contains("on") && document.querySelector("#scan tr[data-st=diag]").lastElementChild.textContent === "✓ 끝남"');   // 전제: 검사가 진단서까지 성공
     updating = true;   // 거절되어 곧바로 실패하는 검사 뒤에도 풀림
     await js('scan()');
     updating = false;

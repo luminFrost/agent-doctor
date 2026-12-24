@@ -270,7 +270,7 @@ def main():
         sed_ok = 'npm run nope' in out_
     results.append(('U42', '안내', 'metric', '없는 명령은 노랗게 표시(<mark>nope</mark>)되고, "직접 확인" 명령의 출력에 그 줄이 나옴', bool(npm_row) and '<mark>nope</mark>' in (npm_row.get('where_html') or '') and sed_ok, ''))
     hk = next((r for r in prow0 if 'gone.js' in (r.get('where_html') or '')), None)
-    results.append(('U43', '안내', 'metric', 'hook 항목: 제목이 고객 말("자동 실행(hook) 스크립트")·공식 hook 문서 링크·hooks 폴더 확인 명령', bool(hk) and '자동 실행(hook) 스크립트' in (hk.get('title') or '') and 'hooks' in (hk.get('doc') or [''])[0] and any(c['cmd'].startswith('ls ') for c in hk.get('checks') or []), ''))
+    results.append(('U43', '안내', 'metric', 'hook 항목: 제목이 고객 말("자동 실행(hook) 스크립트")·공식 hook 문서 링크·그 스크립트 자리 확인 명령', bool(hk) and '자동 실행(hook) 스크립트' in (hk.get('title') or '') and 'hooks' in (hk.get('doc') or [''])[0] and any(c['cmd'].startswith('test -e ') for c in hk.get('checks') or []), ''))
     jargon = ('정하는 기준', '판단(패턴)', '기준값', '실패를 막음', 'record', 'inaccurate')
     results.append(('U44', '안내', 'metric', '고객에게 보일 문구(제목·문제·단계)에 내부 낱말이 없음', bool(prow0) and not [r for r in prow0 if any(j in ((r.get('title') or '') + (r.get('problem') or '') + ' '.join(r.get('steps') or [])) for j in jargon)], ''))
     long_row = next((r for r in prow0 if 'gone-one' in (r.get('where_html') or '') or 'gone-two' in (r.get('where_html') or '')), None)
@@ -632,6 +632,15 @@ def main():
                     rb.returncode == 0 and got == want, f'{rb.returncode} {got} {rb.stderr.strip()[-120:]}'))
     results.append(('U54', '다른 PC', 'metric', '심은 것 말고 나머지 결과(고칠 계획 항목)는 심기 전과 같음', bool(prow0) and {r['id'] for r in plan_b.get('rows', [])} == {r['id'] for r in prow0}, f"{len(plan_b.get('rows', []))} vs {len(prow0)}"))
     results.append(('U55', '다른 PC', 'metric', '읽을 수 없는 문서를 "빈 파일"로 지적하지 않고, 요약 화면에 "읽지 못한" 수를 보임', bool(plan_b) and not any('zz-locked.md' in rd0(q) for q in glob.glob(os.path.join(outb, 'details', '*.csv')) + [os.path.join(outb, 'plan.json')]) and '읽지 못한' in rd0(os.path.join(outb, 'index.html')), ''))
+    results.append(('U66', '다른 PC', 'metric', '읽지 못한 설정 파일의 이름을 결과에 남김(앱이 말할 수 있게), 켠 플러그인 이름도 남김',
+                    sorted(x.split('/project/')[-1] for x in plan_b.get('unread') or []) == ['beta/.claude/settings.local.json', 'gamma/.claude/settings.local.json'] and isinstance(plan.get('plugins'), list) and plan.get('unread') == [], f"{plan_b.get('unread')} {plan.get('plugins')}"))
+    gp = [r.get('guide_html') or '' for r in prow0]
+    results.append(('U67', '안내', 'metric', '"노란 부분이 문제인 곳입니다"는 노란 표시가 있는 항목에만', any('노란 부분이 문제' in x for x in gp) and all(('노란 부분이 문제' in x) == ('<mark>' in x) for x in gp), sum('노란 부분이 문제' in x for x in gp)))
+    pl_ = [r for r in prow0 if r.get('kind') == 'plugin']
+    results.append(('U68', '안내', 'metric', '플러그인 권고는 진단서와 같게(통째로 켜고 끔) — "skill만 뺄 수 있는지"라고 하지 않음', bool(pl_) and not any('skill만 뺄' in json.dumps(r, ensure_ascii=False) for r in pl_), len(pl_)))
+    hk_ = [r for r in prow0 if r.get('kind') == 'hook']
+    results.append(('U69', '안내', 'metric', '없는 훅 스크립트: 확인 명령이 그 스크립트 자리를 보고, 맡길 문장은 "실행해"로 끝나지 않으며 바꾸기 전에 보여 달라고 함',
+                    bool(hk_) and all('실행해.' not in r['prompt'] and '먼저 보여' in r['prompt'] and any(c_['cmd'].startswith('test -e ') and re.search(r'\.(js|mjs|sh|py|cjs|ts)', c_['cmd']) for c_ in r['checks']) for r in hk_), [(r['prompt'], r['checks'][0]['cmd']) for r in hk_][:1]))
     for p in planted:  # 가짜 PC 되돌리기
         os.chmod(p, 0o644)
         os.remove(p)

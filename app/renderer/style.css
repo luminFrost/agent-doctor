@@ -127,3 +127,12 @@ h3.fixh { margin: 18px 0 8px; }
 .plan-t td { padding: 5px 0; border-bottom: 1px solid #eef0f3; }
 #dg-plan-list { max-height: 180px; overflow: auto; font-size: 12.5px; list-style: none; padding-left: 0; }
 #dg-plan-t { margin-top: 8px; }
+
+/* 결론 하나(실사용 후기 1회차) */
+.chg { background: #eef2f7; border-radius: 8px; padding: 7px 12px; margin: 8px 0; font-size: 13px; }
+.chg.good { background: #e3f4ea; color: #0b4f2b; font-weight: 600; }
+.lnk { border: 0; background: none; color: #1b4f9c; padding: 0 4px; font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.rtop { margin: 12px 14px 4px; padding: 12px 14px; border-radius: 10px; background: #eef2f7; font-size: 13px; }
+.rtop div { color: #1f2937; } .rtop b { font-size: 16px; } .rtop.ok { background: #e3f4ea; } .rtop.ok b { color: #0b4f2b; } .rtop.red b { color: #a4161a; } .rtop .chg { background: #fff; }
+.note2 { position: fixed; right: 20px; bottom: 20px; z-index: 20; border: 0; border-radius: 10px; padding: 11px 16px; background: #1d3557; color: #fff; font: inherit; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
+#h-gloss ul { margin: 6px 0; padding-left: 18px; }

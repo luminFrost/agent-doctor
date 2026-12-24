@@ -8,20 +8,20 @@ UI = os.path.join(os.path.dirname(HERE), 'app', 'renderer')
 CHROME = os.environ.get('CHROME') or '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 STUB = r'''
-const calls = [], gate = {};
+const calls = [], gate = {}; let progress;
 const hold = (k) => new Promise((ok, no) => { gate[k] = { ok, no }; });
 const DOCS = ['/h/CLAUDE.md', '/h/a.md', '/h/b.md'];
 const plan = (kind, o) => { const ex = (o && o.exclude) || []; return { ok: true, kind, text: '계획 글', claude: '/c/claude', canRun: true, docs: 3 - ex.length, chars: 100, doc_chars: 50, est_tokens: 28100, runs: 2, target_names: ['x'],
   doc_list: DOCS.filter((d) => !ex.includes(d)).map((d) => ({ path: d, label: d, chars: 5 })), excluded: ex.map((d) => ({ path: d, label: d })) }; };
 const over = {};
 const base = { state: async () => ({ python: '/usr/bin/python3', plan: null, diag: { at: '2026-12-24T00:00:00Z', dir: '/d/x', sessions: 3, days: 30, summary: { one: '결론' } }, config: {}, history: [], ignore: [] }), diagPlan: async (k, o) => plan(k, o) };
-window.api = new Proxy({}, { get: (_t, k) => (...a) => { calls.push([k, ...a]); if (over[k]) return over[k](...a); if (base[k]) return base[k](...a); return k.startsWith('on') ? undefined : Promise.resolve({}); } });
+window.api = new Proxy({}, { get: (_t, k) => (...a) => { if (k === 'onProgress') { progress = a[0]; return undefined; } calls.push([k, ...a]); if (over[k]) return over[k](...a); if (base[k]) return base[k](...a); return k.startsWith('on') ? undefined : Promise.resolve({}); } });
 '''
 TEST = r'''
 const out = []; const ok = (id, desc, pass, note) => out.push({ id, desc, ok: !!pass, note: JSON.stringify(note === undefined ? '' : note) });
 const tick = (n = 5) => new Promise((r) => setTimeout(r, n));
 const dis = (q) => document.querySelector(q).disabled;
-const ALL = ['#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#h-share'];
+const ALL = ['#scan-btn', '#rescan', '#h-rescan', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#h-share'];
 const locks = () => ALL.map(dis);
 const every = (v) => locks().every((x) => x === v);
 const boxes = () => [...document.querySelectorAll('#dg-plan-list input')].map((c) => [c.dataset.path, c.checked]);
@@ -85,6 +85,37 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     document.querySelector('#share-sheet').hidden = false; const p10 = st10(); esc(); const a10 = st10();
     esc(); const b10 = st10();
     ok('U10', '계획을 연 채 Esc: 공유하기 시트가 떠 있으면 시트만 닫히고(뒤의 계획·뺀 문서·동의는 그대로), 한 번 더 누르면 계획이 닫힘(그때 뺀 문서와 동의를 지움)', JSON.stringify([p10, a10, b10]) === JSON.stringify([[false, false, 1, false], [false, true, 1, false], [true, true, 0, true]]), [p10, a10, b10]);
+    // ---- 실사용 후기 1회차(0.8.1)
+    const R = (id, g, kind = 'missing') => ({ id, g, kind, k: 'f' + id, title: '제목' + id, name: 'p / x', where_short: 'p · x', todo_line: '', guide_html: `<h1>안내${id}</h1>`, guide_page: '' });
+    const P = (rows, o = {}) => ({ format: 1, version: '0.8.1', now: '2026-12-24T23:05', ntr: 5, days: 16, rows, plugins: [], unread: [], targets: [], ...o });
+    const D = (sm) => ({ at: '2026-12-24T00:00:00Z', dir: '/d/x', sessions: 3, days: 30, summary: { one: '결론 글', badge: '크게 정리할 플러그인 없음', todo: [], eff: [], days: 16, ...sm } });
+    const show = async (plan, sm, o = {}) => { base.state = async () => ({ python: '/p', version: '0.8.1', plan, lastDir: '/r', diag: D(sm), reports: [], config: {}, ignore: { ids: [], items: [] }, ...o }); current = null; await load(); setFilter('all'); };
+    const tx = (q) => document.querySelector(q).textContent; const vis = (q) => !document.querySelector(q).hidden;
+    await show(P([R(1, 0)]), {});
+    ok('U11', '조치 필요가 있으면 홈에 판정이 하나(빨강)뿐: 아래 카드의 판정 그림은 숨고 "고칠 곳 없음"이라는 말이 어디에도 없음', /조치가 필요한 곳 1곳/.test(tx('#dg-badge')) && !vis('#shield') && !/고칠 곳 없음|고칠 곳이 없습니다/.test(tx('#home')), tx('#home').slice(0, 300));
+    document.querySelector('#dg-todo .lnk').click();
+    ok('U12', '할 일의 "목록 보기"를 누르면 조치 필요 목록으로', document.querySelector('#result').classList.contains('on') && filter === 'red', filter);
+    await show(P([], { unread: ['~/q/.claude/settings.json'] }), {});
+    ok('U13', '읽지 못한 설정 파일이 있으면 초록이 아니고 파일 이름이 홈에 보임', !document.querySelector('#dg-badge').className.includes('ok') && tx('#dg-todo').includes('~/q/.claude/settings.json'), tx('#diag').slice(0, 300));
+    await show(P([]), {});
+    ok('U14', '0건: 결과 화면이 "고칠 곳이 없습니다 · 이대로 쓰시면 됩니다"부터 말하고, 지시서 단추는 잠기고, 홈에는 할 일이 없음', /고칠 곳이 없습니다/.test(tx('#r-top')) && /이대로 쓰시면/.test(tx('#r-top')) && dis('#ai-btn') && /없습니다/.test(tx('#ai-btn')) && vis('#dg-none') && !document.querySelector('#dg-todo li'), tx('#result').slice(0, 300));
+    await show(P([R(1, 3)]), {});
+    const a15 = dis('#ai-btn'); setFilter('gray'); const b15 = dis('#ai-btn');
+    ok('U15', '참고만 있으면 전체 탭에서는 지시서 단추가 잠기고(담을 것이 없음) 참고 탭에서는 풀림', a15 && !b15, [a15, b15]);
+    await show(P([]), {}, { change: { text: 'mega 끔 · 고칠 곳 3건 → 0건', better: true, from: '2026-12-23T10:00' }, reports: [{ now: '2026-12-23T10:00', red: 3, yellow: 0, gray: 0, change: null }, { now: '2026-12-24T23:05', red: 0, yellow: 0, gray: 0, change: { text: 'mega 끔 · 고칠 곳 3건 → 0건' } }] });
+    ok('U16', '전후 한 줄이 홈·검사 결과·지난 검사 세 곳에 같은 말로, 첫 검사는 "첫 검사"', ['#h-change', '#r-top', '#hist'].every((q) => tx(q).includes('mega 끔 · 고칠 곳 3건 → 0건')) && tx('#hist').includes('첫 검사') && tx('#dg-last').includes('최근 16일'), [tx('#h-change'), tx('#hist'), tx('#dg-last')]);
+    // 검사 끝: 화면을 끌고 가지 않음 · 끝난 글 · 단계 · 멈추기
+    await show(P([R(1, 0)]), {});
+    go('result'); showDetail(1); const old17 = tx('#detail');
+    base.state = async () => ({ python: '/p', version: '0.8.1', plan: P([{ ...R(1, 0), guide_html: '<h1>새 안내</h1>' }]), lastDir: '/r', diag: D({}), reports: [], config: {}, ignore: { ids: [], items: [] } });
+    ok('U17', '전제: 옛 해결 방법이 열려 있음', old17.includes('안내1'), old17);
+    over.scan = () => hold('scan'); over.diagRun = async () => ({ ok: true });
+    const p18 = scan(); await tick(); const c18 = dis('#cancel-btn'); go('settings'); gate.scan.ok({ ok: true }); await p18; await tick();
+    ok('U18', '검사 중 다른 화면으로 가면 끝나도 그 화면에 있고 알림만 뜸, 검사 화면은 "검사를 마쳤습니다"와 결과 보기, 멈추기는 도는 동안만 눌림', document.querySelector('#settings').classList.contains('on') && vis('#note2') && /검사를 마쳤습니다/.test(tx('#s-msg')) && vis('#s-done') && !c18 && dis('#cancel-btn'), [tx('#s-msg'), c18, dis('#cancel-btn')]);
+    document.querySelector('#note2').click();
+    ok('U19', '알림을 누르면 결과로, 열려 있던 해결 방법은 새 결과로 다시 그려짐', document.querySelector('#result').classList.contains('on') && tx('#detail').includes('새 안내') && !vis('#note2'), tx('#detail'));
+    progress({ stage: 'done' }); const t20 = [...document.querySelectorAll('#scan tr[data-st]')].map((x) => x.lastElementChild.textContent);
+    ok('U20', '검사가 끝났다는 소식이 오면 앞 네 단계는 "끝남"(대기로 돌아가지 않음)', t20.slice(0, 4).every((x) => x.includes('끝남')), t20);
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -97,7 +128,8 @@ def main():
         return 1
     page = open(os.path.join(UI, 'index.html'), encoding='utf8').read()
     page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', page)
-    app = open(os.path.join(UI, 'app.js'), encoding='utf8').read()
+    app = open(os.path.join(UI, 'verdict.js'), encoding='utf8').read() + open(os.path.join(UI, 'app.js'), encoding='utf8').read()
+    page = page.replace('<script src="verdict.js"></script>', '')
     page = page.replace('<script src="app.js"></script>', '<script>%s</script><script>%s</script><script>%s</script>' % (STUB, app, TEST))
     with tempfile.TemporaryDirectory(prefix='ad-ui-') as d:
         f = os.path.join(d, 'ui.html')
@@ -112,7 +144,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 11 else 1
+    return 0 if n == len(rs) >= 19 else 1
 
 
 if __name__ == '__main__':

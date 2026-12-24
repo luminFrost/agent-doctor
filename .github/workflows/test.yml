@@ -22,6 +22,8 @@ jobs:
         run: /usr/bin/python3 tests/run_golden.py
       - name: 정답 시험 (최신 파이썬)
         run: python3 tests/run_golden.py
+      - name: 결론·전후 비교 시험
+        run: node tests/verdict_test.cjs
       - name: 설치판 시험
         run: python3 tests/e2e_install.py
       - name: 설치 명령 시험
