@@ -230,12 +230,14 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     seen_ids = set()
 
     use_keys = defaultdict(set)      # 출처 → 그 사용을 센 기록의 열쇠(도구 호출 id, 없으면 줄 uuid) — 직접 세어 보기에 쓴다
+    use_items = defaultdict(Counter)   # 출처 → 무엇을 불렀나(skill 이름·도구 이름·/명령) → 횟수 — 쓰는 플러그인의 "검토"에 쓴다
 
-    def use(s, ts, inside, key=None):
+    def use(s, ts, inside, key=None, item=None):
         if not s:
             return
         if inside:
             uses[s] += 1
+            use_items[s][str(item) if item else '?'] += 1
             if key:
                 use_keys[s].add(str(key))
         t = parse_ts(ts)
@@ -383,14 +385,14 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                     continue
                                 seen_ids.add(('u', b['id']))
                             if nm == 'Skill':
-                                use(src(inp.get('skill')), raw_ts, inside, b.get('id') or e.get('uuid'))
+                                use(src(inp.get('skill')), raw_ts, inside, b.get('id') or e.get('uuid'), inp.get('skill'))
                             elif nm in ('Agent', 'Task'):
-                                use(src(inp.get('subagent_type')), raw_ts, inside, b.get('id') or e.get('uuid'))
+                                use(src(inp.get('subagent_type')), raw_ts, inside, b.get('id') or e.get('uuid'), inp.get('subagent_type'))
                             elif nm in ('ReadMcpResourceTool', 'ListMcpResourcesTool') and inp.get('server'):
                                 sv = str(inp['server'])
-                                use(src(sv) if sv.startswith('plugin:') else 'mcp:' + norm_server(sv), raw_ts, inside, b.get('id') or e.get('uuid'))
+                                use(src(sv) if sv.startswith('plugin:') else 'mcp:' + norm_server(sv), raw_ts, inside, b.get('id') or e.get('uuid'), nm)
                             else:
-                                use(src(nm), raw_ts, inside, b.get('id') or e.get('uuid'))
+                                use(src(nm), raw_ts, inside, b.get('id') or e.get('uuid'), nm)
                     elif e.get('type') == 'user':
                         c = m.get('content')
                         if not side and not e.get('isMeta') and not e.get('isCompactSummary'):
@@ -400,9 +402,9 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                 if cm:
                                     cmd = cm.group(1).lstrip('/')
                                     if cmd.startswith('mcp__'):
-                                        use('mcp:' + cmd[len('mcp__'):].split('__', 1)[0], raw_ts, inside, e.get('uuid'))
+                                        use('mcp:' + cmd[len('mcp__'):].split('__', 1)[0], raw_ts, inside, e.get('uuid'), '/' + cmd)
                                     elif ':' in cmd:
-                                        use(src(cmd), raw_ts, inside, e.get('uuid'))
+                                        use(src(cmd), raw_ts, inside, e.get('uuid'), '/' + cmd)
                                     else:
                                         bare_seen.append((cmd, raw_ts, inside, e.get('uuid')))
                         if isinstance(c, list) and inside:
@@ -428,7 +430,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     for cmd, ts, ins, ukey in bare_seen:
         own = bare_owner.get(cmd) or set()
         if len(own) == 1 and cmd not in plain_names:
-            use('plugin:' + next(iter(own)), ts, ins, ukey)
+            use('plugin:' + next(iter(own)), ts, ins, ukey, '/' + cmd)
         elif ins:
             for o in own:
                 maybe['plugin:' + o].add('같은 이름의 /%s 명령을 %d번 침(어느 쪽인지 모름)' % (cmd, nin[cmd]))
@@ -495,7 +497,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     return dict(begin=begin.isoformat(), end=end.isoformat(), days=days, sessions=sessions, empty_sessions=empty, person_sessions=sorted(person_files),
                 session_cwds=sorted({R['cwd'] for R in recs if R['cwd'] and R['inside']}), auto_sessions=dict(sorted(auto.items())),
                 all_program=bool(auto) and sessions == 0,
-                blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), use_keys={k: sorted(v) for k, v in sorted(use_keys.items())},
+                blocks=sorted(blocks), answer_blocks=sorted(answer_blocks), use_keys={k: sorted(v) for k, v in sorted(use_keys.items())}, use_items={k: dict(sorted(v.items(), key=lambda kv: (-kv[1], kv[0]))) for k, v in sorted(use_items.items())},
                 hook_runs=[dict(event=ev, command=c, cwd=cw, **dict(x, days=dict(sorted(x['days'].items())))) for (ev, c, cw), x in sorted(hook_runs.items())], hook_async=dict(sorted(hook_async.items())), uses=dict(sorted(uses.items())),
                 last_used={k: v.isoformat() for k, v in sorted(last_used.items())}, invoked=dict(sorted(invoked.items())),
                 injected=dict(sorted(injected.items())), maybe={k: sorted(v) for k, v in sorted(maybe.items())},
@@ -980,9 +982,13 @@ REVIEW_TYPES = ('merge', 'to_skill', 'to_account', 'shorten', 'conflict', 'move'
 REVIEW_MAX = 120000                # Claude에게 보내는 문서 글자 상한(넘는 문서는 빼고 그 사실을 적는다)
 
 
-def review_prompt(R):
+def review_prompt(R, exclude=()):
+    """exclude: 사람이 동의 시트에서 뺀 문서 경로 — 보내는 글에서 빼고, 지문(digest)도 그에 따라 바뀐다"""
+    ex = {os.path.normpath(x) for x in exclude or ()}
     parts, left, skipped = [], REVIEW_MAX, []
     for d in sorted(R['docs'], key=lambda d: (d['load'] != 'always', d['chars'], d['path'])):   # 매번 실리는 것 먼저, 그다음 작은 것부터(빠지는 문서 수 최소)
+        if os.path.normpath(d['path']) in ex:
+            continue
         try:
             t = open(d['path'], encoding='utf8', errors='replace').read()
         except OSError:
@@ -1033,15 +1039,15 @@ def find_claude():
     return None
 
 
-NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.local/bin, ~/.claude/local, ~/.npm-global/bin, nvm·volta·bun·pnpm 자리, /opt/homebrew/bin, /usr/local/bin). 터미널에서 which claude로 위치를 확인해 앱의 설정 → 고급 설정 → claude 위치에서 고르세요'
+NO_CLAUDE = 'claude 명령을 찾지 못했습니다(찾아본 곳: PATH, ~/.local/bin, ~/.claude/local, ~/.npm-global/bin, nvm·volta·bun·pnpm 자리, /opt/homebrew/bin, /usr/local/bin). 터미널에서 which claude로 위치를 확인해 앱의 설정 → 고급 설정 → claude 위치 → "고르기…"에서 고르세요'
 
 
 def no_claude_msg():
     """claude를 못 찾은 까닭: 고른 파일(AD_CLAUDE)이 없으면 그것만, 아니면 찾아본 곳"""
     e = os.environ.get('AD_CLAUDE')
     if e and os.path.isfile(e):
-        return '고른 claude 파일을 실행할 수 없습니다(실행 권한 없음): %s — 앱의 설정 → 고급 설정 → claude 위치에서 claude 명령 파일을 다시 고르세요' % e
-    return ('고른 claude 파일이 없습니다: %s — 앱의 설정 → 고급 설정 → claude 위치에서 다시 고르거나 "자동으로 찾기"를 누르세요' % e) if e else NO_CLAUDE
+        return '고른 claude 파일을 실행할 수 없습니다(실행 권한 없음): %s — 앱의 설정 → 고급 설정 → claude 위치 → "고르기…"에서 claude 명령 파일을 다시 고르세요' % e
+    return ('고른 claude 파일이 없습니다: %s — 앱의 설정 → 고급 설정 → claude 위치 → "고르기…"에서 다시 고르거나 "자동으로 찾기"를 누르세요' % e) if e else NO_CLAUDE
 LAST_CLAUDE_ERR = {'msg': None}   # 실측 실행의 마지막 실패 까닭(결과에 남긴다)
 
 
@@ -1077,10 +1083,10 @@ def review_runner(prompt):
         shutil.rmtree(cwd, ignore_errors=True)
 
 
-def content_review(R, runner=review_runner, expect=None):
+def content_review(R, runner=review_runner, expect=None, exclude=()):
     """Claude 내용 분석. 근거 인용이 그 파일에 실제로 있는 제안만 남긴다(없는 인용은 버림).
     expect: 계획 때 보인 보낼 글의 지문 — 다르면 보내지 않고 PlanChanged"""
-    prompt, skipped = review_prompt(R)
+    prompt, skipped = review_prompt(R, exclude)
     if expect is not None and digest(prompt) != expect:
         raise PlanChanged('계획을 본 뒤 보낼 내용이 바뀌어 보내지 않았습니다(지금 약 %s자). 계획을 다시 보세요' % format(len(prompt), ','))
     try:
@@ -1776,7 +1782,7 @@ def find_claude_json(config):
     return inner if os.path.isfile(inner) else os.path.join(os.path.dirname(os.path.normpath(config)), '.claude.json')
 
 
-def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner, measure_targets=None, expect=None):
+def run(config, days=30, until=None, do_measure=False, runner=claude_runner, claude_json=None, history=None, settings=None, do_review=False, reviewer=review_runner, measure_targets=None, expect=None, exclude=()):
     """config: Claude 설정 폴더(기본 ~/.claude, CLAUDE_CONFIG_DIR). 결과 dict"""
     pdir = os.path.join(config, 'projects')
     if not glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl')):
@@ -1854,7 +1860,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
     for d in content['docs']:            # 기억 색인은 이 기간 사람 세션에 실제로 실렸을 때만 "매번 실림"
         if d['kind'] == '기억' and d['load'] == 'always' and d['path'] not in S['start_docs']:
             d['load'] = 'not_loaded'
-    review = content_review(content, reviewer, expect) if do_review else None
+    review = content_review(content, reviewer, expect, exclude) if do_review else None
     now = datetime.now().strftime('%Y-%m-%d %H:%M')
     if review is not None:
         review['at'] = now
@@ -1964,6 +1970,7 @@ def main(argv=None):
     ap.add_argument('--plan-json', action='store_true', help='--measure·--review의 실행 계획을 한 줄 JSON으로(앱이 씀)')
     ap.add_argument('--watch-stdin', action='store_true', help='앱이 씀: 표준 입력이 닫히면(앱이 사라짐) 스스로 끝내고 돌던 claude도 끈다')
     ap.add_argument('--expect', help='계획(--plan-json)의 digest — 실행 때 보낼 내용이 다르면 보내지 않고 종료 코드 3')
+    ap.add_argument('--exclude', action='append', default=[], help='--review에서 보내지 않을 문서 경로(여러 번 줄 수 있음, 동의 시트에서 뺀 것)')
     ap.add_argument('--keep', help='이번에 다시 하지 않은 실측·내용 분석은 이 지난 결과 파일의 것을 날짜와 함께 이어 씀')
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
@@ -1989,17 +1996,26 @@ def main(argv=None):
             plan = dict(runs=3 * (1 + len(cands)))      # 번갈아 3번씩
             say('measure', '실측 계획: Claude를 %d번 실행합니다(대상 %d개: %s). 사용자·프로젝트 훅은 끄고(관리자 설정의 훅은 꺼지지 않을 수 있음), '
                 '기록은 남기지 않습니다. 실행마다 설정된 MCP 서버가 켜집니다. 사용량이 조금 듭니다. 동의하면 --yes를 붙여 다시 실행하세요.'
-                % (plan['runs'], len(cands), ', '.join((c.split(':', 1)[1] + (' 플러그인' if c.startswith('plugin:') else ' MCP 서버')) for c in cands) or '없음'), runs=plan['runs'], targets=cands, digest=digest(json.dumps(cands)))
+                % (plan['runs'], len(cands), ', '.join((c.split(':', 1)[1] + (' 플러그인' if c.startswith('plugin:') else ' MCP 서버')) for c in cands) or '없음'), runs=plan['runs'], targets=cands, digest=digest(json.dumps(cands)),
+                target_names=[c.split(':', 1)[1] + (' 플러그인' if c.startswith('plugin:') else ' MCP 서버') for c in cands],
+                est_tokens=int(plan['runs'] * (res['scan'].get('start_median') or 20000)),   # 어림(최대): 한 번에 기록 중앙값만큼 읽는다고 보고 × 실행 수 — 빈 폴더에서 돌려 실제는 더 적음
+                out='짧은 질문 한 줄만 보냅니다. 내 문서·대화 기록은 보내지 않습니다.',
+                keep=['설정 파일은 그대로(한 번 쓰는 임시 설정으로 돌림)', '사용자·프로젝트 훅은 끄고 돌림(관리자 설정의 훅은 꺼지지 않을 수 있음)', '대화 기록을 남기지 않음'],
+                result='진단서 "사용량" 줄과 홈 결론에 실측으로 들어갑니다.')
             return
         if a.review and not a.yes:
             res = run(a.config, a.days, a.until)
-            pr, sk = review_prompt(res['content'])
-            skp = set(sk)
-            dch = sum(d['chars'] - d.get('comment_chars', 0) for d in res['content']['docs'] if d['path'] not in skp)
+            pr, sk = review_prompt(res['content'], a.exclude)
+            skp = set(sk) | {os.path.normpath(x) for x in a.exclude}
+            sent = [d for d in res['content']['docs'] if d['path'] not in skp and os.path.normpath(d['path']) not in skp and os.path.isfile(d['path'])]
+            dch = sum(d['chars'] - d.get('comment_chars', 0) for d in sent)
+            base = int(res['scan'].get('start_median') or 20000)   # claude가 켜질 때 읽는 양: 기록 중앙값(실측 계획과 같은 어림)
             say('review', '내용 분석 계획: 내 문서 %d개(문서 약 %s자, 지시문을 더한 보내는 글 약 %s자)를 Claude에게 한 번 보내 개선 제안을 받습니다. 사용량이 듭니다. 근거 인용이 파일에 없는 제안은 버립니다.%s 동의하면 --yes를 붙여 다시 실행하세요.'
-                % (len(res['content']['docs']) - len(sk), format(dch, ','), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''), docs=len(res['content']['docs']) - len(sk), chars=len(pr), doc_chars=dch, digest=digest(pr))
+                % (len(sent), format(dch, ','), format(len(pr), ','), (' 너무 커서 빼는 문서 %d개.' % len(sk)) if sk else ''), docs=len(sent), chars=len(pr), doc_chars=dch,
+                doc_list=[dict(path=d['path'], chars=d['chars'] - d.get('comment_chars', 0), kind=d.get('kind'), load=d.get('load')) for d in sent], excluded=sorted(a.exclude), too_big=sk, digest=digest(pr),
+                base_tokens=base, est_tokens=len(pr) + 8000 + base)   # 사용량 어림: 보내는 글자를 토큰으로 보고 + 답 몫 + claude가 켜질 때 읽는 양
             return
-        res = run(a.config, a.days, a.until, a.measure, do_review=a.review, measure_targets=measure_top, expect=a.expect)
+        res = run(a.config, a.days, a.until, a.measure, do_review=a.review, measure_targets=measure_top, expect=a.expect, exclude=a.exclude)
     except PlanChanged as ex:
         sys.stderr.write('오류: %s\n' % ex)
         sys.exit(3)

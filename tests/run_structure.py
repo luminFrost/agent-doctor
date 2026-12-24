@@ -307,8 +307,9 @@ def main():
                          ('slack', 'plugin', 'design'): True, ('figma', 'plugin', 'design'): True, ('claude.ai Canva', 'user', None): True}
                   and all(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'design') and not any(m.get('synced') for m in T['mcp_list'] if m.get('plugin') == 'pl')))
     cases.append(('H05', '사용 기록마다 센 열쇠(도구 호출 id)를 남김 — 직접 세어 보기에 씀', S.get('use_keys', {}).get('plugin:pl') == ['pu1', 'pu2']))
+    cases.append(('H06', '부른 기록을 무엇을 불렀는지로도 나눠 남김(skill 이름·MCP 도구 이름) — 쓰는 플러그인의 "검토"에 씀', (S.get('use_items') or {}).get('plugin:pl') == {'pl:a': 1, 'mcp__plugin_pl_plsrv__x': 1}))
     bk = {tuple(x.get('key') or []): x['count'] for x in R['rx'] if x['kind'] == 'block'}
-    cases.append(('H06', '막힘 묶음마다 열쇠(때·제목·명령) — 경로가 든 글은 한 묶음(시간대 없는 시각 포함 3), denied 꼴 따로, 복사본 한 번',
+    cases.append(('H12', '막힘 묶음마다 열쇠(때·제목·명령) — 경로가 든 글은 한 묶음(시간대 없는 시각 포함 3), denied 꼴 따로, 복사본 한 번',
                   bk.get(('PreToolUse', 'Before creating <경로>, present facts', '')) == 3 and bk.get(('PreToolUse', '위험한 명령', '')) == 1))
     rp = run(os.path.join(PROJ, '.claude', 'settings.json'), 'echo PreToolUse')
     cases.append(('H09', '프로젝트 설정의 훅은 그 폴더에서 돈 실행만(밖에서 돈 같은 명령은 계정·플러그인 훅 쪽에만)', rp.get('runs') == 1))

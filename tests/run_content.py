@@ -409,6 +409,38 @@ def main():
     cases.append(('C53', '사람이 동의 전에 읽는 계획 글(실측·내용 분석)에 명령 이름(claude -p)·영어 낱말(hook) 없음', all(('claude -p' not in t and 'hook' not in t and 'Claude' in t) for t in ((pj46.get('text') or ''), (pj.get('text') or '')))))
     cases.append(('C47', '내용 분석 계획은 문서 글자 수(따로 센 값과 같음)와 지시문을 더한 보내는 글 전체를 나눠 적음',
                   pj47.get('docs') == 1 and pj47.get('doc_chars') == len(acct) and pj47.get('chars', 0) > len(acct) and ('문서 약 %s자' % format(len(acct), ',')) in t47 and ('보내는 글 약 %s자' % format(pj47.get('chars', 0), ',')) in t47))
+    # ---- 3단계 ③ 동의 시트: 계획을 칸별 값으로, 내용 분석은 문서를 빼고 보낼 수 있음(--exclude, 지문도 따라 바뀜)
+    cases.append(('C59', '실측 계획을 칸별 값으로: 대상 이름("px 플러그인")·실행 횟수·사용량 어림(토큰)·밖으로 가는 것·바뀌지 않는 것',
+                  pj46.get('target_names') == ['px 플러그인'] and pj46.get('runs') == 6 and isinstance(pj46.get('est_tokens'), int) and pj46['est_tokens'] > 0
+                  and '내 문서' in (pj46.get('out') or '') and any('설정 파일' in x for x in pj46.get('keep') or [])))
+    acct2 = '- 두 번째 문서의 비밀 줄 MK-EXCL\n'
+    w(os.path.join(MF, 'rules', 'second.md'), acct2)
+    pj60 = json.loads((subprocess.run(MENG + ['--review', '--plan-json', '--out', os.path.join(root, 'p60.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
+    dl60 = pj60.get('doc_list') or []
+    sec = next((d['path'] for d in dl60 if d['path'].endswith('second.md')), '')
+    pj60x = json.loads((subprocess.run(MENG + ['--review', '--plan-json', '--exclude', sec, '--out', os.path.join(root, 'p60x.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
+    cap = os.path.join(root, 'cap60.txt')
+    fk60 = os.path.join(root, 'fakecap')
+    w(fk60, '#!%s\nimport json, sys\nopen(%r, "w").write(sys.stdin.read())\nprint(json.dumps(dict(result=json.dumps(dict(suggestions=[])))))\n' % (sys.executable, cap))
+    os.chmod(fk60, 0o755)
+    FE60 = dict(os.environ, AD_CLAUDE=fk60)
+    p60 = subprocess.run(MENG + ['--review', '--yes', '--expect', str(pj60x.get('digest')), '--exclude', sec, '--out', os.path.join(root, 'o60.json')] + U, capture_output=True, text=True, env=FE60)
+    sent = open(cap).read() if os.path.exists(cap) else ''
+    p60b = subprocess.run(MENG + ['--review', '--yes', '--expect', str(pj60x.get('digest')), '--out', os.path.join(root, 'o60b.json')] + U, capture_output=True, text=True, env=FE60)
+    cases.append(('C60', '내용 분석 계획에 보낼 문서 목록(경로·글자, 합 = 문서 글자), --exclude로 뺀 문서는 계획·보내는 글에서 빠지고 지문이 바뀜, 뺀 계획의 지문으로 빼지 않고 실행하면 보내지 않음(종료 코드 3)',
+                  bool(sec) and sum(d['chars'] for d in dl60) == pj60.get('doc_chars') and len(pj60x.get('doc_list') or []) == len(dl60) - 1 and pj60x.get('digest') != pj60.get('digest')
+                  and sec in (pj60x.get('excluded') or []) and p60.returncode == 0 and 'MK-EXCL' not in sent and acct.strip()[:10] in sent and p60b.returncode == 3))
+    pw61b = subprocess.run(MENG + ['--review', '--plan-json', '--out', os.path.join(root, 'o61b.json')] + U, capture_output=True, text=True, env=dict(FE60, AD_CLAUDE=os.path.join(root, '없는-claude')))
+    j61b = json.loads(pw61b.stdout.strip().split('\n')[-1] or '{}') if pw61b.returncode == 0 else {}
+    res61 = json.load(open(os.path.join(root, 'o60.json'), encoding='utf8'))
+    base61 = int(res61['scan'].get('start_median') or 20000)
+    N61 = os.path.join(root, 'nomed')   # 처음 읽는 양을 잴 기록(사용량 숫자)이 없는 PC
+    w(os.path.join(N61, 'CLAUDE.md'), acct)
+    w(os.path.join(N61, 'projects', '-w', 's.jsonl'), json.dumps(dict(type='user', timestamp='2026-12-20T01:00:00Z', uuid='u1', sessionId='n1', cwd='/w', message=dict(role='user', content='안녕')), ensure_ascii=False) + '\n')
+    n61 = json.loads((subprocess.run([x for x in MENG[:MENG.index('--config') + 1]] + [N61] + MENG[MENG.index('--config') + 2:] + ['--review', '--plan-json', '--out', os.path.join(root, 'n61.json')] + U, capture_output=True, text=True, env=FE).stdout.strip().splitlines() or ['{}'])[-1])
+    cases.append(('C61', '계획에 claude 위치: 있으면 그 경로, 없으면 null과 까닭·고치는 길(고급 설정 → claude 위치 → "고르기…") · 내용 분석 계획에 사용량 어림 = 보내는 글자 + 답 몫 8,000 + claude가 처음에 읽는 양(기록 중앙값, 없으면 20,000)',
+                  pj60.get('claude') == FE['AD_CLAUDE'] and 'claude' in j61b and j61b['claude'] is None and '설정 → 고급 설정 → claude 위치 → "고르기…"' in (j61b.get('claude_error') or '') and pj60.get('chars', 0) > 0 and pj60.get('base_tokens', 0) > 0 and pj60.get('est_tokens') == pj60['chars'] + 8000 + pj60['base_tokens'] and pj60['base_tokens'] == base61 and n61.get('base_tokens') == 20000 and n61.get('est_tokens') == n61.get('chars', 0) + 28000))
+    os.remove(os.path.join(MF, 'rules', 'second.md'))
     # ---- 다음 버전 1단계: 목록 상한·날짜별 기록
     CAP = os.path.join(root, 'capcfg')
     for i, day in enumerate(('2026-12-01', '2026-12-20')):

@@ -1,7 +1,7 @@
 """진단 결과(JSON) → 사람이 읽는 진단서 HTML. 기준은 docs/plan/criteria.html(분석 대상·분석 기준·검증 기준).
   python3 report.py <결과 json> <출력 html>
 글은 짧게, 숫자는 타일·막대, 구조는 폴더 나무, 자세한 것은 접어 둔다. 파일은 읽기만 한다."""
-import html, json, math, os, re, statistics, sys
+import copy, html, json, math, os, re, statistics, sys
 from datetime import datetime
 from collections import Counter
 
@@ -23,13 +23,17 @@ def lday(iso):
         return str(iso)[:10]
 
 
-def render(r, report_path='(이 진단서 파일 경로)'):
-    """결과(diagnose.run의 반환값) → HTML 문자열"""
+def render(r, report_path='(이 진단서 파일 경로)', share=False, hide_projects=False):
+    SHARE = bool(share)   # 공유용 모드(아래 'share'는 플러그인 몫 변수로 다시 쓰이므로 따로 둔다)
+    """결과(diagnose.run의 반환값) → HTML 문자열. 공유용은 자료에서 먼저 가린 뒤 그린다(다 그린 HTML에서 글자를 바꾸지 않음, 사람 결정 2026-12-24)"""
+    MK = ShareMask(r, hide_projects) if SHARE else None
+    if SHARE:
+        r = MK.apply(r)
     CFGD = os.path.normpath(r['read']['config'])
     S, T = r['scan'], r['structure']
     Z, F = S['start_size'], T['files']
     E = html.escape
-    HOME = os.path.expanduser('~')
+    HOME = '~' if SHARE else os.path.expanduser('~')   # 가린 자료의 경로는 ~ 로 시작
     EARLY = lday(S['coverage'].get('earliest_log')) if S['coverage'].get('earliest_log') else '?'
 
 
@@ -66,8 +70,13 @@ def render(r, report_path='(이 진단서 파일 경로)'):
         return '<span class="tag" style="--c:%s">%s%s</span>' % (OC[k], ON[k], E(extra))      # 덧붙는 글(날짜·횟수)도 이스케이프
 
 
+    SH = dict(prompts=0, commands=0, quotes=0, paths=0, sessions=0, projects=0, hooks=0)   # 공유용에서 가린 것(앱 공유하기 시트에 보임)
+
     def rq(text):
-        """사람이 친 요청 인용 — 기본은 숨김, 누르면 보임(건네기 전 확인)"""
+        """사람이 친 요청 인용 — 기본은 숨김, 누르면 보임(건네기 전 확인). 공유용에는 아예 넣지 않음"""
+        if SHARE:
+            SH['prompts'] += 1
+            return ''
         return '<details class="rq"><summary>요청</summary><span class="req">“%s”</span></details>' % E(text)
 
     def why(p):
@@ -230,16 +239,16 @@ def render(r, report_path='(이 진단서 파일 경로)'):
     .meas{background:#eef7f1;border-radius:8px;padding:6px 10px;margin:6px 0;font-size:13px}.fx .chip{margin:0 4px 4px 0;display:inline-block}.how{border-top:1px solid var(--line);padding-top:10px;margin-top:6px;font-size:13px}.how button{font:inherit;padding:3px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer}
     .notice{background:#fff4e5;border:1px solid #f0c27a;border-radius:10px;padding:8px 12px;margin:6px 0;font-size:13px}
 .legend2{font-size:12.5px;color:#4b5563;margin:4px 0 10px}.src{display:inline-block;font-size:11.5px;font-weight:600;padding:0 7px;border-radius:9px;border:1px solid;white-space:nowrap}.src.m{color:#0f6b3a;border-color:#0f6b3a;background:#eef7f1}.src.c{color:#1b4f9c;border-color:#1b4f9c;background:#eef3fb}.src.g{color:#7a4a00;border-color:#7a4a00;background:#fff6e5}
-.share{background:#fff7e6;border:1px solid #c98a2e;border-left:4px solid #a85d00;border-radius:10px;padding:10px 14px;margin:8px 0 14px;font-size:13.5px;color:#191919}
+.shareband{background:#eef7f1;border:1px solid #9cc9ad;border-left:4px solid #0f6b3a;border-radius:10px;padding:10px 14px;margin:8px 0 14px;font-size:13.5px}.share{background:#fff7e6;border:1px solid #c98a2e;border-left:4px solid #a85d00;border-radius:10px;padding:10px 14px;margin:8px 0 14px;font-size:13.5px;color:#191919}
 .hero{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}.hero .one{font-size:16px;margin:8px 0}
-.badge{display:inline-block;font-size:12.5px;font-weight:700;padding:2px 10px;border-radius:12px}.badge.warn{background:#a4161a;color:#fff}.badge.ok{background:#0f6b3a;color:#fff}
+.badge{display:inline-block;font-size:12.5px;font-weight:700;padding:2px 10px;border-radius:12px}.badge.warn{background:#a4161a;color:#fff}.badge.ok{background:#0f6b3a;color:#fff}.badge.rev{background:#1b4f9c;color:#fff}
 .kpi{background:#eef7f1;border:1px solid #9cc9ad;border-radius:12px;padding:12px 14px;text-align:center}.kpi.none{background:#f3f4f6;border-color:#d1d5db}.kpi .kv{font-size:34px;font-weight:800;color:#0f6b3a;line-height:1.1}.kpi.none .kv{font-size:22px;color:#374151}.kpi .kl{font-weight:700;margin:4px 0}.kpi .kd{font-size:12.5px;color:#4b5563;margin-bottom:6px}
 .eff{border-top:1px solid var(--line);margin-top:10px}.er{display:grid;grid-template-columns:70px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:start}.er b.good{color:#0f6b3a}
 .info{background:#eef3fb;border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13px}
 .tiles4{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}.t4{border:1px solid var(--line);border-radius:10px;padding:10px 12px}.t4 .tl{font-size:12.5px;color:#4b5563}.t4 .tv{font-size:24px}.jw{display:inline-block;font-size:12px;font-weight:700;padding:0 8px;border-radius:9px;border:1px solid #374151;color:#191919;background:#fff}
 @media (max-width:700px){.hero{grid-template-columns:1fr}.er{grid-template-columns:1fr}}
-.tw{overflow-x:auto;max-width:100%}.quad{display:grid;grid-template-columns:minmax(0,var(--pw)) minmax(0,1fr);gap:18px;align-items:start}@media (max-width:900px){.quad{grid-template-columns:minmax(0,1fr)}}main{overflow-wrap:anywhere}.toc{font-size:13.5px;margin:4px 0 14px;line-height:2}.toc a{white-space:nowrap}
-@media print{body{background:#fff}.card,.foot,.why,.share{break-inside:avoid-page;box-shadow:none}a{color:#191919;text-decoration:none}.toc{display:none}h2{break-after:avoid}}
+.tw{overflow-x:auto;max-width:100%}ol.todo{padding-left:0;list-style:none;counter-reset:td}li.todo-card{counter-increment:td;border:1px solid var(--line);border-radius:10px;padding:9px 12px 9px 40px;margin:6px 0;position:relative}li.todo-card:before{content:counter(td);position:absolute;left:12px;top:9px;width:20px;height:20px;border-radius:50%;background:#191919;color:#fff;font-size:12px;font-weight:700;text-align:center;line-height:20px}.quad{display:grid;grid-template-columns:minmax(0,var(--pw)) minmax(0,1fr);gap:18px;align-items:start}@media (max-width:900px){.quad{grid-template-columns:minmax(0,1fr)}}main{overflow-wrap:anywhere}.toc{font-size:13.5px;margin:4px 0 14px;line-height:2}.toc a{white-space:nowrap}
+@media print{body{background:#fff}.card.sum{break-inside:auto}.card,.foot,.why,.share{break-inside:avoid-page;box-shadow:none}a{color:#191919;text-decoration:none}.toc{display:none}h2{break-after:avoid}}
 figure.ch{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}figure.ch .leg{font-weight:400;font-size:12.5px;color:#4b5563;margin-top:2px}figure.ch .leg svg{vertical-align:-2px}figure.ch figcaption{font-weight:700;font-size:13.5px;margin-bottom:6px;color:#191919}details.tbl{margin-top:6px;font-size:12.5px}
 @media print{details.tbl{display:block}}
 details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;font-size:12px}
@@ -256,7 +265,10 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     for n in r.get('notices') or []:
         w('<div class="notice">⚠ %s</div>' % E(str(n)))
     w('<div class="legend2">숫자 옆 표시: <span class="src m">● 실측</span> 설정을 바꿔 실제로 돌려 잰 값 · <span class="src c">■ 계산</span> 기록의 숫자를 나누거나 뺀 값 · <span class="src g">▲ Claude 어림</span> Claude의 짐작 · 표시가 없으면 기록에서 센 값</div>')
-    w('<div class="share"><b>다른 사람에게 건네기 전에 — 이 진단서는 당신 혼자 보는 판입니다.</b> 그대로 보내면 당신이 Claude에게 친 글, 막힌 명령의 원문, 홈 폴더 사용자 이름이 든 파일 경로, 세션 번호, 기억 내용이 함께 갑니다. 팀원·고객에게 보낼 때는 이 내용을 지우거나, 다음 버전의 공유용 판을 쓰세요.</div>')
+    if SHARE:
+        w('\x00SHAREBAND')   # 맨 위 띠는 다 그린 뒤 가린 개수를 넣어 채움
+    else:
+        w('<div class="share"><b>다른 사람에게 건네기 전에 — 이 진단서는 당신 혼자 보는 판입니다.</b> 그대로 보내면 당신이 Claude에게 친 글, 막힌 명령의 원문, 홈 폴더 사용자 이름이 든 파일 경로, 세션 번호, 기억 내용이 함께 갑니다. 팀원·고객에게 건넬 때는 같은 폴더에 함께 만든 <b>진단서-공유용-날짜.html</b>을 쓰세요(이 내용을 가린 판 — 앱 › 공유하기에서 찾을 수 있음).</div>')
 
     # ── 숫자 타일
     tiles = [(('%.1f만' % (S['start_median'] / 10000)) if S.get('start_median') else '–', '토큰 — 첫 답 전에 매번 읽는 양(기록 중앙값)', ''),
@@ -288,6 +300,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
 
     def _hn(h):
+        if SHARE:
+            return h['share_name']
         if h.get('status'):
             return h['status']
         ns = [os.path.basename(x).rsplit('.', 1)[0] for x in re.findall(r'[\w./${}-]+\.(?:js|mjs|py|sh|cmd)\b', h['command'])]
@@ -331,6 +345,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     gate_hook = next((os.path.basename(f).rsplit('.', 1)[0] for f in (gate or {}).get('found_in') or []), '')
     MS = r.get('measure') if isinstance(r.get('measure'), dict) else {}
     MEAS = [m for m in MS.get('rows') or [] if isinstance(m, dict)]
+    USED_ITEMS = ', '.join('%s %d번' % (E(k), v) for k, v in [kv for kv in ((S.get('use_items') or {}).get('plugin:' + big_name) or {}).items() if kv[0] != '?'][:3]) if big else ''
     CAPH = bool(((S.get('start_size') or {}).get('cap') or {}).get('hit'))   # 목록 상한에 걸림 → 목록 글자는 몫이지 줄어드는 양이 아님
     MBIG = next((m for m in MEAS if big and m.get('source') == 'plugin:' + big_name and m.get('saved') and MS.get('base')), None)   # 이 플러그인을 잰 실측만 효과로 씀
     w('\x00SEC:why')
@@ -429,11 +444,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         w(x)
 
     # 개선안 카드
-    def card(no, title, facts, effects, lose, how, alt=''):
+    def card(no, title, facts, effects, lose, how, alt='', fxk='기대 효과'):
         return ('<div class="opt" id="opt%s"><div class="no">%s</div><div><div class="ot">%s</div>'
                 '<div class="row"><span class="k">근거</span><div>%s</div></div>%s'
                 '%s%s%s</div></div>') % (no, no, title, facts,
-                                         ('<div class="row"><span class="k">기대 효과</span><div class="fx">%s</div></div>' % effects) if effects else '',
+                                         ('<div class="row"><span class="k">%s</span><div class="fx">%s</div></div>' % (fxk, effects)) if effects else '',
                                          ('<div class="row"><span class="k">잃는 것</span><div>%s</div></div>' % lose) if lose else '',
                                          ('<div class="row"><span class="k">되돌리기</span><div>%s</div></div>' % how) if how else '', alt)
 
@@ -443,21 +458,23 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     if big:
         no += 1
         eff1 = ([('첫 답 전 토큰(실측)', '−%d%%' % round(100 * MBIG['saved'] / MS['base']))] if MBIG else []) + [
-                (('목록 몫', '%s자 — 상한 때문에 그만큼 줄지 않음' % num(big_chars)) if CAPH else ('세션마다 목록', '−%s자' % num(big_chars))), ('skill·명령 이름', '−%d개' % big['entries']), ('agent 이름', '−%d개' % big['agents']),
+                (('목록 몫', '%s자 — 상한 때문에 그만큼 줄지 않음' % num(big_chars)) if CAPH else ('세션마다 목록', '−%s자' % num(big_chars))), (('skill·명령 이름', '%d개 목록에서 빠짐(빈자리는 다른 설명이 채움)' % big['entries']) if CAPH else ('skill·명령 이름', '−%d개' % big['entries'])), ('agent 이름', '−%d개' % big['agents']),
                 ('MCP 도구 이름', '−%d개' % big['tools']), ('막힘 글이 있는 막힘', '−%s번/%d일' % (num(big['blocks']), S['days'])), ('첫 글이 있는 따로 실행', '−%s번/%d일' % (num(big['autos']), S['days'])),
                 ('훅 실행 시간', '−%s/%d일 (합 — 함께 도는 훅을 더해 실제 기다린 시간보다 큼)' % (dur(big['hook_ms']), S['days']))]
         first_auto = next((a['title'] for a in auto if any(_under(f, big_paths) for f in a.get('found_in') or [])), '')
-        w(card(str(no), '%s 플러그인 끄기 (전부)' % E(big_name),
+        w(card(str(no), ('%s 플러그인 — 켜 둘지 검토(%d일 %s번 부름)' % (E(big_name), S['days'], num(big['uses']))) if big['uses'] else '%s 플러그인 끄기 (전부)' % E(big_name),
                '목록 %d개·%s자 실림 · 훅 %d개 등록 — 이 기간에 돈 것 %d개(실행 %s번) · 막힘 %s번(그 글이 이 플러그인 파일에 있음) · 따로 실행 %s번(첫 글이 이 플러그인 파일에 있음) · 부른 기록 %s번' % (
                    big['entries'], num(big_chars), big['hooks'], sum(1 for h in big['hook_list'] if h['runs']['runs']), num(big['hook_runs']), num(big['blocks']), num(big['autos']), num(big['uses'])),
                fx(eff1),
+               (('끄면 부르던 기능(%s — %d일 %s번)을 쓸 수 없음. 도움이 되면 그대로 두세요. ' % (USED_ITEMS or '부른 기록', S['days'], num(big['uses']))) if big['uses'] else '') +
                '이 기간에 돈 훅 %d개(등록 %d개 중)의 일 — 실행이 많은 순: %s%s. 부른 기록이 없는 skill·명령·agent는 기록상 잃는 것이 없음. 다른 플러그인이 기대는지는 기록으로 알 수 없음' % (
                    sum(1 for h in big['hook_list'] if h['runs']['runs']), big['hooks'],
                    ', '.join('%s %s번' % (E(_hn(h)), num(h['runs']['runs'])) for h in sorted(big['hook_list'], key=lambda h: -h['runs']['runs'])[:6] if h['runs']['runs']) or '없음',
-                   (' · 따로 실행 %s번(첫 글 “%s…”)' % (num(big['autos']), E(first_auto[:30]))) if big['autos'] else ''),
+                   (' · 따로 실행 %s번(첫 글 “%s…”)' % (num(big['autos']), '공유용 — 가림' if SHARE else E(first_auto[:30]))) if big['autos'] else ''),
                '다시 켜면 그대로 돌아옴(파일은 남아 있음)',
                ('<div class="row"><span class="k">다른 선택지</span><div><b>막힘 글이 든 파일(%s)을 쓰는 훅만 끄기</b> — 같은 파일을 다른 훅이 불러 쓸 수 있어 줄어드는 막힘 수는 기록으로 확정할 수 없음. '
-                '잃는 것: 그 훅의 검사 · 되돌리기: 다시 켜기 · 끄는 방법은 그 플러그인의 안내를 따름</div></div>' % E(gate_hook)) if gate else ''))
+                '잃는 것: 그 훅의 검사 · 되돌리기: 다시 켜기 · 끄는 방법은 그 플러그인의 안내를 따름</div></div>' % E(gate_hook)) if gate else '',
+               fxk='끄면 줄어드는 것' if big['uses'] else '기대 효과'))   # 쓰는 플러그인: 권하는 효과가 아니라 끌 때의 값
     if ie:
         no += 1
         def off_where(x):   # 항목마다 끄는 곳(따라 하다 막히지 않게)
@@ -476,15 +493,20 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                '다시 켜거나 다시 연결하면 돌아옴'))
     keepers = sorted(((k, v) for k, v in U0.items() if v), key=lambda kv: -kv[1])[:5]
     kept = [' · '.join('%s %d번' % (E(src_label(k)), v) for k, v in keepers)] if keepers else []
-    kept += ['훅 “%s”: 답 %d번 다시 쓰게 함' % (E(a['title'][:30]), a['count']) for a in answers]
+    kept += ['훅 “%s”: 답 %d번 다시 쓰게 함' % ('공유용 — 가림' if SHARE else E(a['title'][:30]), a['count']) for a in answers]
     if kept:
         no += 1
         w(card(str(no), '그대로 두기 — 쓰고 있거나 일하고 있는 것', ' · '.join(kept), '', '', ''))
     w('<div class="dim" style="margin-top:8px">기대 효과는 이 기간 기록을 그대로 빼서 계산한 값입니다(글자·횟수·시간). 끈 뒤 실제로 얼마나 주는지는 끈 설정으로 Claude를 돌려 잴 수 있습니다(실측, 사용량이 조금 듦).</div>')
     _what = '개선안 1·2' if (big and ie) else '개선안 1' if (big or ie) else '할 일'
     PROMPT = ('아래 진단서를 읽고 "한눈에"의 %s%s 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % (_what, josa(_what, '을', '를'), HOME_REPORT))
-    w('<div class="how" id="how"><b>바꾸는 법</b> — ① 직접: Claude Code에서 <code>/plugin</code>(플러그인 켜기·끄기), <code>/mcp</code>(MCP 서버) ② Claude에게 맡기기: 아래 글을 복사해 Claude Code에 붙여 넣기'
-      '<pre id="ho">%s</pre><button onclick="var b=this;navigator.clipboard.writeText(document.getElementById(\'ho\').innerText).then(function(){b.textContent=\'복사했습니다\'},function(){b.textContent=\'복사하지 못했습니다 — 글을 직접 골라 복사하세요\'})">복사</button></div></div>' % E(PROMPT))
+    if big and big['uses']:
+        PROMPT += '\n- 개선안 1의 %s 플러그인은 내가 쓰고 있어. 끄자는 게 아니라 켜 둘지 검토하자는 거야 — 내가 부른 기능이 무엇을 해 주는지 먼저 같이 따져 줘.' % big_name
+    if SHARE:
+        w('<div class="how" id="how"><b>바꾸는 법</b> — Claude Code에서 <code>/plugin</code>(플러그인 켜기·끄기), <code>/mcp</code>(MCP 서버), claude.ai 연결은 claude.ai 설정. 진단서를 받은 PC가 아니면 그 PC의 Claude Code에서 같은 이름을 찾아 끕니다.</div></div>')
+    else:
+        w('<div class="how" id="how"><b>바꾸는 법</b> — ① 직접: Claude Code에서 <code>/plugin</code>(플러그인 켜기·끄기), <code>/mcp</code>(MCP 서버) ② Claude에게 맡기기: 아래 글을 복사해 Claude Code에 붙여 넣기'
+          '<pre id="ho">%s</pre><button onclick="var b=this;navigator.clipboard.writeText(document.getElementById(\'ho\').innerText).then(function(){b.textContent=\'복사했습니다\'},function(){b.textContent=\'복사하지 못했습니다 — 글을 직접 골라 복사하세요\'})">복사</button></div></div>' % E(PROMPT))
 
     # ── 내 문서 분석: 사분면 · 기계 분석(매번 실리는 양·조건부 규칙·같은 내용) · Claude 제안(인용 확인됨)
     CT = r.get('content') or {'docs': [], 'dups': []}
@@ -494,11 +516,23 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     CFG = os.path.normpath(r['read']['config'])       # 진단한 설정 폴더(--config로 바뀔 수 있음)
 
 
+    _enc = lambda c: re.sub(r'[^A-Za-z0-9]', '-', c)
+    CWD_ENC = {_enc(str(c).rstrip('/')): os.path.basename(str(c).rstrip('/')) for c in list(PRJ) + list(S.get('cwds') or []) + list(S.get('session_cwds') or []) if isinstance(c, str)}
+    HOME_ENC = _enc(HOME) + '-'
+
+    def memname(enc):
+        """기억 폴더(-Users-이름-work-shop-api)를 실제 작업 폴더 이름(shop-api)으로 — 마지막 "-" 조각만 쓰면 *-api가 하나로 합쳐짐"""
+        if SHARE and hide_projects:
+            return enc                      # 이미 "프로젝트 A" 꼴
+        if enc in CWD_ENC:
+            return CWD_ENC[enc] or '~'
+        return enc[len(HOME_ENC):] if enc.startswith(HOME_ENC) else (enc.strip('-') or enc)
+
     def plabel(p):
         """같은 이름 파일을 구별하는 짧은 이름: 프로젝트 폴더 이름 + 그 안 경로, 기억은 기억·프로젝트, 계정은 설정 폴더 기준"""
         m = re.match(re.escape(CFG) + r'/projects/([^/]+)/memory/(.+)', p)
         if m:
-            return '기억·%s/%s' % (m.group(1).split('-')[-1] or m.group(1), m.group(2))
+            return '기억·%s/%s' % (memname(m.group(1)), m.group(2))
         if p.startswith(CFG + '/'):
             return short(CFG) + '/' + os.path.relpath(p, CFG)
         for c in PRJ:
@@ -509,7 +543,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     def area_of(p):
         m = re.match(re.escape(CFG) + r'/projects/([^/]+)/memory/', p)
         if m:
-            return '기억 · ' + m.group(1).split('-')[-1]
+            return '기억 · ' + memname(m.group(1))
         if p.startswith(CFG + '/'):
             return '계정(%s)' % short(CFG)
         for c in PRJ:
@@ -607,8 +641,9 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     grows = []
     for key, gs in sorted(byfiles.items(), key=lambda kv: -len(kv[1]))[:12]:
         grows.append('<tr><td>%s</td><td class="n">%d줄</td><td class="dim">%s</td></tr>' % (
-            '<br>'.join('<span class="mono">%s</span>' % E(tail(p, 3)) for p in key), len(gs), E(' / '.join(g['items'][0]['text'][:40] for g in gs[:2])) + (' …' if len(gs) > 2 else '')))
-    w('<h3 style="margin-top:16px">같은 줄이 여러 번 — %d묶음 <small class="dim">(기호·띄어쓰기·번호만 다른 줄, 한 파일 안 반복 포함)</small></h3>' % len(real))
+            '<br>'.join('<span class="mono">%s</span>' % E(tail(p, 3)) for p in key), len(gs), ('(공유용 — 문서 내용 가림)' if SHARE else E(' / '.join(g['items'][0]['text'][:40] for g in gs[:2])) + (' …' if len(gs) > 2 else ''))))
+    real_x = [g for g in real if not g['one_file']]   # 여러 파일에 걸친 묶음(고칠 때 어긋나는 것) — 한 파일 안 반복은 틀·목록인 경우가 많아 따로
+    w('<h3 style="margin-top:16px">같은 줄이 여러 번 — 여러 파일에 걸친 %d묶음 · 한 파일 안 반복 %d묶음 <small class="dim">(기호·띄어쓰기·번호만 다른 줄)</small></h3>' % (len(real_x), len(real) - len(real_x)))
     w('<table><tr><th>같은 줄이 있는 파일들</th><th class="n">겹친 줄</th><th>예</th></tr>%s</table>' % ''.join(grows))
     w('<div class="dim">같은 줄만 찾습니다(뜻이 비슷한 것은 아래 Claude 분석). 같은 저장소의 다른 작업 폴더에 있는 사본 %d묶음은 중복으로 세지 않았습니다.</div>' % len(cop))
 
@@ -636,6 +671,10 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
             facts = ' · '.join('%s 실리는 글 %s자(%s)' % (E(plabel(f)), num(DM[f]['chars'] - DM[f].get('comment_chars', 0)), {'always': '매번 실림', 'on_demand': '필요할 때', 'conditional': '조건부', 'not_loaded': '이 기간 사람 세션에 실린 기록 없음'}.get(DM[f]['load'], '실리는 방식 모름')) for f in fs if f in DM)
             quotes = ''.join('<li><span class="mono dim">%s</span> “%s” %s</li>' % (E(plabel(q['file'])), E(q['text'][:90] + ('…' if len(q['text']) > 90 else '')),
                              '<span class="warn">✗ 지금 파일에 없음</span>' if q.get('now') is False else '<span style="color:#1a7f37">✓</span>') for q in s['quotes'][:4])
+            if SHARE:   # 공유용: 제안 종류와 대상 파일만(Claude가 쓴 글과 문서 인용에는 내 문서 내용이 들어 있음)
+                SH['quotes'] += len(s['quotes'])
+                w('<details class="sg"><summary>%s <b>%s 제안</b></summary><div class="row"><span class="k">대상 파일</span><div class="dim">%s</div></div><div class="dim">공유용에서는 제안 글과 근거 인용(내 문서 내용)을 가렸습니다.</div></details>' % (chip(lab, col, '#fff'), E(lab), facts))
+                continue
             w('<details class="sg"><summary>%s <b>%s</b></summary><div class="row"><span class="k">왜</span><div>%s</div></div><div class="row"><span class="k">어떻게</span><div>%s</div></div>'
               '<div class="row"><span class="k">기대 효과</span><div>%s <span class="dim">(Claude 어림)</span>%s</div></div>'
               '<div class="row"><span class="k">잃는 것</span><div>%s</div></div><div class="row"><span class="k">되돌리기</span><div>%s</div></div>'
@@ -663,10 +702,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('<div class="grid2"><div class="card"><h3>폴더 구조 <span class="dim">— 눌러서 파일 보기</span></h3>')
     acc_paths = [p for v in acc['kinds'].values() for p in v]
     w(node(short(acc['root']), '계정 전체', acc_paths, acc['root'], extra='<div class="dim pad">설정 훅 %d개 · 아래 4절</div>' % acc['hooks'] if acc['hooks'] else ''))
+    memdir = lambda x: '(홈)' if x == '-' else x[2:] if x.startswith('--') else x   # 공유용: 가린 기억 폴더 이름
     groups = {}
     for p in mem:
         groups.setdefault(os.path.dirname(p), []).append(p)
-    inner = ''.join('<div class="indent">%s</div>' % node(E(os.path.basename(os.path.dirname(d)).replace('-Users-' + os.path.basename(HOME) + '-', '').replace('-Users-' + os.path.basename(HOME), '(홈)')), '', v, d) for d, v in sorted(groups.items(), key=lambda x: -len(x[1])))
+    inner = ''.join('<div class="indent">%s</div>' % node(E(memdir(os.path.basename(os.path.dirname(d))) if SHARE else os.path.basename(os.path.dirname(d)).replace('-Users-' + os.path.basename(HOME) + '-', '').replace('-Users-' + os.path.basename(HOME), '(홈)')), '', v, d) for d, v in sorted(groups.items(), key=lambda x: -len(x[1])))
     w('<details class="node"><summary><span class="nm">%s/projects/*/memory</span><span class="sub">기억 %d곳</span>%s<span class="cnt">%d</span></summary>%s</details>'
       % (short(acc['root']), len(groups), stack_bar(counts_of(mem)), len(mem), inner))
     person_paths, prog = set(), []
@@ -684,11 +724,12 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('<div class="dim" style="margin-top:6px">플러그인 %d개는 받은 것이라 아래 막대와 4절에</div></div>' % len(on))
 
     # 오른쪽: 세션마다 뜨는 목록 출처별
-    rows = sorted([(k[7:] if k.startswith('plugin:') else '계정·프로젝트·기본', v['skills'], '') for k, v in PS.items() if v['skills']], key=lambda x: -x[1])
+    LS_ = Z.get('list_sessions') or 0
+    rows = sorted([(k[7:] if k.startswith('plugin:') else '계정·프로젝트·기본', v['skills'], ('%d/%d 세션' % (v.get('sessions', LS_), LS_)) if LS_ and v.get('sessions', LS_) < LS_ else '') for k, v in PS.items() if v['skills']], key=lambda x: -x[1])
     w('<div class="card"><h3>세션마다 Claude에게 뜨는 skill·명령 %d개 — 어디서 오나</h3>%s' % (Z.get('skills_median') or 0, hbars(rows[:9], w=560)))
     if len(rows) > 9:
         w('<div class="dim">그 밖 %d곳 %d개</div>' % (len(rows) - 9, sum(v for _, v, _ in rows[9:])))
-    w('<div class="dim" style="margin-top:8px">세션 시작 목록 기록에서 셈(중앙값). 목록 글은 약 %s자, 지시 문서(CLAUDE.md 등)는 세션당 %s개·약 %s자.</div></div></div>'
+    w('<div class="dim" style="margin-top:8px">세션 시작 목록 기록에서 셈 — 막대는 실린 세션에서의 가운데 값이라, 일부 세션에만 실린 출처는 "n/N 세션"을 붙였습니다(위 개수는 모든 세션의 가운데 값). 목록 글은 약 %s자, 지시 문서(CLAUDE.md 등)는 세션당 %s개·약 %s자.</div></div></div>'
       % (num(Z.get('skill_chars_median') or 0), Z.get('docs_median') or 0, num(Z.get('doc_chars_median') or 0)))
 
     # ── 2. 문제가 된 것
@@ -697,16 +738,18 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     for b in blocks:
         where = ('<span class="mono">%s</span>' % short(b['found_in'][0])) if b['found_in'] else ('앞부분이 <span class="mono">%s</span>에' % short(b['found_prefix_in'][0]) if b.get('found_prefix_in') else '글이 든 파일 못 찾음')
         w('<div class="prob"><div class="n">%d<small>번 막음</small></div><div><b>“%s”</b><div class="dim">글이 든 파일: %s</div><div class="chips">%s</div>'
-          % (b['count'], E(b['title']), where, ''.join('<span class="chip">%s %d</span>' % (E(t), n) for t, n in b['by_tool'])))
+          % (b['count'], '(공유용 — 훅이 낸 글 가림)' if SHARE else E(b['title']), where, ''.join('<span class="chip">%s %d</span>' % (E(t), n) for t, n in b['by_tool'])))
+        if SHARE:
+            SH['commands'] += len(b['recent'][:8])
         w('<details class="more"><summary>최근 막힌 때 · 걸리게 등록된 훅</summary><table>%s</table><div class="dim">등록된 훅(이 중 하나라고 단정 안 함): %s</div></details></div></div>'
-          % (''.join('<tr><td class="dim">%s</td><td>%s</td><td class="mono">%s</td></tr>' % (E(x[0][:16].replace('T', ' ')), E(x[2]), E(x[3][:60])) for x in b['recent'][:8]),
+          % (''.join('<tr><td class="dim">%s</td><td>%s</td><td class="mono">%s</td></tr>' % (E(x[0][:16].replace('T', ' ')), E(x[2]), '<span class="dim">(공유용 — 명령 원문 가림)</span>' if SHARE else E(x[3][:60])) for x in b['recent'][:8]),
              E(', '.join(x.replace('plugin:', '').replace('설정:' + HOME, '~').replace('설정:', '') for x in b['registered']))))
     for a in answers:
         w('<div class="prob"><div class="n">%d<small>번 다시 씀</small></div><div><b>“%s”</b> <span class="dim">답을 끝내려 할 때</span><div class="dim">예: %s</div><div class="dim">이름이 든 파일: <span class="mono">%s</span></div></div></div>'
-          % (a['count'], E(a['title']), E(a['sample']), ', '.join(short(f) for f in a['found_in']) or '못 찾음'))
+          % (a['count'], '(공유용 — 훅이 낸 글 가림)' if SHARE else E(a['title']), '(공유용 — 가림)' if SHARE else E(a['sample']), ', '.join(short(f) for f in a['found_in']) or '못 찾음'))
     for a in auto:
         w('<div class="prob"><div class="n">%d<small>번 따로 실행</small></div><div><b>프로그램이 Claude를 따로 띄움</b> <span class="dim">— 사용량이 듦</span><div class="dim">첫 글 “%s…” · 든 파일: <span class="mono">%s</span></div></div></div>'
-          % (a['count'], E(a['title'][:34]), ', '.join(short(f) for f in a['found_in']) or '못 찾음'))
+          % (a['count'], '(공유용 — 가림)' if SHARE else E(a['title'][:34]), ', '.join(short(f) for f in a['found_in']) or '못 찾음'))
     w('</div>')
 
     # ── 3. 실리지만 안 부른 것
@@ -716,16 +759,17 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     if outs:
         w('<div class="dim" style="margin-bottom:8px">이 밖에 <b>설정 밖 도구 %d개</b>도 실렸지만 부른 기록이 없습니다: %s. Claude 앱이나 다른 플러그인이 넣은 것이라 끄는 곳을 몰라 위 셈과 개선안에서는 뺐습니다.</div>'
           % (len(outs), ', '.join('%s(%d세션)' % (E(y['source'].split(':', 1)[1]), y.get('sessions_loaded') or 0) for y in outs)))
-    w('<table><tr><th>이름</th><th>실린 세션</th><th>참고할 사실</th></tr>')
+    w('<table><tr><th>이름</th><th>실린 세션</th><th>목록 몫</th><th>MCP 도구 이름</th><th>참고할 사실</th></tr>')
     for x in idle:
         n = x['source'].split(':', 1)[1]
         n = ('claude.ai ' + n[len('claude_ai_'):].replace('_', ' ')) if n.startswith('claude_ai_') else n
         kind = 'MCP' if x['source'].startswith('mcp:') else '플러그인'
         frac = x['sessions_loaded'] / max(1, x['sessions'])
         facts = x['facts'][:2]
-        w('<tr><td><b>%s</b> <span class="dim">%s</span></td><td style="white-space:nowrap">%s <span class="dim">%d/%d</span></td><td class="dim">%s</td></tr>'
+        c_, t_ = idle_effect(x)
+        w('<tr><td><b>%s</b> <span class="dim">%s</span></td><td style="white-space:nowrap">%s <span class="dim">%d/%d</span></td><td class="n">%s</td><td class="n">%s</td><td class="dim">%s</td></tr>'
           % (E(n), kind, squares(x['sessions_loaded'], x['sessions']) if x['sessions'] <= 40 else '<svg width="90" height="10"><rect width="90" height="10" rx="3" fill="#eef0f3"/><rect width="%.1f" height="10" rx="3" fill="#1b64be"/></svg>' % (90 * frac),
-             x['sessions_loaded'], x['sessions'], E(' · '.join(brief(f) for f in facts)) or '흔적 없음'))
+             x['sessions_loaded'], x['sessions'], ('%s자' % num(c_)) if c_ else '–', ('%d개' % t_) if t_ else '–', E(' · '.join(brief(f) for f in facts)) or '흔적 없음'))
     w('</table><div class="dim" style="margin-top:6px">0번이어도 훅처럼 부르지 않고 도는 기능이 있을 수 있고, 다른 기기·웹에서 쓸 수 있습니다.</div></div>')
 
     # ── 4. 자세히(접음): 플러그인 · 실린 지시 문서 · 훅. 요약 줄에 핵심 숫자, 펼치면 이름표 붙은 표
@@ -849,24 +893,11 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
            'PermissionDenied': '권한 거부 뒤', 'callback': 'Claude 앱 내부 훅(callback, 명령이 기록에 없음)', 'TeammateIdle': '팀원 쉴 때', 'Elicitation': 'MCP가 물을 때', 'ElicitationResult': 'MCP 답 뒤'}
     CAN = {'PreToolUse': '도구를 막을 수 있음', 'PermissionRequest': '권한을 대신 정할 수 있음', 'Stop': '답을 다시 쓰게 할 수 있음', 'SubagentStop': '다시 하게 할 수 있음',
            'UserPromptSubmit': '글을 막거나 Claude에게 글을 더함', 'SessionStart': 'Claude에게 글을 더함'}
-    GENERIC = {'plugin-hook-bootstrap', 'run-with-flags', 'node', 'bash', 'sh', 'python3', 'python'}
     blk_scripts = {os.path.basename(p).rsplit('.', 1)[0]: b for b in blocks for p in b.get('found_in') or []}
 
 
     def hname(h):
-        if h.get('status'):
-            return h['status']
-        c = h['command']
-        if '.orca/agent-hooks/' in c:
-            return 'Orca 알림'
-        m = re.search(r'aif\.mjs\s+([\w.-]+(?:\s+[\w.-]+)?)', c)
-        if m:
-            return 'aif ' + m.group(1)
-        names = [os.path.basename(x).rsplit('.', 1)[0] for x in re.findall(r'[\w./${}-]+\.(?:js|mjs|py|sh|cmd)\b', c)]
-        names = [x for x in names if x not in GENERIC]
-        if names:
-            return names[-1] + (' ' + c.split()[-1] if c.split()[-1].isidentifier() and c.split()[-1] != names[-1] else '')
-        return c[:40] + ('…' if len(c) > 40 else '')
+        return h['share_name'] if SHARE else hook_name(h)
 
 
     def owner_of(h):
@@ -878,7 +909,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
     def result(h):
         x, out = h['runs'], []
-        b = blk_scripts.get(hname(h))
+        b = h['share_blk'] if SHARE else blk_scripts.get(hname(h))
         if x['blocked']:
             out.append('<span class="warn">다시 쓰게 함 %d번</span>' % x['blocked'])
         if b and h['event'] in BLOCKING_EV:
@@ -928,8 +959,12 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     if UNM:
         w('<div class="dim" style="margin:6px 0">지금 설정에 없는 명령의 실행(명령 글이 바뀌기 전 판 등 — 어느 훅인지 확정할 수 없어 위 표에 넣지 않음): %s</div>'
           % ' · '.join('%s %s번' % (E(EVK.get(k, k)), num(v)) for k, v in sorted(UNM.items(), key=lambda x: -x[1])))
-    w('<details class="more"><summary>명령 원문 보기</summary><table>%s</table></details></details>' % ''.join(
-        '<tr><td>%s</td><td class="mono dim">%s</td></tr>' % (E(nm), E(cm[:300])) for cm, nm in {h['command']: hname(h) for h in HL}.items()))
+    if SHARE:
+        SH['hooks'] = len({h['command'] for h in HL})
+        w('<div class="dim">명령 원문은 공유용에서 가렸습니다(훅 이름·횟수·시간만 남김).</div></details>')
+    else:
+        w('<details class="more"><summary>명령 원문 보기</summary><table>%s</table></details></details>' % ''.join(
+            '<tr><td>%s</td><td class="mono dim">%s</td></tr>' % (E(nm), E(cm[:300])) for cm, nm in {h['command']: hname(h) for h in HL}.items()))
 
     # 직접 세어 보기(기준 V1, 사람 결정 2026-12-22): 엔진이 남긴 열쇠(막힘 묶음·훅 명령·사용 기록 id)와 엔진과 같은 판정 함수(막힘 글·시각 읽기)로 만든 명령.
     # 돌리면 진단서 숫자가 나와야 한다. 큰 숫자 다섯: 막힘 전체·막힘 1위·답 다시 쓰기 1위·1위 플러그인 훅 실행·1위 플러그인 부른 기록
@@ -987,10 +1022,10 @@ print(int(round(statistics.median(cnt))) if cnt else 0)'''))
         RC.append(('훅이 도구를 막은 횟수(전체, 모든 기록)', sum(b['count'] for b in blocks), RC_HEAD + BLK % 'True'))
         b0 = max(blocks, key=lambda b: b['count'])
         if b0.get('key'):
-            RC.append(('막힘 “%s” 횟수' % b0['title'][:40], b0['count'], RC_HEAD + BLK % ('(pb[0],pb[2],pb[3] or %r)==%r' % ('', tuple(b0['key'][:2] + [b0['key'][2] or ''])))))
+            RC.append((('막힘 묶음 %d 횟수' % (sum(1 for x in RC if x[0].startswith('막힘 묶음')) + 1)) if SHARE else ('막힘 “%s” 횟수' % b0['title'][:40]), b0['count'], RC_HEAD + BLK % ('(pb[0],pb[2],pb[3] or %r)==%r' % ('', tuple(b0['key'][:2] + [b0['key'][2] or ''])))))
     if answers:
         a0 = max(answers, key=lambda a: a['count'])
-        RC.append(('훅이 답을 다시 쓰게 한 횟수(“%s”, 모든 기록)' % a0['title'][:40], a0['count'], RC_HEAD + ('''seen=set()
+        RC.append((('다시 쓰게 한 훅 %d 횟수(모든 기록)' % (sum(1 for x in RC if x[0].startswith('다시 쓰게 한 훅')) + 1)) if SHARE else ('“%s” 훅이 답을 다시 쓰게 한 횟수(모든 기록)' % a0['title'][:40]), a0['count'], RC_HEAD + ('''seen=set()
 for e,k in lines():
   a=D(e.get('attachment'))
   if a.get('type')=='hook_blocking_error' and str(a.get('hookEvent') or str(a.get('hookName') or '').split(':')[0])==%r and str(D(a.get('blockingError')).get('command') or '')==%r: seen.add(k)
@@ -1030,7 +1065,7 @@ print(len(K & found))''' % sorted(keys))))
       '<li>"안 부름" = 세션마다 실리지만 이 기간에 Claude가 부르거나 사람이 /명령으로 친 기록이 0번. 훅처럼 부르지 않고 도는 일은 "저절로 돈 기록"으로 따로 셉니다.</li>'
       '<li>"막힘 글이 이 파일에 있음"은 그 글이 든 곳일 뿐, 그 파일이 막았다는 확인은 아닙니다.</li>'
       '<li>큰 숫자 %d개는 아래 명령으로 직접 세어 볼 수 있습니다.</li></ul></div>' % (S['days'], S['sessions'], len(RC)))
-    if RC:
+    if RC and not SHARE:   # 세어 보는 명령은 이 PC의 경로를 담아 공유용에는 넣지 않음
         w('<details><summary>숫자 직접 세어 보기 — 진단서를 만든 이 PC의 터미널에 붙여 넣으면 같은 숫자가 나옵니다(엔진과 같은 판정 규칙을 담음). 진단할 때 열려 있던 세션이 진단 뒤에 기록이 더 쓰이면 조금 커질 수 있습니다</summary>%s</details>' % ''.join(
             '<div style="margin-top:8px"><b>%s</b> — 진단서 값 %s</div><pre class="recount" data-want="%d">%s</pre>' % (E(lab), num(want), want, E("python3 - <<'PY'\n" + code + "\nPY"))
             for lab, want, code in RC))
@@ -1055,17 +1090,21 @@ print(len(K & found))''' % sorted(keys))))
     if big:
         eff_t = ('첫 답 전 토큰 <b>−%d%%</b>(실측)' % round(100 * m00['saved'] / MS['base'])) if m00 else (
             '세션마다 읽는 목록에서 차지하는 몫 <b>%s자</b>(%d%%%s)' % (num(big_chars), min(100, round(100 * big_chars / (tot_chars or 1))), ' — 목록 상한 때문에 실제로 그만큼 줄지는 않음' if cap0.get('hit') else ''))
-        todo.append(('<li><a href="#opt1">개선안 1</a> — <b>%s 끄기(권장)</b>: Claude Code에서 /plugin → %s → 끄기. ' % (E(big_name), E(big_name))) + eff_t + ('%s. <span class="dim">잃는 것: 이 플러그인의 skill과 훅 %d개가 하던 일(부른 기록은 %s번) · 되돌리기: /plugin에서 다시 켜기</span></li>' % (
-            (', 막힘 글이 이 플러그인 파일에 있는 막힘 %s번' % num(big['blocks'])) if big['blocks'] else '',
-            sum(1 for h in big['hook_list'] if h['runs']['runs']), num(big['uses']))))
+        if big['uses']:   # 쓰는 플러그인: 끄기를 권하지 않고 판단 자료만(사람 결정 2026-12-24 — 도움이 되는지는 사람이 판단)
+            todo.append(('<li class="todo-card"><a href="#opt1">개선안 1</a> — <b>%s 켜 둘지 검토</b>: %d일 동안 %s번 부름%s. ' % (E(big_name), S['days'], num(big['uses']), ('(%s)' % USED_ITEMS) if USED_ITEMS else '')) + eff_t
+                        + '. 도움이 되면 그대로 두고, 아니면 Claude Code에서 /plugin → %s → 끄기. <span class="dim">잃는 것: 끄면 부르던 기능을 쓸 수 없음(플러그인 skill은 하나씩 줄일 수 없어 통째로 켜고 끕니다) · 되돌리기: /plugin에서 다시 켜기</span></li>' % E(big_name))
+        else:
+            todo.append(('<li class="todo-card"><a href="#opt1">개선안 1</a> — <b>%s 끄기(권장)</b>: Claude Code에서 /plugin → %s → 끄기. ' % (E(big_name), E(big_name))) + eff_t + ('%s. <span class="dim">잃는 것: 이 플러그인의 skill과 훅 %d개가 하던 일(부른 기록은 %s번) · 되돌리기: /plugin에서 다시 켜기</span></li>' % (
+                (', 막힘 글이 이 플러그인 파일에 있는 막힘 %s번' % num(big['blocks'])) if big['blocks'] else '',
+                sum(1 for h in big['hook_list'] if h['runs']['runs']), num(big['uses']))))
     if ie:
-        todo.append(('<li><a href="#opt%d">개선안 %d</a> — <b>(선택) 실리지만 %d일 동안 안 부른 것 %d개 정리</b>' + ((('(맨 위 %d개에서 개선안 1의 %s%s 뺀 수)' % (len(idle), E(big_name), josa(big_name, '을', '를'))) if big and len(idle) != len(ie) else '')).replace('%', '%%') + '. 효과는 1번보다 작고 잰 값이 없습니다: ' + ('목록 몫 <b>%s자</b>(상한 때문에 실제로 줄지 않을 수 있음)' if cap0.get('hit') else '세션마다 목록 <b>−%s자</b>') + ', MCP 도구 이름 <b>−%d개</b>. <span class="dim">잃는 것: 그 기능(저절로 돈 기록이 있는 것은 그 일도) · 되돌리기: 다시 켜거나 다시 연결</span></li>') % (
+        todo.append(('<li class="todo-card"><a href="#opt%d">개선안 %d</a> — <b>(선택) 실리지만 %d일 동안 안 부른 것 %d개 정리</b>' + ((('(맨 위 %d개에서 개선안 1의 %s%s 뺀 수)' % (len(idle), E(big_name), josa(big_name, '을', '를'))) if big and len(idle) != len(ie) else '')).replace('%', '%%') + '. 효과는 1번보다 작고 잰 값이 없습니다: ' + ('목록 몫 <b>%s자</b>(상한 때문에 실제로 줄지 않을 수 있음)' if cap0.get('hit') else '세션마다 목록 <b>−%s자</b>') + ', MCP 도구 이름 <b>−%d개</b>. <span class="dim">잃는 것: 그 기능(저절로 돈 기록이 있는 것은 그 일도) · 되돌리기: 다시 켜거나 다시 연결</span></li>') % (
             2 if big else 1, 2 if big else 1, S['days'], len(ie), num(idle_chars), idle_tools))
     nsg = len((RV or {}).get('suggestions') or [])
     _rc = (RV or {}).get('recheck') or {}
     _sgt = ('이어 쓴 것, 인용 %d개 중 %d개만 지금 파일에 있음 — 다시 분석 권함' % (_rc.get('total', 0), _rc.get('now', 0))) if (RV or {}).get('kept') and _rc.get('now', 0) < _rc.get('total', 0) else '근거 인용 확인됨, 내용은 직접 확인'
-    todo.append('<li><a href="#docs">내 문서</a> — (개인용, 선택) %s</li>' % ((('Claude 제안 %d개(%s)' % (nsg, _sgt)) if nsg else '같은 줄 %d묶음' % len(real)) if (nsg or real) else '고칠 점을 찾지 못함'))
-    todo.append('<li><a href="#how">바꾸는 법</a> — 직접(/plugin, /mcp, claude.ai 연결은 claude.ai 설정) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</li>')
+    todo.append('<li class="todo-card"><a href="#docs">내 문서</a> — (개인용, 선택) %s</li>' % ((('Claude 제안 %d개(%s)' % (nsg, _sgt)) if nsg else ('같은 줄 %d묶음(여러 파일에 걸친 것)' % len(real_x)) if real_x else '한 파일 안 반복만 있음') if (nsg or real) else '고칠 점을 찾지 못함'))
+    todo.append('<li class="todo-card"><a href="#how">바꾸는 법</a> — 직접(/plugin, /mcp, claude.ai 연결은 claude.ai 설정) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</li>')
     # ── 한눈에(사람 결정 2026-12-23: 시안 A "판정 먼저") — 대표 효과는 실측, 목록 막대는 "몫"
     days = S['days'] or 30
     m0 = MBIG
@@ -1081,15 +1120,18 @@ print(len(K & found))''' % sorted(keys))))
     big_blk = (big['blocks'] / days) if big else None
     src = lambda k: {'m': '<span class="src m">● 실측</span>', 'c': '<span class="src c">■ 계산</span>', 'g': '<span class="src g">▲ Claude 어림</span>'}[k]
     if big:
-        lead1 = ('%s 플러그인 하나만 꺼도 효과가 가장 큽니다.' % E(big_name)) if (pct or big['uses'] == 0) else ('세션마다 읽는 목록을 가장 많이 차지하는 것은 %s 플러그인입니다.' % E(big_name))
+        lead1 = ('%s 플러그인 하나만 꺼도 효과가 가장 큽니다.' % E(big_name)) if big['uses'] == 0 else ('%s 플러그인은 끄면 효과가 가장 크지만, 쓰고 있어 켜 둘지 검토할 곳입니다.' % E(big_name)) if pct else ('세션마다 읽는 목록을 가장 많이 차지하는 것은 %s 플러그인입니다 — 쓰고 있어 켜 둘지 검토할 곳입니다.' % E(big_name))
         lead2 = ('%d일 동안 한 번도 부르지 않았는데, 켜져 있는 것만으로 ' % days if big['uses'] == 0 else '%d일 동안 %s번 불렀고, ' % (days, num(big['uses']))) + \
                 (('세션마다 처음 읽는 양이 늘어 있었고, 끄면 약 %d%% 줄었습니다(실측).' % pct) if pct else ('세션마다 읽는 목록의 %d%%를 차지합니다.' % share)) + \
                 ((' 이 기간 막힘 %s번(전체 %s번 중)은 막는 글이 이 플러그인 파일에 있습니다(하루 평균 약 %s번).' % (num(big['blocks']), num(blocks_all), '%.0f' % big_blk if big_blk >= 1 else '%.1f' % big_blk)) if big['blocks'] else '')
+        if big['uses']:   # 쓰는 플러그인은 실측이 있어도 끄기를 권하지 않음(사람 결정 2026-12-24)
+            lead2 += ' 쓰고 있는 플러그인이라, 켜 둘 만큼 도움이 되는지는 직접 판단하세요.'
         ONE2 = '<div class="one"><b>%s</b> %s</div>' % (lead1, lead2)
     else:
         ONE2 = '<div class="one"><b>세션마다 읽는 skill·명령 목록을 크게 차지하는 켠 플러그인이 없습니다.</b>%s</div>' % (
             (' 실리지만 %d일 동안 부르지 않은 것이 %d개 있습니다.' % (days, len(idle))) if idle else '')
-    badge = '<span class="badge warn">! 정리 권장</span>' if (big or ie) else '<span class="badge ok">✓ 크게 고칠 곳 없음</span>'
+    BADGE = '정리 권장' if ((big and not big['uses']) or ie) else '검토할 것' if big else '크게 고칠 곳 없음'   # 쓰는 플러그인만 있으면 "검토할 것"(사람 결정 2026-12-24)
+    badge = {'정리 권장': '<span class="badge warn">! 정리 권장</span>', '검토할 것': '<span class="badge rev">? 검토할 것</span>'}.get(BADGE, '<span class="badge ok">✓ 크게 고칠 곳 없음</span>')
     if pct is not None:
         kpi = ('<div class="kpi"><div class="kv">−%d%%</div><div class="kl">첫 답 전 토큰</div><div class="kd">%s → %s · 세션마다 약 %s 토큰 덜 읽음%s%s</div><div>%s · %s%s</div></div>'
                % (pct, num(MS['base']), num(MS['base'] - m0['saved']), num(m0['saved']), (' · 범위 %d~%d%%' % (round(100 * rng[0] / MS['base']), round(100 * rng[1] / MS['base']))) if rng else '',
@@ -1101,14 +1143,17 @@ print(len(K & found))''' % sorted(keys))))
             '목록 글자로 낸 값은 목록 상한 때문에 실제로 줄어드는 양이 아닙니다.' if cap.get('hit') else '목록 글자로 낸 값은 계산값이라 실제로 줄어드는 양과 다를 수 있습니다.'))
     eff = ''
     if big:
+        nh_ = sum(1 for h0 in big['hook_list'] if h0['runs']['runs'])
         rows_e = [('사용량', ('첫 답 전에 읽는 양 <b class="good">−%d%%</b>' % pct) if pct is not None else ('세션마다 읽는 목록에서 차지하는 몫 <b>%d%%</b> — 실제로 줄어드는 양은 잰 값이 없음' % share),
-                   ('세션을 열 때마다 약 %s 토큰을 덜 읽어 대화 공간이 그만큼 남습니다. 빈 폴더에서 잰 값입니다.' % num(m0['saved'])) if pct is not None else ('목록 글자에 상한이 있어 몫만큼 줄지는 않습니다(아래 막대).' if cap.get('hit') else '목록 글자로 낸 계산값이라 실제로 줄어드는 양은 실측으로 확인하세요.'), src('m') if pct is not None else src('c')),
-                  ('기다림', '훅 실행 시간 최대 <b class="good">−%s</b> / %d일' % (dur(big['hook_ms']), days),
+                   ('세션을 열 때마다 약 %s 토큰을 덜 읽어 대화 공간이 그만큼 남습니다. 빈 폴더에서 잰 값입니다.' % num(m0['saved'])) if pct is not None else ('목록 글자에 상한이 있어 몫만큼 줄지는 않습니다.' if cap.get('hit') else '목록 글자로 낸 계산값이라 실제로 줄어드는 양은 실측으로 확인하세요.'), src('m') if pct is not None else src('c')),
+                  None if not big['hook_ms'] else ('기다림', '훅 실행 시간 최대 <b class="good">−%s</b> / %d일' % (dur(big['hook_ms']), days),
                    '하루 약 %s분. 함께 도는 훅을 더한 값이라 실제로 기다린 시간은 이보다 적습니다. 판정: <b>%s</b>' % ('%.0f' % hook_min if hook_min >= 1 else '%.1f' % hook_min, _D.judge('hook_min_per_day', hook_min)), src('c')),
-                  ('끊김', ('훅이 도구를 막는 일 하루 약 <b class="good">%s번 → 0번 가까이</b>' % ('%.0f' % big_blk if big_blk >= 1 else '%.1f' % big_blk)) if big['blocks'] else '이 플러그인 파일에서 나온 막힘 없음',
+                  None if not big['blocks'] else ('끊김', ('훅이 도구를 막는 일 하루 약 <b class="good">%s번 → 0번 가까이</b>' % ('%.0f' % big_blk if big_blk >= 1 else '%.1f' % big_blk)) if big['blocks'] else '이 플러그인 파일에서 나온 막힘 없음',
                    ('%d일 동안 막힘 %s번 중 %s번의 막힘 글이 이 플러그인 파일에 있습니다.' % (days, num(blocks_all), num(big['blocks']))) if big['blocks'] else '', src('c')),
-                  ('잃는 것', '이 기간에 돈 훅 %d개의 자동 검사·기록' % sum(1 for h0 in big['hook_list'] if h0['runs']['runs']),
-                   'Claude가 부른 기능은 %s번%s. 되돌리기: /plugin에서 다시 켜기(파일은 그대로 남음).' % (num(big['uses']), '이라 쓰던 기능은 없어지지 않습니다' if big['uses'] == 0 else ''), '')]
+                  ('잃는 것', ' · '.join(x_ for x_ in (('이 기간에 돈 훅 %d개의 자동 검사·기록' % nh_) if nh_ else '',
+                                                       ('Claude가 부른 기능 %s번%s' % (num(big['uses']), ('(%s)' % USED_ITEMS) if USED_ITEMS else '')) if big['uses'] else '') if x_) or '기록상 잃는 것 없음',
+                   ('부른 기능은 끄면 쓸 수 없습니다. 도움이 되는지 직접 판단하세요. ' if big['uses'] else '부른 기록이 0번이라 쓰던 기능은 없어지지 않습니다. ') + '되돌리기: /plugin에서 다시 켜기(파일은 그대로 남음).', '')]
+        rows_e = [x_ for x_ in rows_e if x_]
         eff = '<div class="eff">%s</div>' % ''.join('<div class="er"><b>%s</b><div><div>%s</div><div class="dim">%s</div></div><div>%s</div></div>' % r_ for r_ in rows_e)
         eff += '<div class="info">3절 표의 "앱 기록"은 Claude Code 앱이 설치 뒤부터 센 누적 값으로, 훅이 저절로 돈 횟수까지 들어 있습니다. Claude가 %s 플러그인의 기능을 <b>부른 것은 %d일 동안 %s번</b>입니다.</div>' % (E(big_name), days, num(big['uses']))
     tiles4 = [('첫 답 전에 매번 읽는 양', ('%.1f만' % (S['start_median'] / 10000)) if S.get('start_median') else '–', '토큰', _D.judge('start_tokens', S.get('start_median')),
@@ -1167,6 +1212,62 @@ print(len(K & found))''' % sorted(keys))))
                   '<svg viewBox="0 0 %d 132" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, E(lab1), CW, ''.join(g)),
                   '점 하나가 한 번 잰 값입니다. 빗금 띠는 목록에서 차지하는 몫이라 끄면 이만큼 준다는 뜻이 아닙니다. 빈 폴더에서 잰 값이라, 실제 세션(기록 중앙값 %s만 토큰)에 대면 비율은 더 작아집니다.' % ('%.1f' % ((S.get('start_median') or 0) / 10000)),
                   tbl(['번', '지금 설정', '끈 설정', '줄어든 양', '비율'], [(i + 1, num(b_), num(r_), num(b_ - r_), '%.1f%%' % (100.0 * (b_ - r_) / b_)) for i, (b_, r_) in enumerate(pairs)]))
+    if big and not CH1:   # 실측이 없어도 그림 ①의 자리를 남김: "잰 값 없음" 빈 칸과 효과가 아닌 몫 줄
+        shr0 = sorted(set([share] + recent))
+        X0 = lambda v: 200 + (CW - 220) * v / 100.0
+        g0 = [hatch('h1', ECC), txt(0, 26, '실측', bold=True, col=INK), '<rect x="200" y="12" width="%d" height="20" rx="4" fill="#f3f4f6" stroke="#d1d5db" stroke-dasharray="4 3"/>' % (CW - 220),
+              txt(210, 27, '잰 값 없음 — 앱의 끈 효과 실측으로 잴 수 있습니다', col=INK2),
+              txt(0, 66, '참고: 효과 아님 — 목록 몫', col=INK), '<rect x="%.1f" y="56" width="%.1f" height="14" rx="3" fill="url(#h1)" stroke="%s" stroke-dasharray="4 2"/>' % (X0(shr0[0]), max(3, X0(shr0[-1]) - X0(shr0[0])), ECC),
+              rtxt(X0(shr0[-1]) + 8, 67, ('%s~%s%%' % (shr0[0], shr0[-1])) if len(shr0) > 1 else '%s%%' % shr0[0], INK2)]
+        CH1 = fig('c1', '① 효과 — %s%s 끄면 첫 답 전 토큰이 얼마나 줄까 %s' % (E(big_name), josa(big_name, '을', '를'), src('c')),
+                  '<svg viewBox="0 0 %d 84" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, E('실측 잰 값 없음. 참고(효과 아님): 목록 중 %s 몫 %s%%.' % (big_name, '~'.join(str(x) for x in (shr0[0], shr0[-1])) if len(shr0) > 1 else shr0[0])), CW, ''.join(g0)),
+                  '빗금 띠는 목록에서 차지하는 몫이라 끄면 이만큼 준다는 뜻이 아닙니다. 실제로 얼마나 주는지는 실측으로 확인하세요.', '')
+    CH5 = ''
+    if big and ser and len(ser) >= 2:   # 날짜별 변화: 목록이 실릴 때마다 큰 플러그인 몫과 이름만 실린 항목 수(대표 값이 언제의 값인지)
+        try:
+            import datetime as _dt5
+            days5 = sorted({x['day'] for x in ser if x.get('day')})
+            d0_, d1_ = _dt5.date.fromisoformat(days5[0]), _dt5.date.fromisoformat(days5[-1])
+            try:   # 가로축은 기간 끝까지(하루 단위 그림과 같은 기간)
+                d0_ = min(d0_, _dt5.date.fromisoformat(_D.local_day(S['begin']))); d1_ = max(d1_, _dt5.date.fromisoformat(_D.local_day(S['end'])))
+            except Exception:
+                pass
+            span = max(1, (d1_ - d0_).days)
+            XD = lambda d: 60 + (CW - 80) * ((_dt5.date.fromisoformat(d) - d0_).days / float(span))
+        except Exception:
+            XD = None
+        if XD:
+            pts5 = [(x.get('day'), round(100.0 * (x.get('by_source') or {}).get('plugin:' + big_name, 0) / (x['chars'] or 1)), x.get('name_only') or 0) for x in ser if x.get('day')]
+            nmax = max([n for _, _, n in pts5] + [1])
+            slo, shi = max(0, min([p_[1] for p_ in pts5] + [share]) - 5), min(100, max([p_[1] for p_ in pts5] + [share]) + 5)
+            nlo, nhi = min(p_[2] for p_ in pts5), max(p_[2] for p_ in pts5)
+            YS = lambda v: 62 - 40.0 * (v - slo) / ((shi - slo) or 1)          # 몫 줄: 값 범위에 맞춘 세로 눈금
+            YN = lambda v: 138 - 40.0 * ((v - nlo) / ((nhi - nlo) or 1))       # 이름만 줄
+            g5 = [txt(0, 14, '%s 몫' % big_name, bold=True, col=INK), txt(0, 90, '이름만 실린 항목', bold=True, col=INK)]   # 글자는 그림 왼쪽 위
+            g5.append('<line x1="60" y1="66" x2="%d" y2="66" stroke="%s"/><line x1="60" y1="142" x2="%d" y2="142" stroke="%s"/>' % (CW - 20, GRID, CW - 20, GRID))
+            g5.append('<line x1="60" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-dasharray="4 3"/>' % (YS(share), CW - 20, YS(share), INK) + txt(CW - 20, YS(share) - 4, '대표 값 %d%%' % share, 'end'))
+            g5.append(txt(54, YS(shi) + 4, '%d%%' % shi, 'end') + txt(54, YS(slo) + 4, '%d%%' % slo, 'end') + txt(54, YN(nhi) + 4, num(nhi), 'end') + txt(54, YN(nlo) + 4, num(nlo), 'end'))
+            byday5 = {}
+            for d, sh, nn in pts5:
+                byday5.setdefault(d, []).append((sh, nn))
+            r5 = min(4.0, (CW - 80) / float(span) * 0.45)   # 기간이 길어 하루 칸이 좁으면 점을 줄여 이웃 날과 겹치지 않게
+            for d, vs in sorted(byday5.items()):   # 하루에 점 하나: 그날 목록들의 가운데 값, 가장 작은~큰 값은 세로 선(사람 결정 2026-12-24)
+                x5 = XD(d)
+                for i5, (Y5, cls5, col5, unit5, what5) in enumerate(((YS, 'srange', ECC, '%', ''), (YN, 'nrange', INK, '개', ' 이름만'))):
+                    v5 = sorted(v[i5] for v in vs)
+                    mid5, lo5, hi5 = int(round(statistics.median(v5))), v5[0], v5[-1]
+                    tip5 = '%s%s 가운데 %s%s' % (d, what5, mid5, unit5) + (' · %s~%s%s · 목록 %d번' % (lo5, hi5, unit5, len(v5)) if len(v5) > 1 else '')
+                    if hi5 > lo5:
+                        g5.append('<line class="%s" x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="2"><title>%s</title></line>' % (cls5, x5, Y5(hi5), x5, Y5(lo5), col5, tip5))
+                    if i5 == 0:
+                        g5.append('<circle class="sdot" cx="%.1f" cy="%.1f" r="%.1f" fill="%s"><title>%s</title></circle>' % (x5, Y5(mid5), r5, col5, tip5))
+                    else:
+                        g5.append('<rect class="ndot" x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#fff" stroke="%s" stroke-width="%.1f"><title>%s</title></rect>' % (x5 - r5 * 0.85, Y5(mid5) - r5 * 0.85, r5 * 1.7, r5 * 1.7, col5, min(1.5, r5 * 0.35), tip5))
+            g5.append(txt(60, 158, d0_.isoformat()[5:]) + txt(CW - 20, 158, d1_.isoformat()[5:], 'end'))
+            CH5 = fig('c5', '③ 날짜별 변화 — 목록이 실린 날마다', '<svg viewBox="0 0 %d 164" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (
+                CW, E('목록 %d번: %s 몫 %s~%s%%, 이름만 실린 항목 %s~%s개.' % (len(pts5), big_name, min(p_[1] for p_ in pts5), max(p_[1] for p_ in pts5), min(p_[2] for p_ in pts5), max(p_[2] for p_ in pts5))), CW, ''.join(g5)),
+                '동그라미 = %s 몫, 네모 = 설명 없이 이름만 실린 항목 수(하루에 점 하나 — 그날 목록들의 가운데 값, 세로 선은 가장 작은 값~큰 값). 점선은 진단서의 대표 값(세션 중앙값)입니다.' % E(big_name),
+                tbl(['날짜', '%s 몫' % big_name, '이름만'], [(d, '%d%%' % sh, nn) for d, sh, nn in pts5]))
     if big and ser:
         idle_src = {x['source'] for x, _, _ in ie if x['source'].startswith('plugin:')}
         def parts_of(x):
@@ -1199,11 +1300,14 @@ print(len(K & found))''' % sorted(keys))))
             g.append('<rect x="200" y="%d" width="%.1f" height="18" rx="3" fill="url(#p2dot)"/><rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="url(#p2line)"/>' % (y, max(1, Xc(i_) - 200 - 2), Xc(i_), y, max(1, Xc(i_ + k_) - Xc(i_) - 2)))
             g.append('<rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="url(#h2)" stroke="%s" stroke-dasharray="4 2"><title>추정</title></rect>' % (Xc(i_ + k_), y, max(2, Xc(capv) - Xc(i_ + k_)), INK2))
             g.append(txt(200, y + 32, '빗금 = 이름만 실리던 항목이 설명을 되찾아 다시 찰 수 있는 자리(추정)'))
+            cmin_, cmax_ = min(chs), max(chs)
+            g.append('<rect class="capband" x="%.1f" y="2" width="%.1f" height="%d" fill="#9ca3af" fill-opacity="0.18"><title>목록 합이 머문 범위 %s~%s자</title></rect>' % (Xc(cmin_), max(2, Xc(cmax_) - Xc(cmin_)), y + 20, num(cmin_), num(cmax_)))
+            g.append(txt(200, y + 64, '회색 띠 = 목록 합이 머문 범위 %s~%s자(세션 %d개)' % (num(cmin_), num(cmax_), len(chs))))
             g.append('<line x1="%.1f" y1="2" x2="%.1f" y2="%d" stroke="%s" stroke-width="1.5" stroke-dasharray="5 3"/>' % (Xc(capv), Xc(capv), y + 22, INK) + txt(Xc(capv) - 4, y + 50, '목록 합이 머문 값 약 %s자(관찰값)' % num(capv), 'end', col=INK))
-            y += 56
+            y += 70
         lab2 = '세션마다 읽는 목록의 몫. ' + ' '.join('%s(%s): %s %s자, 안 부른 다른 것 %s자, 쓰는 것 %s자, 합 %s자.' % ((l, x.get('day') or '날짜 모름', big_name) + tuple(num(v) for v in parts_of(x)) + (num(x['chars']),)) for l, x in rows2) + (' 끄면 빈자리를 다른 항목의 설명이 채워 합은 약 %s자 근처에 머물 것으로 추정.' % num(capv) if capv else '')
         sw = lambda f: '<svg width="22" height="12"><rect width="22" height="12" rx="2" fill="%s"/></svg>' % f
-        CH2 = fig('c2', '③ 세션마다 읽는 목록을 무엇이 차지하나 — 효과가 아니라 몫<div class="leg">%s %s · %s 안 부른 다른 것 · %s 쓰는 것</div>' % (sw(ECC), E(big_name), sw('url(#p2dot)'), sw('url(#p2line)')),
+        CH2 = fig('c2', '④ 세션마다 읽는 목록을 무엇이 차지하나 — 효과가 아니라 몫<div class="leg">%s %s · %s 안 부른 다른 것 · %s 쓰는 것</div>' % (sw(ECC), E(big_name), sw('url(#p2dot)'), sw('url(#p2line)')),
                   '<svg viewBox="0 0 %d %d" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, y + 4, E(lab2), CW, ''.join(g)), '',
                   tbl(['목록', '날짜', '같은 목록 세션', big_name, '안 부른 다른 것', '쓰는 것', '합', '이름만'],
                       [(l, x.get('day') or '날짜 모름', cnt[key(x)]) + tuple(num(v) for v in parts_of(x)) + (num(x['chars']), num(x.get('name_only') or 0)) for l, x in rows2]))
@@ -1239,6 +1343,8 @@ print(len(K & found))''' % sorted(keys))))
             g, tb, mb = daybars(bday, INK, INK, lambda v: '%s번' % (num(v) if isinstance(v, int) else ('%.1f' % v if v < 10 else '%.0f' % v)), '훅이 도구를 막음')
             svgs.append('<svg viewBox="0 0 %d 82" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, E('날짜별 막힘 횟수. 하루 평균 %.1f번, 가장 많은 날 %s %d번.' % (mb, tb[0][5:], tb[1])), CW, ''.join(g)))
             labs.append('가장 많은 날 %s %d번' % (tb[0][5:], tb[1]))
+            nd_ = sum(1 for d in dlist if bday.get(d))
+            labs.append('막힌 날만 보면 하루 평균 %s번(막힌 날 %d일)' % (format(round(sum(bday.values()) / float(nd_), 1), 'g') if nd_ else '0', nd_))
         if hday:
             g, th, mh = daybars(hday, ECC, 'url(#h4)', secs, '%s 훅 실행 시간' % big_name)
             svgs.append('<svg viewBox="0 0 %d 82" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, E('날짜별 %s 훅 실행 시간. 하루 평균 %s, 가장 긴 날 %s %s.' % (big_name, secs(mh), th[0][5:], secs(th[1]))), CW, ''.join(g)))
@@ -1247,16 +1353,18 @@ print(len(K & found))''' % sorted(keys))))
                   '점선은 하루 평균입니다. 훅 실행 시간은 함께 도는 훅을 더한 값이라 실제로 기다린 시간보다 클 수 있습니다. ■ 계산',
                   tbl(['날짜', '막힘', '%s 훅 시간' % (big_name or '')], [(d[5:], bday.get(d, 0), secs(hday.get(d, 0)) if hday.get(d) else '–') for d in dlist if bday.get(d) or hday.get(d)]))
     plain = lambda x: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', x))).strip()
-    render.summary = dict(one=plain(ONE2), todo=[plain(t) for t in todo])   # 앱 홈에 보일 결론·할 일(글자만)
+    SRCT = {'m': '실측', 'c': '계산', 'g': 'Claude 어림'}
+    eff_sum = [dict(k=r_[0], v=plain(r_[1]), d=plain(r_[2]), src=next((t for k_, t in SRCT.items() if r_[3] and src(k_) == r_[3]), '')) for r_ in (rows_e if big else [])]
+    render.summary = dict(one=plain(ONE2), todo=[plain(t) for t in todo], badge=BADGE, eff=eff_sum)   # 앱 홈 "오늘의 결론"에 보일 것(글자만)
     summ = ['<h2 id="sum">한눈에</h2><div class="card sum">',
             '<div class="hero"><div class="hero-l">%s%s</div>%s</div>' % (badge, ONE2, kpi), eff, CH1,
             '<div class="sh">지금 상태 <small class="dim">— 판정 옆 기준은 부록 "판정 기준"</small></div>', TILES, CH4,
-            '<div class="sh">할 일</div><ol>%s</ol>' % ''.join(todo),
-            CH2 or ('<div class="sh">세션마다 읽는 목록을 무엇이 차지하나 <small class="dim">— 효과가 아니라 몫. 주황 %s · 초록 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or '') + (BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>')), capnote,
+            '<div class="sh">할 일</div><ol class="todo">%s</ol>' % ''.join(todo),
+            CH5, CH2 or ('<div class="sh">세션마다 읽는 목록을 무엇이 차지하나 <small class="dim">— 효과가 아니라 몫. 주황 %s · 초록 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % E(big_name or '') + (BARS or '<div class="dim">목록 기록이 없어 글자로 잴 수 없음</div>')), capnote,
             ''.join(MEAS_HTML),
             '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
             '<li>아래 숫자 %d개(%s)는 직접 세어 볼 수 있습니다 — <a href="#trust">세어 보는 명령</a> · <a href="#trust">이 진단이 보지 못하는 것</a> · <a href="#judge">판정 기준</a></li></ul></div>' % (S['days'], S['sessions'], len(RC),
-                ', '.join('%s %s' % (E(re.split(r' — |\(', lab)[0].strip()), num(want)) for lab, want, _c in RC)),
+                ', '.join('%s %s' % (E(re.sub(r'\([^()“”]*\)$', '', lab.split(' — ')[0]).strip()), num(want)) for lab, want, _c in RC)),
             '<h2 class="apx">부록 — 근거와 자세한 내용</h2>',
             '<nav class="toc">%s</nav>' % ' · '.join('<a href="#%s">%s</a>' % kv for kv in (
                 ('concl', '개선안 자세히'), ('trust', '믿을 근거·판정 기준'), ('docs', '내 문서'), ('s1', '1. 구조'), ('s2', '2. 막거나 다시 하게 한 것'),
@@ -1268,9 +1376,305 @@ print(len(K & found))''' % sorted(keys))))
     out.append('<script>addEventListener("beforeprint",function(){document.querySelectorAll("details:not(.rq)").forEach(function(d){d.open=true})})</script>')   # 인쇄할 때 접힌 칸을 펼침
     out.append('</main></body></html>')   # 닫는 태그는 맨 끝 한 곳에서만(조각을 옮겨도 문서 밖으로 밀리지 않게)
     doc = '\n'.join(out)
+    if SHARE:
+        doc = share_band(doc, SH, MK)
     # 그림 접근성: 설명(aria-label)이 있는 큰 그림은 role=img, 나머지(옆 글에 같은 숫자가 있는 작은 막대)는 꾸밈으로 건너뜀
     doc = re.sub(r'<svg(?![^>]*aria-(?:label|hidden))([^>]*)>', lambda m: '<svg aria-hidden="true"%s>' % m.group(1).replace(' role="img"', ''), doc)
     return doc
+
+
+UUID_RE = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+
+
+def _enc_path(x):
+    """Claude Code가 프로젝트 폴더 이름을 만드는 꼴: 영문·숫자가 아닌 글자는 모두 -"""
+    return re.sub(r'[^A-Za-z0-9]', '-', x)
+
+
+HOOK_GENERIC = {'plugin-hook-bootstrap', 'run-with-flags', 'node', 'bash', 'sh', 'python3', 'python'}
+HOOK_SCRIPT_RE = re.compile(r'[\w./${}-]+\.(?:js|mjs|py|sh|cmd)\b')
+
+
+def hook_scripts(command):
+    """명령에 나오는 스크립트 파일 이름들(확장자 뺌, 여러 훅을 대신 띄우는 공통 스크립트는 뺌)"""
+    return [x for x in (os.path.basename(y).rsplit('.', 1)[0] for y in HOOK_SCRIPT_RE.findall(command)) if x not in HOOK_GENERIC]
+
+
+def hook_name(h):
+    """원본 진단서의 훅 이름: 사람이 적은 상태 글 → 스크립트 이름(+ 마지막 인자) → 명령 앞부분"""
+    if h.get('status'):
+        return h['status']
+    c = h['command']
+    if '.orca/agent-hooks/' in c:
+        return 'Orca 알림'
+    m = re.search(r'aif\.mjs\s+([\w.-]+(?:\s+[\w.-]+)?)', c)
+    if m:
+        return 'aif ' + m.group(1)
+    names = hook_scripts(c)
+    if names:
+        return names[-1] + (' ' + c.split()[-1] if c.split()[-1].isidentifier() and c.split()[-1] != names[-1] else '')
+    return c[:40] + ('…' if len(c) > 40 else '')
+
+
+class ShareMask:
+    """공유용: 결과 자료를 가린 사본으로 바꾼다(그리기 전에). 경로는 뿌리(설정 폴더·작업 폴더·홈)를 이름표로 바꾸고,
+    hide(프로젝트 이름도 가리기)면 아는 꼴이 아닌 폴더·파일 이름은 모두 번호로 바꾼다(허용 목록). 서로 다른 경로는 가린 뒤에도 서로 다르다(줄 수·숫자가 원본과 같게)."""
+    # 그대로 두는 이름(Claude Code가 정한 폴더·파일)
+    KEEP = {'.claude', '.claude.json', 'projects', 'memory', 'skills', 'agents', 'commands', 'rules', 'hooks', 'plugins', 'synced', 'worktrees', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md',
+            'GEMINI.md', 'MEMORY.md', 'SKILL.md', 'settings.json', 'settings.local.json', '.mcp.json', 'history.jsonl'}
+    OWN = {'rules': '규칙', 'agents': 'agent', 'commands': '명령', 'skills': 'skill'}      # 직접 만든 것이 드는 폴더 → hide에서 붙일 이름
+    TOOLDIRS = {'.claude', '.orca', '.codex', '.agents', '.gemini', '.cursor', '.local', '.config', '.npm', '.nvm'}      # 홈 바로 아래의 도구 폴더
+    SYSTEM = ('/usr', '/bin', '/sbin', '/etc', '/System', '/Library', '/Applications', '/opt/homebrew')
+    WORDS = {'claude', 'code', 'skill', 'skills', 'plugin', 'plugins', 'agent', 'agents', 'hook', 'hooks', 'mcp', 'user', 'home', 'root'}   # 사용자 이름이 이런 낱말이면 글에서는 바꾸지 않음
+    ENUM = {'kind', 'type', 'scope', 'load', 'event', 'mode', 'begin', 'end', 'day', 'at', 'modified', 'first', 'last', 'earliest_log'}   # 정해진 값만 드는 칸
+    PATHS = {'path', 'file', 'cwd', 'root', 'chain', 'paths', 'found_in', 'found_prefix_in', 'config', 'claude_json', 'history', 'settings', 'cwds', 'session_cwds', 'skipped', 'excluded'}   # 값 전체가 경로인 칸
+    STOP = r'\s"\'`<>|,;()\[\]{}'                       # 글 속 경로가 끝나는 글자
+
+    def __init__(self, r, hide=False, home=None):
+        self.hide = bool(hide)
+        self.home = (home or os.path.expanduser('~')).rstrip('/')
+        self.enc = _enc_path(self.home)
+        self.cfg = os.path.normpath(str((r.get('read') or {}).get('config') or os.path.join(self.home, '.claude')))
+        self.labels, self.used, self.out = {}, {}, {}
+        S, T = r.get('scan') or {}, r.get('structure') or {}
+        cw = list(S.get('cwds') or []) + list(S.get('session_cwds') or []) + [q.get('cwd') for q in T.get('projects') or []]
+        cw = {str(c).rstrip('/') for c in cw if isinstance(c, str) and c.startswith('/')}
+        # 작업 폴더(어디에 있든): 홈·그 위 폴더·설정 폴더 안은 뺌
+        self.roots = sorted(c for c in cw if c and c != self.home and not self.home.startswith(c + '/') and not self.within(c, self.cfg))
+        self.plugroots = sorted({str(x).rstrip('/') for q in T.get('plugins') or [] for x in q.get('paths') or [] if str(x).startswith('/') and not self.within(str(x), self.cfg)})
+        # 사용자 이름: 점·밑줄·띄어쓰기를 다른 기호로 바꿔 쓴 꼴도(john.doe → john-doe)
+        user = os.path.basename(self.home)
+        bits = [x for x in re.split(r'[\W_]+', user) if x]
+        core = r'[\W_]?'.join(re.escape(x) for x in bits)
+        self.user_re = re.compile(r'(?<![A-Za-z])%s(?![A-Za-z])' % core, re.I) if len(user) >= 3 and bits else None      # 글: 낱말로 나올 때
+        self.user_in = (re.compile(core, re.I) if len(user) >= 3 else re.compile(r'(?<![^\W_])%s(?![^\W_])' % core, re.I)) if bits else None   # 폴더 이름: 어디에 붙어 있어도
+        self.user_word = user.lower() in self.WORDS
+        # 이름표: 작업 폴더와, 되찾을 수 없는 기억 폴더 이름(-Users-이름-…)
+        self.byenc = {}
+        for c in self.roots:
+            self.byenc.setdefault(_enc_path(c), c)
+        mem = set()
+        for x in list((T.get('files') or {})) + [d.get('path') for d in (r.get('content') or {}).get('docs') or []] + list(S.get('start_docs') or {}):
+            m = re.search(r'/projects/(-[^/]+)/', str(x or ''))
+            if m and m.group(1) != self.enc and m.group(1) not in self.byenc:
+                mem.add(m.group(1))
+        self.memonly = sorted(mem)
+        for k in self.roots + self.memonly:
+            self.label(k)
+        self.known = len(self.labels)      # 가릴 프로젝트 수(공유하기 시트와 맨 위 띠가 같은 수)
+        self.tokens = {x.lower() for c in self.roots for x in (c[len(self.home) + 1:] if self.within(c, self.home) else c).split('/') if len(x) >= 2}
+        alts = sorted(set([self.home, self.cfg] + (self.roots if self.hide else [])), key=len, reverse=True)
+        encs = sorted({_enc_path(c) for c in self.roots} | {self.enc}, key=len, reverse=True)
+        self.text_re = re.compile(r'(?P<root>(?:%s)(?![\w.-])(?:/[^%s]*)?)|(?P<enc>(?<![A-Za-z0-9-])(?:%s)(?![A-Za-z0-9])(?:-[A-Za-z0-9-]*)?)|(?P<abs>(?<![\w:/.~$}-])~?/[^\s/%s]+/[^%s]*)'
+                                  % ('|'.join(re.escape(x) for x in alts), self.STOP, '|'.join(re.escape(x) for x in encs), self.STOP, self.STOP))
+
+    @staticmethod
+    def within(p, base):
+        return p == base or p.startswith(base + '/')
+
+    def label(self, k):
+        if k not in self.labels:
+            n = len(self.labels)
+            self.labels[k] = '프로젝트 ' + (chr(ord('A') + n) if n < 26 else str(n + 1))
+        return self.labels[k]
+
+    def number(self, what, key, ext=''):
+        """모르는 이름 → "폴더 3"처럼 번호로(같은 것은 같은 번호)"""
+        d = self.used.setdefault(what, {})
+        return '%s %d%s' % (what, d.setdefault(key, len(d) + 1), ext)
+
+    def comp(self, parent, x, glued=True):
+        """폴더·파일 이름 하나에서 사용자 이름만 가림. 가린 뒤 옆 폴더와 같아지면 번호를 붙인다"""
+        if x in self.KEEP or not self.user_in:
+            return x
+        y = (self.user_in if glued else (self.user_re or self.user_in)).sub('(사용자)', x)
+        if y != x:
+            base, n = y, 2
+            while self.out.setdefault((parent, y), x) != x:
+                y = '%s-%d' % (base, n); n += 1
+        return y
+
+    def comps(self, parent, rest, glued=True):
+        o = []
+        for x in rest:
+            o.append(self.comp(parent, x, glued))
+            parent += '/' + x
+        return o
+
+    def inside(self, base, rest):
+        """hide: 작업 폴더·홈·홈 밖의 뿌리 아래 — 아는 이름만 남기고, 중간 폴더는 하나로 묶어 번호로(깊이가 보이지 않게)"""
+        if not rest:
+            return []
+        if '.claude' in rest:
+            i = rest.index('.claude')
+            return self.inside_dirs(base, rest[:i]) + ['.claude'] + self.dotclaude('/'.join([base] + rest[:i + 1]), rest[i + 1:])
+        full, last = '/'.join([base] + rest), rest[-1]
+        tail = last if last in self.KEEP else self.number('파일', full, os.path.splitext(last)[1]) if os.path.splitext(last)[1] else self.number('폴더', full)
+        return self.inside_dirs(base, rest[:-1]) + [tail]
+
+    def inside_dirs(self, base, dirs):
+        return [self.number('폴더', '/'.join([base] + dirs))] if dirs else []
+
+    def dotclaude(self, base, rest):
+        """hide: .claude 같은 도구 폴더 안 — Claude Code가 정한 이름과 플러그인이 준 것만 남기고, 직접 만든 규칙·agent·명령·skill 이름은
+        프로젝트 이름과 비교하지 않고 모두 번호로(사람 결정 2026-12-24 — 비교하면 줄임말·붙여 쓴 이름이 빠짐)"""
+        if not rest or rest[0] == 'plugins':
+            return self.comps(base, rest, glued=False)
+        top, sub = rest[0], rest[1:]
+        full = '/'.join([base] + rest)
+        if top in self.OWN and sub:
+            n = 2 if top == 'skills' and sub[0] == 'synced' and len(sub) > 2 else 0      # skills/synced/<계정 번호>/이름
+            head, sub = [top] + sub[:n], sub[n:]
+            if top == 'skills':
+                at = '/'.join([base] + head + sub[:1])
+                return head + [self.number('skill', at, os.path.splitext(sub[0])[1] if len(sub) == 1 else '')] + self.inside(at, sub[1:])
+            return head + [self.number(self.OWN[top], full, os.path.splitext(sub[-1])[1])]
+        if top == 'hooks' and len(sub) == 1:      # 훅 스크립트 파일 이름은 훅 표에도 남기는 것(사람 결정 3)
+            nm, ext = os.path.splitext(sub[0])
+            return [top, self.script(nm) + ext]
+        if top in self.KEEP and sub:
+            return [top] + self.inside(base + '/' + top, sub)
+        return self.inside(base, rest)
+
+    def script(self, nm):
+        """훅 스크립트 이름: hide면 작업 폴더 이름이 어디에든 든 것은 번호로"""
+        flat = lambda x: re.sub(r'[\W_]', '', x.lower())
+        parts = set(re.split(r'[\W_]+', nm.lower()))
+        if self.hide and any(t in parts or (len(flat(t)) >= 3 and flat(t) in flat(nm)) for t in self.tokens):
+            return self.number('이름', nm)
+        return self.text(nm)
+
+    def path(self, p):
+        """절대 경로 하나 → 가린 경로"""
+        p = p.rstrip('/') or '/'
+        if p == self.home:
+            return '~'
+        bases = [b for b in [self.home, self.cfg] + ((self.roots + self.plugroots) if self.hide else []) if self.within(p, b)]
+        b = max(bases, key=len) if bases else ''
+        rest = [x for x in p[len(b):].split('/') if x]
+        if b == self.cfg and b != self.home:
+            if self.within(b, self.home):
+                rel = b[len(self.home) + 1:].split('/')
+                head = ['~'] + (self.comps(self.home, rel) if not self.hide or rel[0] in self.TOOLDIRS else ['(설정 폴더)'])
+            else:
+                head = ['(설정 폴더)'] if self.hide else self.comps('', b.split('/'))
+            if rest[:1] == ['projects'] and len(rest) > 1:
+                names = self.comps(b + '/' + rest[1], rest[2:])
+                if self.hide and rest[2:3] == ['memory'] and rest[3:] and rest[-1] != 'MEMORY.md':   # 기억 파일 이름에는 프로젝트 이름이 들어 있곤 함
+                    names = ['memory', self.number('기억', p, os.path.splitext(rest[-1])[1])]
+                return '/'.join(head + ['projects', self.encdir(rest[1])] + names)
+            return '/'.join(head + (self.dotclaude(b, rest) if self.hide else self.comps(b, rest, glued=False)))
+        if b in self.labels and self.hide:
+            return '/'.join(['~' if self.within(b, self.home) else '(홈 밖)', self.labels[b]] + self.inside(b, rest))
+        if self.hide and b in self.plugroots and b != self.home:
+            return '/'.join(['~' if self.within(b, self.home) else '(홈 밖)', self.number('플러그인 폴더', b)] + self.inside(b, rest))
+        if b == self.home:
+            if self.hide and rest[0] not in self.TOOLDIRS | self.KEEP:
+                return '/'.join(['~'] + self.inside(b, rest))
+            if self.hide and len(rest) > 1 and rest[0] in self.TOOLDIRS:
+                return '/'.join(['~', rest[0]] + self.dotclaude(b + '/' + rest[0], rest[1:]))
+            return '/'.join(['~'] + self.comps(b, rest))
+        if self.hide and not any(self.within(p, x) for x in self.SYSTEM):
+            return '/'.join(['(홈 밖)'] + self.inside('', rest))
+        return '/' + '/'.join(self.comps('', rest))
+
+    def encdir(self, x):
+        """기억 폴더 이름(-Users-이름-work-x)"""
+        if x == self.enc:
+            return '(홈)' if self.hide else '-'
+        if self.hide:
+            return self.label(self.byenc.get(x, x))
+        if x in self.byenc:
+            return _enc_path(self.path(self.byenc[x]))      # 가린 작업 폴더와 같은 꼴 → 그 폴더의 이름으로 보임
+        if x.startswith(self.enc + '-'):
+            return '--' + self.comp('', x[len(self.enc) + 1:])
+        return self.comp('', x)
+
+    def text(self, t):
+        """글: 그 안의 경로와 낱말로 나온 사용자 이름만 가림(그 밖의 글은 그대로)"""
+        def one(m):
+            x = m.group(0)
+            if m.group('enc'):
+                return self.encdir(x)
+            end = re.search(r'[.:]+$', x)                  # 문장 끝의 점·쌍점은 경로가 아님
+            end = end.group(0) if end else ''
+            x = x[:len(x) - len(end)] if end else x
+            return (self.path(self.home + x[1:] if x.startswith('~') else x) + end)
+        t = self.text_re.sub(one, t)
+        return self.user_re.sub('(사용자)', t) if self.user_re and not self.user_word else t
+
+    def value(self, v, field='', data=False):
+        """data: 이 사전의 열쇠가 칸 이름이 아니라 자료(경로·플러그인·기능 이름)"""
+        if isinstance(v, dict):
+            o = {}
+            for k, x in v.items():
+                k_ = str(k)
+                isdata = data or '/' in k_ or ':' in k_
+                nk = (self.path(k_) if k_.startswith('/') else self.text(k_)) if isdata else k
+                o[nk] = self.value(x, field if isdata else k_, data=k_ in ('use_items', 'use_keys') or (isdata and field in ('use_items', 'use_keys')))
+            return o
+        if isinstance(v, (list, tuple)):
+            return [self.value(x, field) for x in v]
+        if not isinstance(v, str) or not v or field in self.ENUM:
+            return v
+        return self.path(v) if field in self.PATHS and v.startswith('/') else self.text(v)
+
+    def apply(self, r):
+        """자료 전체의 가린 사본. 훅 이름은 스크립트 파일 이름만 남기고(인자·상태 글은 뺌) 명령·상태 글은 지운다"""
+        r = copy.copy(r)
+        T = r['structure'] = copy.copy(r['structure'])
+        blk = {os.path.basename(p).rsplit('.', 1)[0] for b in r.get('rx') or [] if b.get('kind') == 'block' for p in b.get('found_in') or []}
+        self.hooks = len({h['command'] for h in T['hook_list']})
+        hl = []
+        for h in T['hook_list']:
+            c = h['command']
+            nm = (hook_scripts(c) or [''])[0]
+            orca = '.orca/agent-hooks/' in c
+            hl.append(dict(h, share_name='Orca 알림' if orca else (self.script(nm) if nm else ('%s 훅(이름 없음)' % h.get('event', '')).strip()), share_blk=hook_name(h) in blk,
+                           matcher=h.get('matcher') if re.fullmatch(r'[\w|.*-]*', str(h.get('matcher') or '')) else '(조건 가림)',      # 도구 이름만 남김
+                           command='(가림).orca/agent-hooks/' if orca else '(가림)', status=''))
+        T['hook_list'] = hl
+        return self.value(r)
+
+
+def share_projects(r, home=None):
+    """공유하기 시트의 "가릴 프로젝트 N개: 예…" — 공유용이 "프로젝트 A"로 바꾸는 것과 같은 목록(이 PC 화면에만 보임)"""
+    m = ShareMask(r, True, home)
+    names = [os.path.basename(c) for c in m.roots] + [c[len(m.enc) + 1:] if c.startswith(m.enc + '-') else c.strip('-') for c in m.memonly]
+    return dict(n=m.known, examples=names[:3])
+
+
+SHOWN_RE = re.compile(r'~(?=[/<"&])|\(사용자\)|\(홈 밖\)|\(설정 폴더\)')      # 공유용에 보이는 가린 경로·이름 자리
+
+
+def share_band(doc, SH, mk):
+    """맨 위 띠에 가린 개수를 넣고, 세션 번호(UUID)를 세션 1, 2…로"""
+    SH['paths'], SH['hooks'], SH['projects'] = len(SHOWN_RE.findall(doc)), mk.hooks, mk.known if mk.hide else 0
+    seen = {}
+
+    def sid(m):
+        k = m.group(0).lower()
+        if k not in seen:
+            seen[k] = '세션 %d' % (len(seen) + 1)
+        return seen[k]
+    doc = UUID_RE.sub(sid, doc)
+    SH['sessions'] = len(seen)
+    hid = [x for x in (('친 글', SH['prompts'], '곳'), ('막힌 명령 원문', SH['commands'], '줄'), ('문서·기억 인용', SH['quotes'], '곳'), ('사용자 이름이 든 경로', SH['paths'], '곳'),
+                       ('훅 명령 원문', SH['hooks'], '개'), ('세션 번호', SH['sessions'], '개'), ('다른 프로젝트 이름', SH['projects'], '개')) if x[1]]
+    band = ('<div class="shareband"><b>공유용</b> — 이 판은 다른 사람에게 건네려고 가린 판입니다. 가린 것: %s. 결론과 숫자는 원본과 같습니다 · 이 PC 한 대의 결과입니다.'
+            '<div class="dim">%s 회사 밖 서비스에 올리기 전에 회사 규정을 확인하세요.</div></div>'
+            % (' · '.join('%s %s%s' % (a, format(n, ','), u) for a, n, u in hid) or '가릴 것이 없었습니다',
+               '플러그인·MCP 이름과 훅 스크립트 파일 이름은 남아 있습니다. 직접 만든 규칙·agent·명령·skill 이름은 번호로 바꿨습니다.' if mk.hide else '프로젝트·폴더 이름, 플러그인·MCP·skill 이름, 훅 스크립트 파일 이름은 남아 있습니다.'))
+    render.share_info = dict(SH)
+    return doc.replace('\x00SHAREBAND', band, 1)
+
+
+def write_whole(path, text):
+    """다 만든 글을 옆 파일에 쓴 뒤 바꿔 넣는다(중간에 실패해도 있던 파일이 비지 않게)"""
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf8') as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def josa(word, a, b):
@@ -1288,15 +1692,34 @@ def josa(word, a, b):
 
 
 def main(argv=None):
-    a = sys.argv[1:] if argv is None else argv
+    a = list(sys.argv[1:] if argv is None else argv)
+    share_only = '--share-only' in a      # 공유용만 다시
+    hide = '--hide-projects' in a         # 시험 중: 0.8.0 앱에서는 뺌(빠지는 꼴이 남아 있음 — 다음 버전에서 다시 정함)
+    a = [x for x in a if x not in ('--share-only', '--hide-projects')]
     if len(a) != 2:
-        sys.exit('쓰는 법: python3 report.py <결과 json> <출력 html>')
+        sys.exit('쓰는 법: python3 report.py [--share-only] [--hide-projects] <결과 json> <출력 html>')
     r = json.load(open(a[0], encoding='utf8'))
     out = os.path.abspath(a[1])
-    open(out, 'w', encoding='utf8').write(render(r, out))
-    json.dump(getattr(render, 'summary', {}) or {}, open(os.path.join(os.path.dirname(out), 'summary.json'), 'w', encoding='utf8'), ensure_ascii=False)
+    d = os.path.dirname(out)
+    smp = os.path.join(d, 'summary.json')
+    if share_only:
+        summ = json.load(open(smp, encoding='utf8')) if os.path.exists(smp) else {}
+    else:
+        write_whole(out, render(copy.deepcopy(r), out))
+        summ = dict(getattr(render, 'summary', {}) or {})
+    day = str((r.get('scan') or {}).get('end') or '')[:10] or '날짜모름'
+    try:
+        import diagnose as _D2
+        day = _D2.local_day((r.get('scan') or {}).get('end')) or day
+    except Exception:
+        pass
+    shf = '진단서-공유용-%s.html' % day
+    render.share_info = {}
+    write_whole(os.path.join(d, shf), render(copy.deepcopy(r), os.path.join(d, shf), share=True, hide_projects=hide))
+    summ['share'] = dict(file=shf, hide_projects=hide, hidden=dict(getattr(render, 'share_info', {}) or {}),
+                         projects=share_projects(r))   # 공유하기 시트: "가릴 프로젝트 N개: 예…"(이 PC 화면에만)
+    write_whole(smp, json.dumps(summ, ensure_ascii=False))
     print(out)
-
 
 if __name__ == '__main__':
     main()
