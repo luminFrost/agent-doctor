@@ -247,6 +247,8 @@ def main():
     stages = [json.loads(l).get('stage') for l in rp.stdout.splitlines() if l.startswith('{')]
     results.append(('M20', '앱 데이터', 'metric', '--progress-json: 단계(대상·대화 기록·점검·화면·끝)를 JSON 한 줄씩', rp.returncode == 0 and stages[:1] == ['targets'] and stages[-1:] == ['done'] and {'transcripts', 'check', 'render'} <= set(stages), str(stages[:8])))
     # ---- 해결 방법(안내) 정확도
+    dbl = [r.get('name') for r in prow0 if '약 약' in ' '.join(str(r.get(k) or '') for k in ('problem', 'guide_html', 'where_short', 'todo_line'))]
+    results.append(('U90', '안내', 'metric', '안내 글에 "약 약" 같은 겹친 말이 없음(토큰 어림 글)', bool(prow0) and any(r.get('tok') for r in prow0) and not dbl, str(dbl[:3])))
     need = ('title', 'problem', 'where_html', 'checks', 'steps', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
     results.append(('U40', '안내', 'metric', '모든 항목에 고객용 제목·문제·위치·확인 명령·고치는 단계·Claude 문장·그대로 둬도 되는 경우·공식 문서·도움말 페이지', bool(prow0) and all(all(r.get(k) is not None for k in need) and r['steps'] and r['title'] and os.path.exists(os.path.join(out1, r['guide_page'])) for r in prow0),
                     str([r.get('name') for r in prow0 if not all(r.get(k) is not None for k in need)][:3])))

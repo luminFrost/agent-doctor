@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORDS = os.environ.get('PRIVATE_WORDS', os.path.expanduser('~/.config/agent-doctor/private-words.txt'))
 RULES = [
     ('개인 경로', re.compile(r'/Users/[A-Za-z][\w.-]*|/home/[a-z][\w.-]*')),
-    ('개인 메일', re.compile(r'[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org))[\w-]+\.[\w.]+')),
+    ('개인 메일', re.compile(r'\b(?!noreply@anthropic\.com\b)[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org))[\w-]+\.[\w.]+')),
 ]
 
 

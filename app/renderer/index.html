@@ -13,10 +13,10 @@
     <a data-s="home" class="on">홈</a>
     <a data-s="scan">검사</a>
     <a data-s="result">검사 결과</a>
-    <a data-s="history">기록</a>
+    <a data-s="history">지난 검사</a>
     <a data-s="ignore">예외 목록</a>
     <a data-s="settings">설정</a>
-    <div class="ver">파일은 바꾸지 않습니다</div>
+    <div class="ver">Claude 설정 파일은 바꾸지 않습니다</div>
   </nav>
   <main class="main">
     <div id="nopy" class="warn" hidden>
@@ -28,14 +28,31 @@
         <div class="shield" id="shield"><span id="shield-t">?</span></div>
         <div class="grow">
           <h2 id="h-title">아직 검사하지 않았습니다</h2>
-          <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·hook을 대화 기록과 맞대어 봅니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
+          <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·훅을 대화 기록과 비교합니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
           <div class="note" id="h-oldver" hidden></div>
-          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 업데이트 확인·문제 알리기를 누를 때만 인터넷을 씁니다</div>
-          <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">결과 보기</button></div>
+          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦)만 씁니다</div>
+          <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">고칠 곳 목록 보기</button></div>
         </div>
       </div>
+      <div class="card diag" id="diag">
+        <h3>진단서 — 한눈에</h3>
+        <div class="muted">"지금 검사"를 누르면 고칠 곳과 함께, 세션마다 Claude가 먼저 읽는 양·훅의 막힘·켜 두고 안 쓰는 것을 세어 <b>결론·개선안·기대 효과</b>를 만듭니다. 결론은 여기에, 근거와 자세한 내용은 "진단서 열기"(브라우저)에 있습니다. Claude 설정 파일은 바꾸지 않고 읽은 내용을 밖으로 보내지 않습니다.</div>
+        <div class="muted small" id="dg-last">아직 만들지 않았습니다. "지금 검사"를 누르면 고칠 곳과 함께 만듭니다.</div>
+        <div class="one" id="dg-one"></div>
+        <ol class="small" id="dg-todo"></ol>
+        <div class="row"><button class="btn g" id="dg-make">진단서만 다시 만들기</button><button class="btn" id="dg-open" hidden>진단서 열기</button><button class="btn g" id="dg-cancel" hidden>멈추기</button></div>
+        <div class="muted" id="dg-msg"></div>
+        <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
+        <h3>사용량이 드는 추가 분석 <span class="muted small">— 누를 때만, 계획을 보고 동의해야 실행합니다</span></h3>
+        <table>
+          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
+          <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
+        </table>
+        <div class="note" id="dg-plan" hidden><div id="dg-plan-t"></div><div class="row"><button class="btn" id="dg-yes">동의하고 실행</button><button class="btn g" id="dg-no">취소</button></div></div>
+      </div>
+      <h3 class="fixh">고칠 곳 <span class="muted small">— 항목마다 고치는 방법</span></h3>
       <div class="tiles">
-        <div class="tile" data-filter="red"><div class="l red">● 조치 필요</div><div class="n red" id="t-red">–</div><div class="muted">Claude가 따라 하다 실패하는 곳(없는 파일·명령·hook)</div></div>
+        <div class="tile" data-filter="red"><div class="l red">● 조치 필요</div><div class="n red" id="t-red">–</div><div class="muted">Claude가 따라 하다 실패하는 곳(없는 파일·명령·훅)</div></div>
         <div class="tile" data-filter="yellow"><div class="l yel">● 확인 권장</div><div class="n yel" id="t-yel">–</div><div class="muted" id="t-yel-sub">안 쓰는데 매번 읽히는 것 · 너무 긴 규칙</div></div>
         <div class="tile" data-filter="gray"><div class="l gray">● 참고</div><div class="n gray" id="t-gray">–</div><div class="muted">여러 곳에 같은 내용 · 직접 보고 정할 것</div></div>
       </div>
@@ -51,19 +68,21 @@
       <table><tr><th>단계</th><th>상태</th></tr>
         <tr data-st="targets"><td>점검 대상 찾기</td><td>대기</td></tr>
         <tr data-st="transcripts"><td>대화 기록 읽기</td><td>대기</td></tr>
-        <tr data-st="check"><td>규칙·문서·skill·hook 점검</td><td>대기</td></tr>
+        <tr data-st="check"><td>규칙·문서·skill·훅 점검</td><td>대기</td></tr>
         <tr data-st="render"><td>고칠 계획 만들기</td><td>대기</td></tr>
+        <tr data-st="diag"><td>진단서 만들기(결론·개선안)</td><td>대기</td></tr>
       </table>
-      <div class="row"><button class="btn" id="scan-start">지금 검사</button> <button class="btn g" id="cancel-btn">멈추기</button><span class="muted">파일은 바꾸지 않습니다</span></div>
+      <div class="row"><button class="btn" id="scan-start">지금 검사</button> <button class="btn g" id="cancel-btn">멈추기</button><span class="muted">Claude 설정 파일은 바꾸지 않습니다</span></div>
     </section>
 
     <section class="scr" id="result">
       <div class="split">
         <div class="list">
           <div class="lhead"><h2>검사 결과</h2><div class="muted small" id="r-when"></div>
+            <div class="note small" id="r-diag" hidden><span id="r-diag-t"></span> <button class="btn g" id="r-diag-open">진단서 열기</button></div>
             <div class="tabs"><button data-f="all" class="on">전체</button><button data-f="red">조치 필요</button><button data-f="yellow">확인 권장</button><button data-f="gray">참고</button></div></div>
           <div id="rows"></div>
-          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">전체 보고서</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 수 있는 파일로 저장합니다">AI에게 맡기기</button></div>
+          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">고칠 계획 열기(브라우저)</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI에게 넘길 지시서 만들기</button><span class="muted small" id="ai-scope">전체 탭에서는 조치 필요·확인 권장만 담습니다(참고 제외)</span></div>
         </div>
         <div class="detail">
           <div class="dbar"><button class="btn g" id="browser-btn" disabled>브라우저로 크게 보기</button><span class="muted" id="toast"></span></div>
@@ -73,7 +92,7 @@
     </section>
 
     <section class="scr" id="history">
-      <h2>기록</h2>
+      <h2>지난 검사</h2>
       <table><thead><tr><th>검사 시각</th><th>조치 필요</th><th>확인 권장</th><th>참고</th><th>바뀐 것</th><th></th></tr></thead><tbody id="hist"></tbody></table>
     </section>
 
@@ -95,6 +114,7 @@
           <tr><th>검사에서 빠진 프로젝트</th><td><div class="muted small">Claude Code를 쓴 프로젝트는 저절로 찾습니다. 검사 결과에 내 프로젝트가 안 보일 때만 그 폴더를 넣으세요.</div><ul class="flist" id="inc-list"></ul><button class="btn g" id="inc-add">폴더 추가…</button></td></tr>
           <tr><th>검사하지 않을 폴더</th><td><div class="muted small">보관용·예전 프로젝트처럼 결과에 나오지 않았으면 하는 폴더입니다. 고른 폴더와 그 안의 프로젝트는 검사하지 않습니다.</div><ul class="flist" id="exc-list"></ul><button class="btn g" id="exc-add">폴더 추가…</button></td></tr>
           <tr><th>모호한 표현 점검</th><td><label><input type="checkbox" id="set-vague"> 켬</label> <span class="muted small">"적절히·필요하면" 같은 기준 없는 말을 찾습니다. 맞는 비율이 절반 정도라 기본은 끔.</span></td></tr>
+          <tr><th>claude 위치</th><td><span id="claude-at" class="mono"></span> <button class="btn g" id="claude-pick">고르기…</button> <button class="btn g" id="claude-auto">자동으로 찾기</button><div class="muted small">진단서의 실측·내용 분석에 씁니다. 자동으로 못 찾으면 터미널에서 <code>which claude</code>로 본 파일을 고르세요.</div></td></tr>
           <tr><th>python3</th><td id="set-py" class="muted"></td></tr>
         </table>
       </details>
