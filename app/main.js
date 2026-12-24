@@ -296,8 +296,13 @@ ipcMain.handle('diag-open', (_e, anchor) => {
   if (!d) return false;
   const file = path.join(d.dir, 'index.html');
   const a = typeof anchor === 'string' && /^[a-z0-9-]{1,20}$/.test(anchor) ? anchor : '';  // 진단서 안 자리(개선안 등)만, 다른 글은 받지 않음
-  lastOpened = a ? `${file}#${a}` : file;
-  if (!IS_TEST) { if (a) shell.openExternal(`${require('url').pathToFileURL(file).href}#${a}`); else shell.openPath(file); }
+  let target = file;
+  if (a) {  // macOS는 파일 주소의 # 뒤를 브라우저에 넘기지 않는다 → 진단서 폴더의 작은 안내 파일을 열어 브라우저 안에서 그 자리로 넘긴다
+    target = path.join(d.dir, `go-${a}.html`);
+    fs.writeFileSync(target, `<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=index.html#${a}"><script>location.replace("index.html#${a}")</script><a href="index.html#${a}">진단서로 가기</a>`);
+  }
+  lastOpened = target;
+  if (!IS_TEST) shell.openPath(target);
   return true;
 });
 
@@ -883,7 +888,8 @@ async function selftest(outFile) {
     const planTok07 = ((state().plan || {}).rows || []).filter((r) => pr07.includes(r.id)).some((r) => r.tok > 0);
     ok('B07', '안 쓰는 플러그인 항목(전제: 이 가짜 홈에 있고 엔진 값에 토큰이 있음)은 "진단서에서 다룸" 묶음 안에만, 목록 줄과 오른쪽 설명 칸 모두 토큰 숫자 없이(진단서 개선안을 가리킴), "진단서 개선안 보기"는 진단서의 개선안 자리를 엶',
       pr07.length > 0 && planTok07 && !!ov07 && ov07.head.includes('진단서에서 다룸') && JSON.stringify([...ov07.ids].sort()) === JSON.stringify([...pr07].sort()) && !ov07.outside.some((id) => pr07.includes(id))
-      && ov07.ws.every((w) => !/\d/.test(w)) && det07.length === pr07.length && det07.every((t) => !/토큰/.test(t) && t.includes('진단서 개선안')) && lastOpened.endsWith('index.html#concl'),
+      && ov07.ws.every((w) => !/\d/.test(w)) && det07.length === pr07.length && det07.every((t) => !/토큰/.test(t) && t.includes('진단서 개선안')) && lastOpened.endsWith('go-concl.html') && fs.existsSync(lastOpened) && /location\.replace\("index\.html#concl"\)/.test(fs.readFileSync(lastOpened, 'utf8')) && /url=index\.html#concl/.test(fs.readFileSync(lastOpened, 'utf8'))
+      && fs.readFileSync(path.join(path.dirname(lastOpened), 'index.html'), 'utf8').includes('id="concl"'),
       JSON.stringify({ pr07, planTok07, det07: det07.map((t) => (t.match(/.{0,60}토큰.{0,30}/) || [t.slice(0, 80)])[0]), lastOpened }).slice(0, 600));
     // 홈 "확인 권장" 칸: 겹치는 항목(진단서에서 다룸)의 토큰은 합계에서 뺌, "약 약" 없음
     await js('document.querySelector(".side a[data-s=home]").click()');
