@@ -894,6 +894,17 @@ async function selftest(outFile) {
     const fmt08 = (t) => (t >= 1e4 ? `${Math.round(t / 1e4).toLocaleString()}만 토큰` : `${Math.round(t).toLocaleString()} 토큰`);
     ok('B08', '홈 "확인 권장" 칸의 줄일 수 있는 양은 진단서에서 다루는 플러그인을 뺀 합(전제: 빼기 전과 합이 다름), "약 약" 없음, 플러그인은 진단서에서 다룬다고 적음',
       all08 !== rest08 && !/약 약/.test(ysub) && (rest08 ? ysub.includes(fmt08(rest08)) : !/토큰/.test(ysub)) && !ysub.includes(fmt08(all08)) && ysub.includes('진단서'), `${ysub} | ${rest08}/${all08}`);
+    // 화면 배치: 아래 단추는 늘어나지 않고(높이 같음·작음) 범위 안내는 단추 칸 안에서 아래 한 줄, 결론 상자의 "진단서 열기"는 글 아래
+    await js('document.querySelector(".side a[data-s=result]").click(); document.querySelector(".tabs [data-f=all]").click()');
+    await new Promise((r) => setTimeout(r, 300));
+    const lay10 = JSON.parse(await js(`(function(){var r=function(e){var b=e.getBoundingClientRect();return {l:b.left,r:b.right,t:b.top,b:b.bottom,h:b.height}};
+      var bs=[].slice.call(document.querySelectorAll(".lfoot .btn")).map(r), f=r(document.querySelector(".lfoot")), sc=r(document.querySelector("#ai-scope")),
+          dt=document.querySelector("#r-diag-t"), db=document.querySelector("#r-diag-open"), dg=document.querySelector("#r-diag");
+      return JSON.stringify({bs:bs,f:f,sc:sc,diag:dg&&!dg.hidden?{t:r(dt),b:r(db)}:null});})()`));
+    const hs10 = lay10.bs.map((x) => Math.round(x.h));
+    ok('B10', '화면 배치: 아래 단추는 높이가 같고 44px 이하, 단추와 범위 안내가 단추 칸 밖으로 나가지 않음, 범위 안내는 단추 아래, 결론 상자의 "진단서 열기"는 결론 글 아래',
+      hs10.length === 3 && Math.max(...hs10) <= 44 && Math.max(...hs10) - Math.min(...hs10) <= 4 && lay10.bs.every((x) => x.r <= lay10.f.r + 1 && x.l >= lay10.f.l - 1)
+      && lay10.sc.r <= lay10.f.r + 1 && lay10.sc.t >= Math.max(...lay10.bs.map((x) => x.b)) - 1 && !!lay10.diag && lay10.diag.b.t >= lay10.diag.t.b - 1, JSON.stringify({ hs10, f: lay10.f, sc: lay10.sc, diag: lay10.diag }).slice(0, 400));
     // 업데이트 "설치 명령 복사"도 실패하면 복사했다고 하지 않음, 지시서 단추 옆에 "전체" 탭에서 담는 범위
     copyFail = true;
     await js('document.querySelector("#upd-copy").click()');
@@ -1354,6 +1365,8 @@ async function shots0(dir) {
   await snap('2-scan');
   await wait('!!document.querySelector("#result.on") && document.querySelectorAll("#rows .item").length > 0');
   await snap('3-result');
+  await js('(() => { const b = document.querySelector("#rows"); b.scrollTop = b.scrollHeight; })()');
+  await snap('3b-result-bottom');
   await js('document.querySelector("#ai-btn").click()');
   await wait('!!document.querySelector("#detail .aihelp")', 30000);
   await snap('5-ai');

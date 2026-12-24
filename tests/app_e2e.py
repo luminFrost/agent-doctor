@@ -105,7 +105,11 @@ for line in subprocess.run(['hdiutil', 'info'], capture_output=True, text=True).
     m = line.split('\t')[-1].strip()
     if m.startswith(os.path.realpath(WORK)) or m.startswith(WORK):
         subprocess.run(['hdiutil', 'detach', '-force', '-quiet', m])
-subprocess.run(['pbcopy'], input=keep_clip)
+person_copied = after_clip != MARK   # 앱은 끝날 때 시험 표시로 되돌린다 — 표시가 아니면 시험 중에 사람이 복사한 것일 수 있어 덮어쓰지 않는다(그대로 두고 A35로 알림)
+if not person_copied:
+    subprocess.run(['pbcopy'], input=keep_clip)
+else:
+    print('알림: 시험 중에 클립보드가 바뀌어(사람이 복사한 것으로 보임) 시험 전 내용으로 되돌리지 않고 그대로 두었습니다.')
 def alive(pid):
     try:
         os.kill(pid, 0)
