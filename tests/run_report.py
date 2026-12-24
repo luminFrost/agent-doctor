@@ -3,7 +3,7 @@
 B1 부른 기록과 저절로 돈 기록을 나눔 · B2 결론 순서는 매번 실리는 글자로만(가중치 없음) · B7 사분면은 매번 실리는 문서·기억만 · Q1 만든 기록 없는 skill 표시 ·
 Q2 토큰은 실측 때만 · V6 진단서 숫자 = 결과 값 · 빈 PC·글 이스케이프.
   python3 tests/run_report.py   → 하나라도 틀리면 종료 코드 1"""
-import copy, html, json, os, re, subprocess, sys, tempfile
+import copy, html, json, os, re, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import report
@@ -220,7 +220,7 @@ def main():
     cases.append(('R32', '횟수의 범위를 밝힘: 막힘·훅 실행·부른 기록은 프로그램 세션·하위 에이전트까지 모든 기록', '하위 에이전트' in summ and '모든 기록' in summ))
     s29 = h29.split('id="sum"')[1].split('class="apx"')[0]
     cases.append(('R33', '효과를 전체 기준으로(실측: 첫 답 전 토큰 중 몇 %가 줄었나) — 맨 위 큰 칸', ('<div class="kv">−%d%%</div>' % round(100 * 7100 / 44000)) in s29))
-    cases.append(('R34', '"할 일" 줄마다 잃는 것과 되돌리기', summ.count('잃는 것') >= 1 and summ.count('되돌리기') >= 1 and all(('잃는 것' in li and '되돌리기' in li) for li in re.findall(r'<li><a href="#opt\d">.*?</li>', summ))))
+    cases.append(('R34', '"할 일" 줄마다 잃는 것과 되돌리기', summ.count('잃는 것') >= 1 and summ.count('되돌리기') >= 1 and all(('잃는 것' in li and '되돌리기' in li) for li in re.findall(r'<li[^>]*><a href="#opt\d">.*?</li>', summ))))
     gl = re.search(r'<details class="gl"[^>]*>.*?</details>', h, re.S).group(0)
     cases.append(('R35', '낱말 풀이에 앱 기록·중앙값·실측·사분면, 결론에 1위 플러그인의 설명', all(x in gl for x in ('앱 기록', '중앙값', '실측', '사분면')) and '시험용 플러그인 설명' in h))
     pr = re.search(r'<pre id="ho">(.*?)</pre>', h, re.S).group(1)
@@ -423,7 +423,7 @@ def main():
     cases.append(('R66', '순서: "한눈에"가 맨 위(쓰는 이유 상자·낱말 풀이보다 앞)', 0 <= h.find('id="sum"') < h.find('이 진단서를 쓰는 이유') and h.find('id="sum"') < h.find('낱말 풀이')))
     f67 = first(h51b)
     cases.append(('R67', '실측이 있으면 맨 위 큰 칸은 실측 "첫 답 전 토큰 −N%"(● 실측), 효과 네 줄(사용량·기다림·끊김·잃는 것), 목록 막대는 "효과가 아니라 몫"(옛 "효과" 막대 제목 없음)',
-                  '<div class="kv">−30%</div>' in f67 and '● 실측' in f67 and all(('<b>%s</b>' % x) in f67 for x in ('사용량', '기다림', '끊김', '잃는 것'))
+                  '<div class="kv">−30%</div>' in f67 and '● 실측' in f67 and all(('<b>%s</b>' % x) in f67 for x in ('사용량', '잃는 것')) and (('<b>기다림</b>' in f67) == any(hh['plugin'] == 'pl' and hh['runs'].get('ms') for hh in R51b['structure']['hook_list']))
                   and '효과가 아니라 몫' in f67 and '— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황' not in h51b))
     f68 = first(h)
     cases.append(('R68', '실측이 없으면 큰 칸은 "잰 값 없음"과 실측으로 확인하는 곳(숫자를 지어내지 않음), 상한 말은 상한에 걸렸을 때만', 'class="kpi none"' in f68 and (('상한 때문에' in f68) == bool(((R['scan'].get('start_size') or {}).get('cap') or {}).get('hit'))) and '잰 값 없음' in f68 and '끈 효과 실측' in f68))
@@ -448,7 +448,7 @@ def main():
     pcts73 = [int(x) for x in re.findall(r'(\d+)%', re.search(r'aria-label="([^"]*)"', c1s).group(1))] if c1s and 'aria-label="' in c1s else []
     cases.append(('R73', '그림 ①: 실측이 있으면 점마다 한 번(3번), 범위, "효과 아님" 몫 줄, 표로 보기 — 세션 토큰보다 큰 감소는 그리지 않음(100% 넘는 값 없음), 실측이 없으면 그림 없음',
                   bool(c1s) and c1s.count('class="mdot"') == 3 and '효과 아님' in c1s and '<details class="tbl">' in c1s and pcts73 and all(x <= 100 for x in pcts73)
-                  and '<figure class="ch c1">' not in h))
+                  and 'class="mdot"' not in (re.search(r'<figure class="ch c1">.*?</figure>', h, re.S) or re.search('x', 'x')).group(0)))
     c2 = re.search(r'<figure class="ch c2">.*?</figure>', h, re.S)
     c2s = c2.group(0) if c2 else ''
     R74 = copy.deepcopy(R)
@@ -484,9 +484,9 @@ def main():
     R77['rx'] = list(R77['rx']) + [dict(next(x for x in R['rx'] if x['kind'] == 'idle'), source='plugin:pl', title='pl')]
     h77 = report.render(R77, out)
     sm77 = first(h)
-    lis = re.findall(r'<li>.*?</li>', sm77[sm77.find('<div class="sh">할 일</div>'):], re.S)
-    cases.append(('R77', '할 일 문구(라이터 안): 1번은 "(권장)"과 끄는 길(/plugin → 이름 → 끄기), 2번은 "(선택)"과 맨 위 수에서 1번을 뺀 까닭, 내 문서는 "(개인용, 선택)"',
-                  len(lis) >= 3 and '(권장)' in lis[0] and '/plugin → pl → 끄기' in lis[0] and '(선택)' in lis[1] and '개선안 1의' not in lis[1] and any('(개인용, 선택)' in x for x in lis)
+    lis = re.findall(r'<li[^>]*>.*?</li>', sm77[sm77.find('<div class="sh">할 일</div>'):], re.S)
+    cases.append(('R77', '할 일 문구(라이터 안): 1번은 "(권장)"·"켜 둘지 검토"와 끄는 길(/plugin → 이름 → 끄기), 2번은 "(선택)"과 맨 위 수에서 1번을 뺀 까닭, 내 문서는 "(개인용, 선택)"',
+                  len(lis) >= 3 and ('(권장)' in lis[0] or '켜 둘지 검토' in lis[0]) and '/plugin → pl → 끄기' in lis[0] and '(선택)' in lis[1] and '개선안 1의' not in lis[1] and any('(개인용, 선택)' in x for x in lis)
                   and '(맨 위 2개에서 개선안 1의 pl을 뺀 수)' in (lambda d: d[d.find('할 일</div>'):d.find('class="apx"')])(h77)))
     nums78 = re.search(r'아래 숫자 (\d+)개\(([^)]*(?:\([^)]*\)[^)]*)*)\)는 직접 세어 볼 수 있습니다', sm77)
     cases.append(('R78', '믿을 근거: "직접 세어 볼 수 있는 숫자"가 무엇인지 이름과 값을 적음(세어 볼 수 있는 수와 같은 개수)',
@@ -504,8 +504,8 @@ def main():
     R80['measure']['rows'][0]['source'] = 'plugin:other'
     h80 = report.render(R80, out)
     f80 = first(h80)
-    cases.append(('R80', '실측 줄이 다른 플러그인을 잰 것이면 이 플러그인의 효과로 쓰지 않음(큰 칸 "잰 값 없음", 그림 ① 없음, 할 일에 실측 % 없음)',
-                  'class="kpi none"' in f80 and '<div class="kv">−30%</div>' not in f80 and '<figure class="ch c1">' not in h80 and '−30%</b>(실측)' not in f80))
+    cases.append(('R80', '실측 줄이 다른 플러그인을 잰 것이면 이 플러그인의 효과로 쓰지 않음(큰 칸 "잰 값 없음", 그림 ①에 실측 점 없음, 할 일에 실측 % 없음)',
+                  'class="kpi none"' in f80 and '<div class="kv">−30%</div>' not in f80 and 'class="mdot"' not in h80 and '−30%</b>(실측)' not in f80))
     def lum(hx):
         c = [int(hx[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
         c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
@@ -595,6 +595,491 @@ def main():
     ends96 = [float(t.group(1)) + {'end': 0, 'middle': 3.5}.get(t.group(2), 7.0) * len(html.unescape(t.group(3))) for t in re.finditer(r'<text x="([\d.]+)" y="[\d.]+" font-size="[\d.]+" fill="#[0-9a-f]+" text-anchor="(\w+)"[^>]*>([^<]*)</text>', c96)]
     cases.append(('R96', '그림 ①: 같은 값 점은 비켜 그려 잰 횟수만큼 보이고, 0보다 작은 값은 0 자리에, 오른쪽 글은 그림 폭(640) 안에서 시작',
                   len(dots96) == 3 and len(set(dots96)) == 3 and min(float(x) for x, _ in dots96) >= 200 - 0.01 and bool(ends96) and all(e <= 637 for e in ends96)))
+    # ---- 3단계 ①: 공유용 진단서(가린 판, 따로 한 파일) — 민감한 칸마다 표식을 심고 공유용에 하나도 없는지
+    def plant(o):
+        if isinstance(o, dict):
+            for k_, v_ in list(o.items()):
+                if k_ == 'prompt' and isinstance(v_, str) and v_:
+                    o[k_] = 'MK-PROMPT ' + v_
+                else:
+                    plant(v_)
+        elif isinstance(o, list):
+            for v_ in o:
+                plant(v_)
+    RS = copy.deepcopy(R)
+    plant(RS)
+    UID = '0a1b2c3d-1111-2222-3333-444455556666'
+    for b0 in RS['rx']:
+        if b0['kind'] == 'block':
+            b0['recent'] = [[x[0], x[1], x[2], 'MK-CMD rm -rf ' + P['PROJ']] + list(x[4:]) for x in b0['recent']]
+            b0['title'] = UID + ' ' + b0['title'] + ' ' + P['PROJ']   # 막힘 글에 세션 번호·홈 경로가 들어 있는 경우(앞 40자에 보이게)
+    doc0 = next(iter(RS['content']['docs']), None) if RS.get('content') else None
+    RS.setdefault('content', {'docs': [], 'dups': []}).setdefault('dups', []).append(dict(copies=False, one_file=False, kind='same', items=[
+        dict(path=os.path.join(P['PROJ'], 'CLAUDE.md'), text='MK-DUP 같은 줄 비밀'), dict(path=os.path.join(P['H'], '.claude', 'CLAUDE.md'), text='MK-DUP 같은 줄 비밀')]))
+    RS['review'] = dict(suggestions=[dict(type='merge', title='제안 제목', why='MK-WHY 이유', change='MK-WHY 바꿀 것', effect='e', lose='', undo='u',
+                                          quotes=[dict(file=(doc0 or {}).get('path') or os.path.join(P['H'], 'CLAUDE.md'), text='MK-QUOTE 기억 속 비밀')])], dropped=0, dropped_quotes=0, skipped=[])
+    old_home = os.environ.get('HOME')
+    os.environ['HOME'] = P['H']
+    try:
+        hn = report.render(copy.deepcopy(RS), out)
+        hs = report.render(copy.deepcopy(RS), out, share=True)
+        info = dict(getattr(report.render, 'share_info', {}) or {})
+        hp = report.render(copy.deepcopy(RS), out, share=True, hide_projects=True)
+    finally:
+        os.environ['HOME'] = old_home
+    marks = ('MK-PROMPT', 'MK-CMD', 'MK-QUOTE', 'MK-WHY', 'MK-DUP', UID)
+    cases.append(('R97', '공유용: 사람이 친 글·막힌 명령 원문·문서/기억 인용·Claude 제안 글·세션 번호를 하나도 넣지 않음(원본에는 있음 — 표식으로 확인)',
+                  all(m_ in hn for m_ in marks) and not any(m_ in hs for m_ in marks)))
+    if [m_ for m_ in marks if m_ in hs] or [m_ for m_ in marks if m_ not in hn]:
+        print('  R97 공유용에 남은 표식:', [m_ for m_ in marks if m_ in hs], '원본에 없는 표식:', [m_ for m_ in marks if m_ not in hn])
+    cases.append(('R98', '공유용: 홈 폴더 경로·사용자 이름이 든 경로를 남기지 않음(원본에는 있음), 진단서 파일 경로·세어 보기 명령도 넣지 않음',
+                  P['H'] in hn and P['H'] not in hs and '~/work/proj' in hs and '(사용자)' not in hs and out not in hs and 'class="recount"' not in hs and '<pre id="ho">' not in hs))
+    cases.append(('R99', '공유용 맨 위 띠: "공유용"과 가린 것·개수, 원본의 "혼자 보는 판" 경고 상자 없음, 가린 개수를 앱에 넘김(share_info)',
+                  'class="shareband"' in hs and '공유용' in hs and 'class="share"' not in hs and info.get('prompts', 0) >= 1 and info.get('commands', 0) >= 1 and info.get('paths', 0) >= 1 and 'sessions' in info))   # 세션 번호를 심은 막힘 글은 이제 통째로 가림(R125)
+    pn = os.path.basename(P['PROJ'])
+    cases.append(('R100', '다른 프로젝트 이름: 기본은 그대로, 체크하면 "프로젝트 A" 꼴로 바꿈(숫자·플러그인 이름은 그대로)',
+                  re.search(r'\b%s\b' % re.escape(pn), re.sub(r'<[^>]+>', ' ', hs)) is not None and re.search(r'\b%s\b' % re.escape(pn), re.sub(r'<[^>]+>', ' ', hp)) is None
+                  and '프로젝트 A' in hp and 'pl 플러그인' in hp))
+    cases.append(('R101', '공유용도 같은 결론·숫자(사람 세션 수·한눈에 결론)', ('사람 세션 %d개' % S['sessions']) in hs and 'id="sum"' in hs and hs.count('class="one"') == 1))
+    d102 = tempfile.mkdtemp(prefix='ad-share-')
+    jr = os.path.join(d102, 'result.json')
+    json.dump(RS, open(jr, 'w', encoding='utf8'), ensure_ascii=False)
+    env102 = dict(os.environ, HOME=P['H'])
+    p102 = subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), 'report.py'), jr, os.path.join(d102, 'index.html')], capture_output=True, text=True, env=env102)
+    sm102 = json.load(open(os.path.join(d102, 'summary.json'), encoding='utf8')) if os.path.exists(os.path.join(d102, 'summary.json')) else {}
+    shf = (sm102.get('share') or {}).get('file') or ''
+    shp = os.path.join(d102, shf) if shf else ''
+    txt102 = open(shp, encoding='utf8').read() if shp and os.path.exists(shp) else ''
+    mt102 = os.stat(os.path.join(d102, 'index.html')).st_mtime_ns
+    time.sleep(0.05)
+    p102b = subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), 'report.py'), '--share-only', '--hide-projects', jr, os.path.join(d102, 'index.html')], capture_output=True, text=True, env=env102)
+    sm102b = json.load(open(os.path.join(d102, 'summary.json'), encoding='utf8'))
+    txt102b = open(shp, encoding='utf8').read() if shp and os.path.exists(shp) else ''
+    cases.append(('R102', '진단서를 만들면 공유용도 따로 한 파일(진단서-공유용-날짜.html)로 쓰고 summary.json에 파일 이름·가린 개수, --share-only --hide-projects로 공유용만 다시(원본은 그대로)',
+                  p102.returncode == 0 and re.fullmatch(r'진단서-공유용-\d{4}-\d{2}-\d{2}\.html', shf or '') is not None and 'class="shareband"' in txt102 and not any(m_ in txt102 for m_ in marks)
+                  and (sm102.get('share') or {}).get('hidden', {}).get('prompts', 0) >= 1 and (sm102.get('share') or {}).get('hide_projects') is False
+                  and p102b.returncode == 0 and (sm102b.get('share') or {}).get('hide_projects') is True and '프로젝트 A' in txt102b and sm102b.get('one') == sm102.get('one')
+                  and 'MK-PROMPT' in open(os.path.join(d102, 'index.html'), encoding='utf8').read() and os.stat(os.path.join(d102, 'index.html')).st_mtime_ns == mt102))
+    cases.append(('R129', '공유하기 시트에 보일 "가릴 프로젝트 N개: 예…"(summary.json share.projects, 이 기간 작업 폴더 수 이상)',
+                  ((sm102.get('share') or {}).get('projects') or {}).get('n', 0) >= len({c for c in RS['scan']['cwds'] if c.startswith(P['H'] + '/')}) >= 1
+                  and os.path.basename(P['PROJ']) in (((sm102.get('share') or {}).get('projects') or {}).get('examples') or [])))
+    # ---- 회사 PC 진단서에서 찾은 것(2026-12-24): 쓰는 플러그인은 끄기 권장이 아니라 "검토"(사람 결정), 숫자 이름 잘림, 기억 이름 합쳐짐, 빈 효과 줄, 공유용 따로 실행 첫 글
+    f103 = first(h)
+    li103 = re.findall(r'<li[^>]*>.*?</li>', f103[f103.find('<div class="sh">할 일</div>'):], re.S)
+    usedn = R['scan']['uses'].get('plugin:pl', 0)
+    cases.append(('R103', '쓰는 플러그인(부른 기록 있음)은 "끄기(권장)"가 아니라 "검토": 몇 번 불렀는지·무엇을 불렀는지, 도움이 되면 그대로라는 말(전제: pl을 부른 기록이 있음)',
+                  usedn > 0 and bool(li103) and '(권장)' not in li103[0] and '검토' in li103[0] and ('%d번 부름' % usedn) in li103[0] and 'pl:a' in li103[0] and '도움이 되면 그대로' in li103[0]
+                  and '플러그인 끄기 (전부)' not in h))
+    R104 = copy.deepcopy(R)
+    R104['scan']['uses'] = {k: v for k, v in R104['scan']['uses'].items() if k != 'plugin:pl'}
+    R104['scan'].setdefault('use_items', {}).pop('plugin:pl', None)
+    for x in R104['structure']['plugins']:
+        if x['name'] == 'pl':
+            x['uses'] = 0
+    h104 = report.render(R104, out)
+    f104 = first(h104)
+    li104 = re.findall(r'<li[^>]*>.*?</li>', f104[f104.find('<div class="sh">할 일</div>'):], re.S)
+    cases.append(('R104', '안 쓰는 플러그인(부른 기록 0)만 "끄기(권장)"', bool(li104) and '(권장)' in li104[0] and '검토' not in li104[0]))
+    R105 = copy.deepcopy(R)
+    for hh in R105['structure']['hook_list']:
+        if hh['plugin'] == 'pl':
+            hh['runs'] = dict(hh['runs'], runs=0, ms=0, days={})
+    R105['rx'] = [x for x in R105['rx'] if not (x['kind'] == 'block' and any('/pl/' in f for f in x.get('found_in') or []))]
+    h105 = report.render(R105, out)
+    cases.append(('R105', '훅이 돌지 않은 플러그인이면 효과 줄에 "−0초"·"훅 0개" 같은 빈 줄을 쓰지 않음', '−0초' not in first(h105) and '훅 0개' not in first(h105) and '0.0분' not in first(h105)))
+    trust106 = (re.search(r'아래 숫자 \d+개\((.*?)\)는 직접 세어 볼 수 있습니다', h, re.S) or re.search('(x)', 'x')).group(1)
+    cases.append(('R106', '믿을 근거의 숫자 이름은 따옴표가 짝이 맞고(중간에 안 잘림), 다시 쓰게 한 횟수는 어느 훅인지 이름이 붙음',
+                  trust106.count('“') == trust106.count('”') and trust106.count('“') >= 1 and ('다시 쓰게 한 횟수' not in trust106 or re.search(r'“[^”]+” 훅이 답을 다시 쓰게 한 횟수', trust106) is not None)))
+    R107 = copy.deepcopy(R)
+    cfg = R107['read']['config']
+    for nm in ('a-api', 'b-api'):
+        cwd = os.path.join(P['H'], 'work', nm)
+        enc = re.sub(r'[^A-Za-z0-9]', '-', cwd)
+        mp = os.path.join(cfg, 'projects', enc, 'memory', 'MEMORY.md')
+        R107['scan']['cwds'] = list(R107['scan']['cwds']) + [cwd]
+        R107['content']['docs'].append(dict(path=mp, kind='기억', load='always', chars=50, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+        R107['scan']['start_docs'][mp] = dict(type='AutoMem', chars=50, sessions=1)
+    h107 = report.render(R107, out)
+    cases.append(('R107', '기억 이름은 실제 작업 폴더 이름으로(a-api·b-api가 "api" 하나로 합쳐지지 않음)', '기억 · a-api' in h107 and '기억 · b-api' in h107 and '기억·a-api/MEMORY.md' in h107))
+    RS2 = copy.deepcopy(RS)
+    RS2['rx'] = list(RS2['rx']) + [dict(kind='auto', title='MK-AUTO 요청 #1 ITSM-1234 회사 API 고쳐 줘', count=7, found_in=[], by_project=[], recent=[], note='', limits='')]
+    old_home = os.environ.get('HOME')
+    os.environ['HOME'] = P['H']
+    try:
+        hn2 = report.render(copy.deepcopy(RS2), out)
+        hs2 = report.render(copy.deepcopy(RS2), out, share=True)
+    finally:
+        os.environ['HOME'] = old_home
+    cases.append(('R108', '공유용: 프로그램이 Claude에 보낸 "따로 실행 첫 글"도 넣지 않음(원본에는 있음)', 'MK-AUTO' in hn2 and 'MK-AUTO' not in hs2 and any(x['kind'] == 'auto' for x in RS2['rx'])))
+    PS109 = R['scan']['start_size']['per_source']; LS109 = R['scan']['start_size'].get('list_sessions') or 0
+    part109 = [k for k, v in PS109.items() if v.get('skills') and v.get('sessions', LS109) < LS109]
+    s1_109 = h[h.find('어디서 오나'):h.find('어디서 오나') + 3000]
+    cases.append(('R109', '1절 "어디서 오나" 막대: 일부 세션에만 실린 출처는 "실린 세션 n/N"을 붙임(전제: 그런 출처가 있음), 막대 기준을 밝힘',
+                  bool(part109) and all(('%d/%d 세션' % (PS109[k]['sessions'], LS109)) in s1_109 for k in part109) and '실린 세션에서의 가운데 값' in s1_109))
+    R110 = copy.deepcopy(R)
+    dd = os.path.join(P['PROJ'], 'CLAUDE.md'); de = os.path.join(P['H'], '.claude', 'CLAUDE.md')
+    R110['content']['dups'] = [dict(copies=False, one_file=True, kind='same', items=[dict(path=dd, text='반복 %d' % i), dict(path=dd, text='반복 %d' % i)]) for i in range(3)] + [
+        dict(copies=False, one_file=False, kind='same', items=[dict(path=dd, text='겹친 줄'), dict(path=de, text='겹친 줄')])]
+    h110 = report.render(R110, out)
+    f110 = first(h110)
+    cases.append(('R110', '같은 줄: 할 일에는 여러 파일에 걸친 묶음만 세고(1묶음), 한 파일 안 반복(3묶음)은 따로 적음', '같은 줄 1묶음' in f110 and '한 파일 안 반복 3묶음' in h110))
+    report.render(copy.deepcopy(R51b), out)
+    sm111 = dict(getattr(report.render, 'summary', {}) or {})
+    eff111 = sm111.get('eff') or []
+    cases.append(('R111', '앱 홈 "오늘의 결론"에 넘길 것: 배지·결론·효과 줄(이름·값·출처, 진단서 첫 화면과 같은 줄)·할 일',
+                  sm111.get('badge') in ('정리 권장', '검토할 것', '크게 고칠 곳 없음') and bool(sm111.get('one')) and [x.get('k') for x in eff111][:1] == ['사용량']
+                  and eff111[-1].get('k') == '잃는 것' and all(x.get('v') for x in eff111) and any('−30%' in x.get('v', '') and x.get('src') == '실측' for x in eff111) and len(sm111.get('todo') or []) >= 2))
+    # ---- 3단계 검증 뒤 고침(사람 승인 기준표 2026-12-24)
+    cases.append(('R120', '원본 맨 위 경고 상자: 공유용 파일(진단서-공유용-날짜.html)과 앱 공유하기를 안내, "다음 버전" 말 없음',
+                  'class="share"' in h and '진단서-공유용-' in h.split('class="share"')[1][:600] and '앱 › 공유하기' in h and '다음 버전의 공유용' not in h))
+    DOT = os.path.join(os.path.dirname(P['H']), 'john.doe')
+    enc_ = lambda x: re.sub(r'[^A-Za-z0-9]', '-', x)
+    js121 = json.dumps(RS, ensure_ascii=False).replace(enc_(P['H']), enc_(DOT)).replace(P['H'], DOT)
+    R121 = json.loads(js121)
+    mp121 = os.path.join(DOT, '.claude', 'projects', enc_(os.path.join(DOT, 'work', 'proj')), 'memory', 'MEMORY.md')   # 기억 폴더 이름 꼴(-Users-john-doe-…)
+    R121['content']['docs'].append(dict(path=mp121, kind='기억', load='always', chars=50, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+    R121['scan']['start_docs'][mp121] = dict(type='AutoMem', chars=50, sessions=1)
+    old_home = os.environ.get('HOME'); os.environ['HOME'] = DOT
+    try:
+        hn121 = report.render(copy.deepcopy(R121), out)
+        hs121 = report.render(copy.deepcopy(R121), out, share=True)
+    finally:
+        os.environ['HOME'] = old_home
+    if not ('john.doe' in hn121 and 'john-doe' in hn121 and 'john' not in hs121):
+        print('  R121', 'john.doe' in hn121, 'john-doe' in hn121, re.findall(r'.{30}john.{20}', hs121)[:3])
+    cases.append(('R121', '사용자 이름에 점이 들어도(john.doe) 공유용에 이름이 남지 않음 — 폴더 이름 꼴(john-doe)도(전제: 원본에는 둘 다 있음)',
+                  'john.doe' in hn121 and 'john-doe' in hn121 and 'john' not in hs121))
+    tagbal = lambda d: all(len(re.findall(r'<%s[\s>]' % t, d)) == d.count('</%s>' % t) for t in ('div', 'details', 'table', 'section'))
+    cases.append(('R122', '공유용·원본 모두 태그 짝이 맞음(div·details·table·section)', tagbal(hs) and tagbal(hn) and tagbal(hp)))
+    R123 = copy.deepcopy(RS)
+    W = os.path.join(P['H'], 'work')
+    R123['scan']['cwds'] = list(R123['scan']['cwds']) + [os.path.join(W, 'MKPROJ', 'docs'), os.path.join(W, 'MKPROJ', 'src'), os.path.join(W, 'main')]
+    mp123 = os.path.join(P['H'], '.claude', 'projects', enc_(os.path.join(W, 'MKMEMONLY')), 'memory', 'MEMORY.md')
+    dp123 = os.path.join(W, 'MKPROJ', 'docs', 'CLAUDE.md')   # 하위 폴더 세션의 프로젝트 문서(경로가 진단서에 나옴)
+    R123['content']['docs'].append(dict(path=dp123, kind='프로젝트', load='always', chars=40, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+    R123['scan']['start_docs'][dp123] = dict(type='Project', chars=40, sessions=1)
+    R123['content']['docs'].append(dict(path=mp123, kind='기억', load='always', chars=50, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+    R123['scan']['start_docs'][mp123] = dict(type='AutoMem', chars=50, sessions=1)
+    os.environ['HOME'] = P['H']
+    try:
+        hs123 = report.render(copy.deepcopy(R123), out, share=True)
+        hp123 = report.render(copy.deepcopy(R123), out, share=True, hide_projects=True)
+        pinfo123 = dict(getattr(report.render, 'share_info', {}) or {})
+    finally:
+        os.environ['HOME'] = old_home
+    tx123 = re.sub(r'<[^>]+>', ' ', hp123)
+    cases.append(('R123', '프로젝트 이름 가리기: 홈 아래 경로를 통째로("~/프로젝트 A/…") — 하위 폴더에서 연 프로젝트(MKPROJ)·기억 폴더에만 있는 것(MKMEMONLY)도, 폴더 이름이 main이어도 태그는 그대로(전제: 기본 공유용엔 이름이 있음)',
+                  'MKPROJ' in hs123 and 'MKMEMONLY' in hs123 and 'MKPROJ' not in hp123 and 'MKMEMONLY' not in hp123 and '~/프로젝트 ' in hp123
+                  and hp123.count('<main') == hs123.count('<main') and tagbal(hp123) and pinfo123.get('projects', 0) >= 3 and not re.search(r'~/work/main\b', tx123)))
+    h124 = report.render(copy.deepcopy(R51b), out)
+    sm124 = dict(getattr(report.render, 'summary', {}) or {})
+    one124 = re.search(r'<div class="one">.*?</div>', h124, re.S).group(0)
+    card124 = h124[h124.find('id="opt1"'):h124.find('id="opt1"') + 4000]
+    pr124 = (re.search(r'<pre id="ho">(.*?)</pre>', h124, re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R124', '쓰는 플러그인 + 실측: 결론 한 줄(앱 홈 포함)은 끄기를 권하지 않고 "직접 판단", 카드에 부르던 기능·"도움이 되면 그대로", 붙여 넣을 글도 검토, "검토(검토)" 없음(전제: 부른 기록·실측 있음)',
+                  R51b['scan']['uses'].get('plugin:pl', 0) > 0 and bool(R51b.get('measure')) and '꺼도 효과가 가장 큽니다' not in one124 and '직접 판단' in one124
+                  and '꺼도 효과가 가장 큽니다' not in sm124.get('one', 'x') and '직접 판단' in sm124.get('one', '') and '부르던 기능' in card124 and '도움이 되면 그대로' in card124 and '끄면 줄어드는 것' in card124 and '기대 효과' not in card124[:card124.find('id="opt2"') if 'id="opt2"' in card124 else 4000]
+                  and '검토' in pr124 and '검토(검토)' not in h124 and not any('검토(검토)' in t for t in sm124.get('todo') or [])))
+    RS125 = copy.deepcopy(RS)
+    for hh in RS125['structure']['hook_list']:
+        hh['command'] = hh['command'] + ' --key MK-HOOKCMD'
+    for x in RS125['rx']:
+        if x['kind'] in ('answer', 'answer_block'):
+            x['title'] = 'MK-HOOKSAY ' + x['title']; x['sample'] = 'MK-HOOKSAY 예문'
+        if x['kind'] == 'block':
+            x['title'] = 'MK-HOOKSAY ' + x['title']
+    os.environ['HOME'] = P['H']
+    try:
+        hn125 = report.render(copy.deepcopy(RS125), out)
+        hs125 = report.render(copy.deepcopy(RS125), out, share=True)
+    finally:
+        os.environ['HOME'] = old_home
+    kinds125 = {x['kind'] for x in RS125['rx']}
+    cases.append(('R125', '공유용: 훅 명령 원문과 훅이 낸 글(막힘 글·다시 쓰게 한 글·예문)을 가림, 원본에는 있음(전제: 막힘·다시 쓰게 함이 있음)',
+                  {'block', 'answer_block'} <= kinds125 and 'MK-HOOKSAY 예문' in hn125 and 'MK-HOOKCMD' in hn125 and 'MK-HOOKSAY' in hn125 and 'MK-HOOKCMD' not in hs125 and 'MK-HOOKSAY' not in hs125))
+    R126b = copy.deepcopy(R)
+    R126b['structure']['plugins'] = [x for x in R126b['structure']['plugins'] if x['name'] == 'pl']
+    R126b['structure']['mcp'] = []
+    R126b['rx'] = [x for x in R126b['rx'] if x['kind'] != 'idle' or x['source'] == 'plugin:pl']
+    report.render(R126b, out)
+    sm126 = dict(getattr(report.render, 'summary', {}) or {})
+    report.render(copy.deepcopy(R104), out)
+    sm126u = dict(getattr(report.render, 'summary', {}) or {})
+    cases.append(('R126', '배지: 쓰는 플러그인만 있으면 "검토할 것", 안 쓰는 플러그인이면 "정리 권장"', sm126.get('badge') == '검토할 것' and sm126u.get('badge') == '정리 권장'))
+    R126c = copy.deepcopy(R104)   # 안 쓰는 큰 플러그인 하나뿐(다른 안 쓰는 항목 없음)
+    R126c['rx'] = [x for x in R126c['rx'] if x['kind'] != 'idle' or x['source'] == 'plugin:pl']
+    report.render(R126c, out)
+    cases.append(('R138', '배지: 안 쓰는 큰 플러그인 하나만 있어도 "정리 권장"(전제: 다른 안 쓰는 항목이 없음)', dict(report.render.summary).get('badge') == '정리 권장' and not [x for x in R126c['rx'] if x['kind'] == 'idle' and x['source'] != 'plugin:pl']))
+    if sm126.get('badge') != '검토할 것':
+        print('  R126 배지:', sm126.get('badge'), sm126.get('todo'))
+    R127 = copy.deepcopy(R74)
+    base127 = copy.deepcopy(R127['scan']['listing_series'][0])
+    same127 = []
+    for sh_, nn_ in ((10, 5), (20, 7), (60, 30)):   # 같은 날 목록 셋: 몫 10·20·60%, 이름만 5·7·30
+        x_ = copy.deepcopy(base127); x_['chars'] = 1000; x_['by_source'] = {'plugin:pl': sh_ * 10}; x_['name_only'] = nn_
+        same127.append(x_)
+    R127['scan']['listing_series'] = [x_ for x_ in R127['scan']['listing_series'] if x_['day'] != base127['day']] + same127
+    import datetime as _dt127
+    prev127 = []
+    for k_, sh_, nn_ in ((1, 60, 30), (2, 10, 5)):   # 앞의 이웃한 두 날: 목록 하나씩(60%·30개, 10%·5개) — 기간 끝 날에는 목록이 없음
+        x_ = copy.deepcopy(same127[0]); x_['day'] = (_dt127.date.fromisoformat(base127['day']) - _dt127.timedelta(days=k_)).isoformat()
+        x_['by_source'] = {'plugin:pl': sh_ * 10}; x_['name_only'] = nn_
+        prev127.append(x_)
+    R127['scan']['listing_series'] = prev127 + same127
+    ndays127 = len({x_['day'] for x_ in R127['scan']['listing_series']})
+    c5_127 = (re.search(r'<figure class="ch c5">.*?</figure>', report.render(R127, out), re.S) or re.search('x', 'x')).group(0)
+    import diagnose as _D127
+    end127 = _D127.local_day(R74['scan']['end'])[5:]
+    def apart127(c_):   # 점의 지름·네모의 너비만큼 떨어졌나
+        ds = sorted((float(x_), 2 * float(r_)) for x_, r_ in re.findall(r'class="sdot" cx="([\d.]+)" cy="[\d.]+" r="([\d.]+)"', c_))
+        sq = sorted((float(x_), float(w_)) for x_, w_ in re.findall(r'class="ndot" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"', c_))
+        return len(ds), len(sq), all(b_[0] - a_[0] >= a_[1] for g_ in (ds, sq) for a_, b_ in zip(g_, g_[1:]))
+    # 점과 선이 값 자리에 있나: 앞 두 날의 점(60%·10%)이 곧 그날 범위 선의 두 끝, 가운데 값(20%·7개)은 그 사이 비율대로
+    def placed127(dot, line, frac):
+        ys = [y_ for _, y_ in sorted(dot)]; near = lambda a_, b_: abs(a_ - b_) < 0.2
+        return len(ys) == 3 and len(line) == 1 and near(min(line[0]), ys[1]) and near(max(line[0]), ys[0]) and near(ys[2], ys[0] - frac * (ys[0] - ys[1])) and ys[0] - ys[1] > 5
+    nums = lambda pat: [tuple(float(v_) for v_ in m_) for m_ in re.findall(pat, c5_127)]
+    place127 = (placed127(nums(r'class="sdot" cx="([\d.]+)" cy="([\d.]+)"'), nums(r'class="srange" x1="[\d.]+" y1="([\d.]+)" x2="[\d.]+" y2="([\d.]+)"'), 0.2)
+                and placed127([(x_, y_ + h_ / 2) for x_, y_, h_ in nums(r'class="ndot" x="([\d.]+)" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"')], nums(r'class="nrange" x1="[\d.]+" y1="([\d.]+)" x2="[\d.]+" y2="([\d.]+)"'), 0.08))
+    noend127 = _D127.local_day(R127['scan']['end']) not in {x_['day'] for x_ in R127['scan']['listing_series']}
+    R127l = copy.deepcopy(R127); R127l['scan']['begin'] = '2026-09-22T00:00:00.000Z'   # 90일 기간
+    l127 = (re.search(r'<figure class="ch c5">.*?</figure>', report.render(R127l, out), re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R127', '날짜별 변화 그림: 가로축이 기간 끝 날짜까지, 하루에 점 하나(가운데 값 20%·7개)와 범위 선(10~60%·5~30개), 이웃한 날 점끼리 지름만큼 떨어짐(30일·90일), 표에는 목록마다 한 줄점과 선이 값 자리에 있음(전제: 같은 날 목록 셋, 기간 끝 날에는 목록 없음)',
+                  noend127 and place127 and (end127 + '</text>') in c5_127 and ndays127 == 3 and apart127(c5_127) == (ndays127, ndays127, True) and '09-2' in l127 and apart127(l127) == (ndays127, ndays127, True)
+                  and '가운데 20%' in c5_127 and '10~60%' in c5_127 and '가운데 7개' in c5_127 and '5~30개' in c5_127 and c5_127.count('class="srange"') == 1 and c5_127.count('class="nrange"') == 1
+                  and c5_127.count('<tr>') == 1 + len(R127['scan']['listing_series'])))
+    R128 = copy.deepcopy(R)
+    R128['scan']['use_items']['plugin:pl'] = dict([('?', 50)] + [('pl:k%d' % i, 10 - i) for i in range(4)])
+    h128 = report.render(R128, out)
+    cases.append(('R128', '부른 기능 목록은 "?"를 뺀 뒤 3개(pl:k0·k1·k2)', all(('pl:k%d' % i) in first(h128) for i in range(3)) and '? 50번' not in h128))
+    # ---- 재검증 1회차 뒤(사람 결정 2026-12-24): 공유용은 그리기 전에 자료에서 가림
+    def at_home(base, home, **kw):
+        """자료의 홈을 다른 이름으로 바꿔(폴더 꼴 -Users-…도) 그 홈으로 그린다"""
+        r_ = json.loads(json.dumps(base, ensure_ascii=False).replace(enc_(P['H']), enc_(home)).replace(P['H'], home))
+        fn = kw.pop('fn', None)
+        if fn:
+            fn(r_, home)
+        old = os.environ.get('HOME'); os.environ['HOME'] = home
+        try:
+            return report.render(copy.deepcopy(r_), out, **kw), r_
+        finally:
+            os.environ['HOME'] = old
+
+    def add_doc(r_, cwd, doc=None, mem=True):
+        r_['scan']['cwds'] = list(r_['scan']['cwds']) + [cwd]
+        cfg_ = r_['read']['config']
+        for pth, kd, ty in ([(doc or os.path.join(cwd, 'CLAUDE.md'), '지시 문서', 'Project')] + ([(os.path.join(cfg_, 'projects', enc_(cwd), 'memory', 'MEMORY.md'), '기억', 'AutoMem')] if mem else [])):
+            r_['content']['docs'].append(dict(path=pth, kind=kd, load='always', chars=50, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+            r_['scan']['start_docs'][pth] = dict(type=ty, chars=50, sessions=1)
+
+    plain_ = lambda d: html.unescape(d)
+    bad131, pre131 = [], []
+    for u131 in ('john.doe', 'kim_lee', 'minsu', '홍길동', 'Hong Gil'):
+        def names131(r_, home, u=u131):
+            for f_ in (u + '.github.io', u + '-notes', 'my_' + u, u + '2', u.upper() + '-x', re.sub(r'[\W_]', '-', u) + '-old', re.sub(r'[\W_]', '_', u) + 'x', re.sub(r'[\W_]', '', u)):
+                add_doc(r_, os.path.join(home, 'work', f_))
+        home131 = os.path.join(os.path.dirname(P['H']), u131)
+        look = re.compile('[^A-Za-z0-9]?'.join(re.escape(x_) for x_ in re.split(r'[^\w]|_', u131)), re.I)
+        o131, _r = at_home(RS, home131, fn=names131)
+        if len(look.findall(plain_(o131))) < 10:
+            pre131.append(u131)
+        for hide_ in (False, True):
+            d_, _r = at_home(RS, home131, fn=names131, share=True, hide_projects=hide_)
+            left = [plain_(d_)[max(0, m_.start() - 25):m_.end() + 15] for m_ in look.finditer(plain_(d_))]
+            if left:
+                bad131.append((u131, hide_, left[:3]))
+    if bad131 or pre131:
+        print('  R131', bad131[:4], '전제 안 됨:', pre131)
+    cases.append(('R131', '사용자 이름이 폴더 이름에 섞여도(이름.github.io·이름-notes·my_이름·이름2·대문자·점과 밑줄을 줄표로 바꾼 꼴·붙여 쓴 꼴) 공유용에 남지 않음 — 이름 5가지, 가리기 켬·끔(전제: 원본에는 10곳 이상)', not bad131 and not pre131))
+
+    def shapes132(r_, home):
+        w_ = os.path.join(home, 'work')
+        add_doc(r_, os.path.join(w_, 'ZSUB', 'packages', 'api'), doc=os.path.join(w_, 'ZSUB', 'CLAUDE.md'))   # 하위 폴더에서 열고 상위 지시 문서가 읽힘
+        add_doc(r_, os.path.join(w_, 'R&D-ZAMP')); add_doc(r_, os.path.join(w_, 'Q7')); add_doc(r_, os.path.join(w_, "ZQ'uo te"))
+        add_doc(r_, '/Volumes/ZDISK/ZOUT'); add_doc(r_, '/opt/ZOPT/app')
+        add_doc(r_, os.path.join(w_, 'ZDEEP'), doc=os.path.join(w_, 'ZDEEP', 'ZINNER', 'ZLEAF', 'CLAUDE.md'))
+        for n_ in ('main', 'body', 'table', 'details', 'function', 'color', 'Claude', 'skill', 'docs', 'pl'):
+            add_doc(r_, os.path.join(home, n_))
+        cfg_ = r_['read']['config']
+        r_['content']['docs'].append(dict(path=os.path.join(cfg_, 'skills', 'docs', 'SKILL.md'), kind='skill', load='on_demand', chars=70, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+        m_ = os.path.join(cfg_, 'projects', enc_(os.path.join(w_, 'ZDEEP')), 'memory', 'project_ZDEEP_note.md')   # 기억 파일 이름에 프로젝트 이름
+        r_['content']['docs'].append(dict(path=m_, kind='기억', load='on_demand', chars=60, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+        r_['structure']['files'][m_] = dict(kind='기억', modified='2026-12-01')
+        r_['notices'] = list(r_.get('notices') or []) + ['읽지 못한 파일: %s/ZDEEP/x.txt, /Volumes/ZDISK/ZOUT/y.txt, /srv/ZETC/ZDATA/z.txt, /usr/local/bin/toolx' % w_]
+    o132, r132 = at_home(RS, P['H'], fn=shapes132)
+    s132, _r = at_home(RS, P['H'], fn=shapes132, share=True)
+    p132, _r = at_home(RS, P['H'], fn=shapes132, share=True, hide_projects=True)
+    names132 = ('ZSUB', 'ZAMP', 'Q7', 'ZQ', 'ZDISK', 'ZOUT', 'ZOPT', 'ZDEEP', 'ZINNER', 'ZLEAF', 'ZETC', 'ZDATA')
+    left132 = {n_: plain_(p132)[max(0, plain_(p132).find(n_) - 40):plain_(p132).find(n_) + 20] for n_ in names132 if n_ in plain_(p132)}
+    if left132:
+        print('  R132', left132)
+    cases.append(('R132', '프로젝트 가리기: 상위 폴더·&·따옴표·두 글자·홈 밖(/Volumes·/opt)·하위 폴더·기억 파일 이름·알림 글 어디에도 이름이 없음(title 속성 포함, 전제: 원본에는 모두 있음)',
+                  all(n_ in plain_(o132) for n_ in names132) and not left132 and '/usr/local/bin/toolx' in p132))
+    block = lambda d, t: re.findall(r'<%s[\s>].*?</%s>' % (t, t), d, re.S)
+    svgless = lambda d: re.findall(r'<(?!/)([a-z0-9]+)', d)
+    twice = re.findall(r'프로젝트 [A-Z0-9]+[^<"]{0,3}/프로젝트 [A-Z0-9]+', p132)
+    c133 = dict(style=block(p132, 'style') == block(o132, 'style'), script=block(p132, 'script') == block(o132, 'script'), h1=block(p132, 'h1') == block(o132, 'h1'),
+                h2=block(p132, 'h2') == block(s132, 'h2'), tags=sorted(x_ for x_ in svgless(p132) if x_ != 'text') == sorted(x_ for x_ in svgless(s132) if x_ != 'text'), skill='skills/docs/SKILL.md' in s132 and 'skills/docs/' not in p132, twice=not twice, plug='pl 플러그인' in p132)
+    if not all(c133.values()):
+        print('  R133', c133, twice[:3])
+    cases.append(('R133', '프로젝트 가리기: 폴더 이름이 main·body·details·function·Claude·skill·docs여도 꾸밈·스크립트·제목·태그 수가 그대로, 같은 이름의 플러그인은 그대로(계정 skill skills/docs/는 기본 공유용에서만 그대로), "프로젝트 G/프로젝트 G"처럼 겹치지 않음', all(c133.values())))
+    num_ = lambda d: re.findall(r'\d[\d,.]*', re.sub(r'프로젝트 [A-Z0-9]+|폴더 \d+|파일 \d+|이름 \d+|기억 \d+|세션 \d+', '', re.sub(r'<[^>]+>', ' ', d.split('id="sum"')[1].split('부록 — ')[0])))
+    cases.append(('R134', '가려도 "한눈에"의 숫자는 공유용 기본 판과 같고, 문서 줄 수·그림 점 수도 같음(가린 이름이 겹쳐 합쳐지지 않음)',
+                  num_(p132) == num_(s132) and len(num_(p132)) > 10 and p132.count('<tr') == s132.count('<tr') and p132.count('<circle') == s132.count('<circle')))
+
+    def hooks135(r_, home):
+        hl = r_['structure']['hook_list']
+        mine_ = [x_ for x_ in hl if x_['plugin'] == 'pl']
+        own_ = [x_ for x_ in hl if not x_['plugin']]
+        own_[0].update(command='python3 /opt/h/notify.py SECRETkey123', status='')
+        own_[1].update(command='bash /opt/h/ping.sh', status='ZSTATUS 상태 글', matcher='Bash(SECRETcond)')
+        own_[2].update(matcher='Edit|Write', event='PreToolUse', command='bash /opt/h/gate.sh --x', status='')
+        mine_[0].update(command='node "${CLAUDE_PLUGIN_ROOT}/guard.js" SECRETkey456', status='')
+        mine_[0]['runs'] = dict(mine_[0]['runs'], runs=99)
+        mine_[1].update(command='SECRETcmd789 --x', status='ZSTATUS2')
+        mine_[1]['runs'] = dict(mine_[1]['runs'], runs=98)
+        r_['rx'].append(dict(copy.deepcopy(next(x_ for x_ in r_['rx'] if x_['kind'] == 'block')), title='ZBLOCK', found_in=['/opt/h/gate.sh']))
+        r_['rx'].append(dict(kind='auto', title='ZAUTO 첫 글', count=7, found_in=[os.path.join(next(x_ for x_ in r_['structure']['plugins'] if x_['name'] == 'pl')['paths'][0], 'a.js')], by_project=[], recent=[], note='', limits=''))
+    o135, _r = at_home(RS, P['H'], fn=hooks135)
+    left135 = []
+    blk135 = [o135.count('막힘 문구가 이 스크립트에 있음')]
+    masked135 = report.ShareMask(_r, True, P['H']).apply(_r)['structure']['hook_list']
+    left135 += [m_ for m_ in ('SECRET', 'ZSTATUS') if m_ in json.dumps(masked135, ensure_ascii=False)]
+    for hide_ in (False, True):
+        s135, _r = at_home(RS, P['H'], fn=hooks135, share=True, hide_projects=hide_)
+        blk135.append(s135.count('막힘 문구가 이 스크립트에 있음'))
+        left135 += [m_ for m_ in ('SECRETkey123', 'SECRETkey456', 'SECRETcmd789', 'SECRETcond', 'ZSTATUS', 'ZAUTO', 'ZBLOCK') if m_ in s135] + ['%s 없음' % m_ for m_ in ('>notify<', 'guard 99번', '>ping<', 'Edit|Write') if m_ not in s135]
+    card135 = o135[o135.find('id="opt1"'):o135.find('id="opt2"')]
+    if left135 or not blk135[0] or len(set(blk135)) != 1:
+        print('  R135', left135, blk135)
+    cases.append(('R135', '공유용 훅 이름은 스크립트 파일 이름만: 명령 끝 인자(영문·숫자 열쇠)·사람이 적은 상태 글·조건 글·스크립트 없는 명령·개선안 카드의 따로 실행 첫 글이 없음(전제: 원본의 훅 표와 개선안 카드에는 있음), 훅의 "막힘 문구가 이 스크립트에 있음"은 원본과 같은 수',
+                  not left135 and blk135[0] >= 1 and len(set(blk135)) == 1 and all(m_ in o135 for m_ in ('SECRETkey123', 'SECRETkey456', 'SECRETcmd789', 'SECRETcond', 'ZSTATUS')) and 'ZAUTO' in card135 and 'ZSTATUS2' in card135))
+    d136 = tempfile.mkdtemp(prefix='ad-share0-')
+    j136 = os.path.join(d136, 'result.json'); json.dump(RS, open(j136, 'w', encoding='utf8'), ensure_ascii=False)
+    report.main([j136, os.path.join(d136, 'index.html')])
+    before136 = {f_: open(os.path.join(d136, f_), encoding='utf8').read() for f_ in os.listdir(d136)}
+    real_render = report.render
+    def broken(*a_, **k_):
+        raise RuntimeError('일부러 낸 그리기 실패')
+    err136 = ''
+    report.render = broken
+    try:
+        report.main(['--share-only', '--hide-projects', j136, os.path.join(d136, 'index.html')])
+    except RuntimeError as ex_:
+        err136 = str(ex_)
+    finally:
+        report.render = real_render
+    after136 = {f_: open(os.path.join(d136, f_), encoding='utf8').read() for f_ in os.listdir(d136)}
+    cases.append(('R136', '공유용을 다시 만들다 그리기가 실패하면 있던 파일이 그대로 남음(0바이트가 되지 않음, 전제: 실제로 실패함)', '일부러' in err136 and before136 == after136 and any('공유용' in f_ and len(t_) > 1000 for f_, t_ in before136.items())))
+
+    def memonly(r_, home):
+        r_['scan']['cwds'], r_['scan']['session_cwds'] = [], []
+        r_['structure']['projects'] = []
+        cfg_ = r_['read']['config']
+        r_['content']['docs'] = [dict(path=os.path.join(cfg_, 'projects', enc_(os.path.join(home, 'work', n_)), 'memory', 'MEMORY.md'), kind='기억', load='always', chars=50, comment_chars=0, units=0, cond_units=0, cond_chars=0) for n_ in ('m1', 'm2', 'm3', 'm4')]
+        r_['structure']['files'] = {}
+        r_['scan']['start_docs'] = {}
+    _h, r137 = at_home(RS, P['H'], fn=memonly)
+    old_home = os.environ.get('HOME'); os.environ['HOME'] = P['H']
+    try:
+        pj137 = report.share_projects(r137)
+        pj129 = report.share_projects(RS)
+    finally:
+        os.environ['HOME'] = old_home
+    want129 = {enc_(c_) for c_ in list(RS['scan']['cwds']) + list(RS['scan'].get('session_cwds') or []) + [q_['cwd'] for q_ in RS['structure']['projects']] if c_ not in (P['H'], '/')}
+    want129 |= {m_.group(1) for x_ in list(RS['structure']['files']) + [d_['path'] for d_ in RS['content']['docs']] + list(RS['scan']['start_docs']) for m_ in [re.search(r'/projects/(-[^/]+)/', x_)] if m_ and m_.group(1) != enc_(P['H'])}
+    if pj129['n'] != len(want129) or pj137['n'] != 4:
+        print('  R137', pj129, len(want129), pj137)
+    cases.append(('R137', '가릴 프로젝트 수가 정확히 맞고(많지도 적지도 않게), 기억 폴더에서만 아는 프로젝트도 예가 비지 않음', pj129['n'] == len(want129) >= 1 and pj137['n'] == 4 and pj137['examples'] == ['work-m1', 'work-m2', 'work-m3']))
+    # 사람 결정 2026-12-24(재검증 2회차 뒤): 프로젝트 가리기 판에서는 직접 만든 규칙·agent·명령·skill 이름을 비교하지 않고 모두 번호로
+    own141 = ['rules/ZR1.md', 'rules/sub/ZR2.md', 'agents/ZA1.md', 'agents/ZA2-bot.md', 'commands/ZC1.md', 'commands/zns/ZC2.md', 'skills/ZS1/SKILL.md', 'skills/ZS2/SKILL.md', 'skills/ZS1/ref/ZREF.md', 'skills/synced/u1/ZSYN/SKILL.md', 'zother/ZO.md', 'worktrees/ZWT/CLAUDE.md']
+    def own_docs(r_, home):
+        for b_ in (r_['read']['config'], os.path.join(home, 'work', 'ZPROJ', '.claude')):
+            for x_ in own141:
+                k_ = {'r': '지시 문서', 'a': 'agent', 'c': '명령', 's': 'skill'}.get(x_[0], '지시 문서')
+                r_['content']['docs'].append(dict(path=os.path.join(b_, x_), kind=k_, load='always', chars=50, comment_chars=0, units=0, cond_units=0, cond_chars=0))
+                r_['structure']['files'][os.path.join(b_, x_)] = dict(kind=k_, modified='2026-12-01')
+        r_['scan']['cwds'] = list(r_['scan']['cwds']) + [os.path.join(home, 'work', 'ZPROJ')]
+        r_['structure']['projects'].append(dict(copy.deepcopy(r_['structure']['projects'][0]), cwd=os.path.join(home, 'work', 'ZPROJ')))   # 엔진은 문서가 있는 작업 폴더를 여기에도 넣음
+        r_['notices'] = list(r_.get('notices') or []) + ['못 읽음: ' + ', '.join(os.path.join(b_, x_) for x_ in own141 for b_ in (r_['read']['config'], os.path.join(home, 'work', 'ZPROJ', '.claude')))]
+        r_['structure']['hook_list'][0].update(command='bash ~/.claude/hooks/ZPROJgate.sh', status='')
+        r_['structure']['hook_list'][1].update(command='bash ~/.claude/hooks/plainhook.sh', status='')
+    o141, r141 = at_home(RS, P['H'], fn=own_docs)
+    s141, _r = at_home(RS, P['H'], fn=own_docs, share=True)
+    p141, _r = at_home(RS, P['H'], fn=own_docs, share=True, hide_projects=True)
+    names141 = ['ZR1', 'ZR2', 'ZA1', 'ZA2', 'ZC1', 'zns', 'ZC2', 'ZS1', 'ZS2', 'ZREF', 'ZSYN', 'zother', 'ZO.md', 'ZWT', 'ZPROJ']
+    left141 = {n_: p141[max(0, p141.find(n_) - 50):p141.find(n_) + 20] for n_ in names141 if n_ in p141}
+    m141 = report.ShareMask(r141, True, P['H'])
+    paths141 = [os.path.join(b_, x_) for x_ in own141 for b_ in (r141['read']['config'], os.path.join(P['H'], 'work', 'ZPROJ', '.claude'))]
+    mp141 = [m141.path(x_) for x_ in paths141]
+    plug141 = r141['read']['config'] + '/plugins/cache/mkt/pl/1.0/skills/ZKEEP/SKILL.md'
+    c141 = dict(pre=all(n_ in o141 for n_ in names141), base=all(n_ in s141 for n_ in names141), left=not left141, uniq=len(set(mp141)) == len(mp141),
+                labels=all(re.search(x_, ' '.join(mp141)) for x_ in (r'rules/규칙 \d+\.md', r'agents/agent \d+\.md', r'commands/명령 \d+\.md', r'skills/skill \d+/SKILL\.md', r'skills/synced/u1/skill \d+/SKILL\.md')),
+                plug='ZKEEP' in m141.path(plug141), fixed=[m141.path(r141['read']['config'] + x_) for x_ in ('/CLAUDE.md', '/settings.json')] == ['~/.claude/CLAUDE.md', '~/.claude/settings.json'],
+                hook='>plainhook<' in p141, band='프로젝트·폴더 이름' in s141.split('class="shareband"')[1][:900] and '직접 만든' in p141.split('class="shareband"')[1][:900] and '직접 만든' not in s141.split('class="shareband"')[1][:900], rows=p141.count('<tr') == s141.count('<tr'))
+    if not all(c141.values()):
+        print('  R141', c141, left141, sorted(mp141))
+    cases.append(('R141', '프로젝트 가리기 판: 직접 만든 규칙·agent·명령·skill(계정·프로젝트·claude.ai에서 받은 것·하위 폴더)과 .claude 안의 모르는 이름은 모두 번호("규칙 1"·"skill 2"), 서로 다른 것은 다르게, 플러그인이 준 이름과 정해진 파일 이름은 그대로, 맨 위 띠에 알림(전제: 원본과 기본 공유용에는 모두 있음)', all(c141.values())))
+    # 가린 이름이 겹치지 않음·시험이 놓치던 자리(재검증 2회차 N2~N4): 가리는 함수를 바로 부름
+    h140 = os.path.join(os.path.dirname(P['H']), 'john.doe'); w140 = h140 + '/work/ZPROJ'
+    r140 = dict(read=dict(config=h140 + '/.claude'), scan=dict(cwds=[w140, h140 + '/.orca/worktrees/ZTREE/sub']), rx=[],
+                content=dict(docs=[dict(path=h140 + '/.claude/projects/' + enc_(h140 + '/work/my-john.doe-mem') + '/memory/MEMORY.md')]),
+                structure=dict(projects=[], plugins=[], hook_list=[dict(command='bash /x/ZPROJ-gate.sh', event='Stop', status='')]))
+    mb140, mh140 = report.ShareMask(r140, False, h140), report.ShareMask(r140, True, h140)
+    many140 = [w140 + x_ for x_ in ('/a/x.md', '/a/y.md', '/b/x.md', '/b/c/x.md', '/x.md', '/a', '/b', '/CLAUDE.md', '/a/CLAUDE.md', '/b/CLAUDE.md')] + ['/srv/q/x.md', '/srv/q/y.md', '/srv/r/x.md'] \
+        + [h140 + '/.claude/projects/' + enc_(w140) + '/memory/' + x_ for x_ in ('MEMORY.md', 'a.md', 'b.md')] + [h140 + '/.orca/worktrees/' + x_ + '/CLAUDE.md' for x_ in ('ZTREE', 'ZTWO')]
+    out140 = [mh140.path(x_) for x_ in many140]
+    base140 = [mb140.path(h140 + '/work/' + x_) for x_ in ('john.doe', 'John-Doe', 'john_doe')] + [mb140.path('/Volumes/john.doe/x')]
+    mem140 = mb140.path(r140['content']['docs'][0]['path'])
+    t140 = mh140.text('기록 %s 과 %s/a/x.md' % (enc_(w140), w140))
+    hk140 = mh140.apply(r140)['structure']['hook_list'][0]['share_name']
+    f140 = os.path.join(d136, 'keep.txt'); open(f140, 'w').write('있던 글')
+    real_replace = os.replace
+    def noreplace(*a_):
+        raise OSError('일부러 낸 바꾸기 실패')
+    os.replace = noreplace
+    try:
+        report.write_whole(f140, '새 글'); hit140 = False
+    except OSError:
+        hit140 = True
+    finally:
+        os.replace = real_replace
+    c140 = dict(uniq=len(set(out140)) == len(many140), hidden=not re.search('ZPROJ|ZTREE|ZTWO|john|srv', ' '.join(out140), re.I), base=len(set(base140)) == 4 and not re.search('john', ' '.join(base140), re.I),
+                mem='john' not in mem140.lower() and 'MEMORY.md' in mem140, text='ZPROJ' not in t140 and mh140.labels[w140] in t140, hook='ZPROJ' not in hk140 and bool(hk140), keep=hit140 and open(f140).read() == '있던 글')
+    if not all(c140.values()):
+        print('  R140', c140, out140, base140, mem140, t140, hk140)
+    cases.append(('R140', '가린 경로는 서로 다른 것이 서로 다르게 남고(같은 폴더의 파일·기억·홈 밖·작업 트리), 도구 폴더의 작업 트리 이름·기억 폴더와 홈 밖 경로 속 사용자 이름·글 속 폴더 꼴·훅 파일 이름의 프로젝트 이름도 가림, 다 쓴 뒤에만 바꿔 넣음', all(c140.values())))
+    RS139 = copy.deepcopy(RS)   # 공유용에 안 보이는 글(Claude 제안)에만 나오는 기억 폴더는 가린 수에 넣지 않음
+    RS139['review']['suggestions'][0]['change'] = '%s/projects/%s/memory/ 로 옮김' % (RS139['read']['config'], enc_(os.path.join(P['H'], 'work', 'only-in-text')))
+    os.environ['HOME'] = P['H']
+    try:
+        d139 = report.render(copy.deepcopy(RS139), out, share=True, hide_projects=True); i139 = dict(report.render.share_info); n139 = report.share_projects(RS139)['n']
+    finally:
+        os.environ['HOME'] = old_home
+    cases.append(('R139', '맨 위 띠의 "다른 프로젝트 이름 N개"는 공유하기 시트의 N과 같고, 가린 경로 수는 진단서에 보이는 자리만 셈', i139['projects'] == n139 == pj129['n'] and ('다른 프로젝트 이름 %d개' % n139) in d139
+                  and i139['paths'] == len(re.findall(r'~(?=[/<"&])|\(사용자\)|\(홈 밖\)|\(설정 폴더\)', d139.split('class="shareband"')[0] + d139.split('class="shareband"')[1].split('</div></div>', 1)[1])) > 0))
+    R130 = copy.deepcopy(RS)
+    next(x_ for x_ in R130['structure']['plugins'] if x_['name'] == 'pl')['description'] = '표 ---|--- 선 홍길동의 진단 a-b-c'
+    d130, _r = at_home(R130, os.path.join(os.path.dirname(P['H']), '홍길동'), share=True)
+    cases.append(('R130', '사용자 이름이 한글이면(폴더 꼴은 ---) 이름만 가리고 문서의 "---"·짧은 줄표는 그대로', '---|---' in d130 and '홍길동' not in d130 and 'a-b-c' in d130))
+    # ---- 3단계 ④ 그림 보강
+    c5 = (re.search(r'<figure class="ch c5">.*?</figure>', h74, re.S) or re.search('x', 'x')).group(0)
+    ser112 = R74['scan']['listing_series']
+    cases.append(('R112', '날짜별 변화 그림: 목록이 실릴 때마다 큰 플러그인 몫(%)과 이름만 실린 항목 수를 날짜 축에(점 = 날 수), 표로 보기',
+                  '<figure class="ch c5">' in h74 and c5.count('class="sdot"') == len({x_['day'] for x_ in ser112}) and c5.count('class="ndot"') == len({x_['day'] for x_ in ser112}) and '<details class="tbl">' in c5 and 'role="img"' in c5))
+    s3_113 = h87.split('<h2 id="s3">')[1].split('<h2')[0] if '<h2 id="s3">' in h87 else ''
+    cases.append(('R113', '3절 표에 "목록 몫"·"MCP 도구 이름" 칸(안 부른 플러그인의 몫 글자가 보임)', '<th>목록 몫</th>' in s3_113 and '<th>MCP 도구 이름</th>' in s3_113 and '4자' in s3_113))
+    c2_114 = (re.search(r'<figure class="ch c2">.*?</figure>', h74, re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R114', '목록 몫 그림: 상한일 때 목록 합이 머문 범위(가장 작은~큰)를 회색 띠로', 'class="capband"' in c2_114 and '머문 범위' in c2_114))
+    R115 = copy.deepcopy(R)
+    R115['scan']['blocks'] = [['2026-12-%02dT03:00:00.000Z' % d] + list(R['scan']['blocks'][0][1:]) for d in (1, 1, 1, 2, 2, 3)]   # 막힌 날 3일, 6번
+    c4_115 = (re.search(r'<figure class="ch c4">.*?</figure>', report.render(R115, out), re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R115', '하루 단위 그림: "막힌 날만 보면 하루 평균 N번(막힌 날 M일)"(6번/3일 = 2번)', '막힌 날만 보면 하루 평균 2번(막힌 날 3일)' in c4_115))
+    c1_116 = (re.search(r'<figure class="ch c1">.*?</figure>', h, re.S) or re.search('x', 'x')).group(0)
+    cases.append(('R116', '실측이 없어도 그림 ①을 빼지 않고 "잰 값 없음" 빈 칸과 "효과 아님" 몫 줄(전제: 이 자료엔 실측이 없음)', not R.get('measure') and '<figure class="ch c1">' in h and '잰 값 없음' in c1_116 and '효과 아님' in c1_116 and 'class="mdot"' not in c1_116))
+    cases.append(('R117', '상한이면 부록 카드의 이름 줄도 "−N개"가 아니라 "목록에서 빠짐(빈자리는 다른 설명이 채움)"', 'skill·명령 이름 <b>−' not in apx79 and '목록에서 빠짐' in apx79))
+    cases.append(('R118', '인쇄: 맨 위 한눈에 칸은 쪽 안에서 나뉠 수 있게(통째로 다음 쪽으로 밀려 1쪽이 비지 않게)', re.search(r'@media print\{[^@]*\.card\.sum\{break-inside:auto', h) is not None))
+    cases.append(('R119', '할 일은 카드 모양(한 줄에 하나, 테두리 칸)', h.count('class="todo-card"') == len(re.findall(r'<li class="todo-card">', first(h))) and h.count('class="todo-card"') >= 2 and all(re.search(r'<li class="todo-card"><a href="#opt1">', first(x_)) for x_ in (h, h104))))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7   # Node 24 기반(v4는 Node 20 지원 끝남 경고)
       - name: 공개 전 개인정보·문서
         run: |
           python3 tests/check_public.py

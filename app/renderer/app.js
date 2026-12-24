@@ -45,7 +45,7 @@ async function load() {
   S = await window.api.state();
   if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
-  $('#scan-btn').disabled = !S.python;
+  drawLock();
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
   renderHome(); renderRows(); renderHistory(); renderIgnore(); renderSettings(); renderDiag();
 }
@@ -63,9 +63,11 @@ function renderHome() {
     $('#h-title').textContent = S.oldPlan ? '다시 검사가 필요합니다' : '아직 검사하지 않았습니다';
     $('#h-sub').textContent = S.oldPlan ? OLD_MSG : $('#h-sub').textContent;
     $('#see-btn').disabled = true;
+    $('#home .tiles').hidden = true; $('#home .fixh').hidden = true;   // 검사 전에는 고칠 곳 칸을 숨김
     return;
   }
   $('#see-btn').disabled = false;
+  $('#home .tiles').hidden = false; $('#home .fixh').hidden = false;
   $('#h-oldver').hidden = p.version === S.version;  // 업데이트 전에 만든 결과면 다시 검사하라고
   $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 버전(${p.version})` : '예전 버전'}에서 만든 것입니다. 지금 버전(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
   const c = counts(p.rows);
@@ -142,7 +144,9 @@ function showDetail(id) {
   const g = el && el.closest('.grp, .dgover');
   if (g && !g.classList.contains('open')) { g.classList.add('open'); openGroups.add(g.dataset.k); }  // 고른 항목이 접힌 묶음 안이면 펼친다
   const r = id && S.plan.rows.find((x) => x.id === id);
-  $('#browser-btn').disabled = !r;
+  const ovr_ = !!(r && S.diag && r.kind === 'plugin');   // 진단서에서 다루는 항목: 엔진 안내 페이지엔 토큰 어림이 남아 있어 크게 보기는 끄고 진단서 개선안으로
+  $('#browser-btn').disabled = !r || ovr_;
+  $('#browser-btn').title = ovr_ ? '이 항목은 진단서 개선안에서 다룹니다 — "진단서 개선안 보기"를 누르세요' : '';
   if (!r) { $('#detail').innerHTML = '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>'; return; }
   $('#detail').innerHTML = (S.diag && r.kind === 'plugin' ? overGuide(r) : r.guide_html) + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
   $$('#detail .dgopen2').forEach((b) => (b.onclick = () => window.api.diagOpen('concl')));
@@ -302,18 +306,29 @@ window.api.onProgress((p) => {
   $('#prog-bar').style.width = pct + '%';
 });
 
-const SCAN_BTNS = ['#scan-btn', '#rescan', '#scan-start'];
+// 검사·진단은 한 번에 하나: 도는 동안 아래 단추를 모두 여기서만 잠그고 푼다(사람 결정 2026-12-24)
+const LOCK_BTNS = ['#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share'];
+let locked = false;
+let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
+function drawLock() {
+  LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk); });
+}
+function lockBtns(on) { locked = on; drawLock(); }
 async function scan() {
-  SCAN_BTNS.concat(['#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes']).forEach((b) => { $(b).disabled = true; });  // 검사·진단은 한 번에 하나
+  lockBtns(true);
+  closePlan();  // 열어 둔 계획은 닫고 동의도 지운다(검사 중에 체크를 바꿔 화면과 다른 동의로 보내지 않게)
+  try { await scanSteps(); } finally { lockBtns(false); }  // 오류가 나도 단추가 잠긴 채 남지 않게
+}
+async function scanSteps() {
   go('scan');
   $('#prog-bar').style.width = '2%';
   $('#s-msg').textContent = '검사를 시작했습니다…';
   $$('#scan tr[data-st]').forEach((tr) => (tr.lastElementChild.textContent = '대기'));
   $('#s-err').hidden = true;
   $('#s-prot').hidden = true;
-  const r = await window.api.scan();
-  SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
-  ['#dg-make', '#dg-m-plan', '#dg-r-plan'].forEach((b) => { $(b).disabled = b === '#dg-make' && !S.python; });
+  let r;
+  try { r = await window.api.scan(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+  if (!r.ok && r.busy) { $('#s-msg').textContent = '다른 검사나 진단이 실행 중입니다. 끝난 뒤 "지금 검사"를 다시 누르세요.'; return; }
   if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 "지금 검사"를 누르세요.'; return; }
   if (!r.ok) {
     $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
@@ -324,13 +339,10 @@ async function scan() {
   const row = $('#scan tr[data-st=diag]');
   row.lastElementChild.textContent = '진행 중';
   $('#s-msg').textContent = '고칠 곳 검사를 마쳤습니다. 진단서(결론·개선안)를 만드는 중…';
-  SCAN_BTNS.concat(['#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes']).forEach((b) => { $(b).disabled = true; });
   let d;
   try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
   row.lastElementChild.textContent = d && d.ok ? '끝' : '못 함';
   if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? '진단서는 멈췄습니다.' : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
-  SCAN_BTNS.forEach((b) => { $(b).disabled = b === '#scan-btn' && !S.python; });
-  ['#dg-make', '#dg-m-plan', '#dg-r-plan'].forEach((b) => { $(b).disabled = b === '#dg-make' && !S.python; });
   await load();
   setFilter('all');
   go('result');
@@ -345,12 +357,16 @@ let dgTimer = null;
 function renderDiag() {
   const d = S.diag;
   const sm = (d && d.summary) || {};
+  $('#diag').hidden = !d && !(S && S.plan);   // 검사 전에는 숨김(홈은 "지금 검사" 하나)
   $('#dg-one').textContent = sm.one || '';
+  const bcls = { '정리 권장': 'warn', '검토할 것': 'rev', '크게 고칠 곳 없음': 'ok' }[sm.badge] || '';
+  $('#dg-badge').className = 'badge ' + bcls;
+  $('#dg-badge').textContent = sm.badge ? ({ warn: '! ', rev: '? ', ok: '✓ ' }[bcls] || '') + sm.badge : '';
+  $('#dg-badge').hidden = !sm.badge;
+  $('#dg-eff').innerHTML = (sm.eff || []).map((e) => `<div class="er"><b>${esc(e.k)}</b><span>${esc(e.v)}</span><span class="src">${esc(e.src || '')}</span>${e.d ? `<div class="muted small">${esc(e.d)}</div>` : ''}</div>`).join('');
   $('#dg-todo').innerHTML = (sm.todo || []).map((t) => `<li>${esc(t)}</li>`).join('');
-  $('#r-diag').hidden = !sm.one;
-  $('#r-diag-t').textContent = sm.one ? `진단 결론: ${sm.one}` : '';
   $('#dg-open').hidden = !d;
-  $('#dg-make').disabled = !S.python;
+  $('#h-share').hidden = !d;
   $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${d.days || 30}일 기록` : '아직 만들지 않았습니다.';
   const at = (x) => fmtNow(String(x || '').replace(' ', 'T'));
   const lastTry = (t) => (t ? ` · 마지막 시도(${at(t.at)})는 실패: ${t.error}` : '');
@@ -360,9 +376,8 @@ function renderDiag() {
   $('#dg-r-at').textContent = d && d.review_at ? `내용 분석: ${at(d.review_at)}${d.review_error ? ` — 받지 못함(${d.review_error})` : ` — 제안 ${nf(d.review_n)}개`}${stale}${lastTry(d.review_last_try)}` : '';
 }
 const localStamp = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`; };
-const DG_BTNS = ['#dg-make', '#dg-m-plan', '#dg-r-plan', '#dg-yes', ...SCAN_BTNS];
 function dgBusy(on, msg) {
-  DG_BTNS.forEach((b) => { $(b).disabled = on || ((b === '#scan-btn' || b === '#dg-make') && !S.python); });
+  lockBtns(on);
   $('#dg-cancel').hidden = !on;
   clearInterval(dgTimer);
   if (on) { const t0 = Date.now(); const tick = () => { $('#dg-msg').textContent = `${msg} ${Math.round((Date.now() - t0) / 1000)}초`; }; tick(); dgTimer = setInterval(tick, 1000); }
@@ -384,31 +399,78 @@ async function diagRun(kind) {
   }
   await load();
   const failed = kind === 'review' ? (r.review_error || (r.review_last_try && r.review_last_try.error)) : kind === 'measure' ? (r.measure_error || (r.measure_last_try && r.measure_last_try.error)) : null;
+  if (kind === 'review' && !failed) planExclude = [];   // 다 받았으니 다음 계획은 처음부터
   $('#dg-msg').textContent = failed
     ? `진단서를 만들었지만 ${kind === 'review' ? '내용 분석' : '실측'}은 실패했습니다: ${failed}. 터미널에서 claude를 한 번 실행해 로그인돼 있는지 확인한 뒤 다시 시도하세요. 앞서 받은 결과가 있으면 진단서에 그대로 남아 있습니다.`
     : `진단서를 만들었습니다(${r.secs}초). 브라우저로 열었습니다 — 다시 보려면 "진단서 열기".`;
   $('#dg-msg').dataset.dir = r.dir.split('/').pop();
 }
+let planKind = '';  // 지금 보이는 계획(measure·review)
+let planExclude = [];  // 사람이 뺀 문서: 내용 분석 계획을 취소하거나 내용 분석을 다 받을 때까지 유지(시간 지남·실패·멈추기 뒤 다시 열어도 뺀 채 — 모르고 보내지 않게)
+function planRows(kind, p) {
+  const tok = (t) => (t >= 1e4 ? `약 ${Math.round(t / 1e4).toLocaleString()}만 토큰` : `약 ${Math.round(t).toLocaleString()} 토큰`);
+  const rows = kind === 'measure'
+    ? [['무엇을', `${(p.target_names || []).join(', ') || '대상 없음'}을(를) 끈 설정과 지금 설정을 번갈아 실행해 첫 답 전에 읽는 양을 잽니다`],
+      ['실행', `Claude ${nf(p.runs || 0)}번 · 몇 분 걸릴 수 있습니다`],
+      ['사용량', p.est_tokens ? `최대 ${tok(p.est_tokens)}(어림 — 빈 폴더에서 돌려 실제는 더 적음)` : '어림 없음'],
+      ['밖으로', p.out || ''], ['안 바뀜', (p.keep || []).join(' · ')], ['결과', p.result || '']]
+    : [['보내는 것', `내 문서 ${nf(p.docs || 0)}개 · 문서 약 ${nf(p.doc_chars || 0)}자(지시문을 더해 약 ${nf(p.chars || 0)}자) — Claude(Anthropic)로 갑니다, Claude Code를 쓸 때와 같은 길`],
+      ['실행', 'Claude 1번 · 보통 2~3분'], ['사용량', p.est_tokens ? `${tok(p.est_tokens)}(어림 — 기본으로 읽는 양 + 보내는 글 + 답, 실제로 잰 값 아님)` : '어림 없음'], ['받는 것', '합치기·옮기기·줄이기 제안. 근거 인용이 파일에 없는 제안은 버립니다'],
+      ...((p.too_big || []).length ? [['빠지는 것', `너무 커서 보내지 않는 문서 ${(p.too_big || []).length}개`]] : [])];
+  return rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+}
 async function diagPlan(kind, note) {
   $('#dg-plan').hidden = true;
   dgBusy(true, '계획을 세우는 중…');
   let p;
-  try { p = await window.api.diagPlan(kind); } catch (e) { p = { ok: false, error: String((e && e.message) || e) }; } finally { dgBusy(false); }
+  try { p = await window.api.diagPlan(kind, { exclude: planExclude }); } catch (e) { p = { ok: false, error: String((e && e.message) || e) }; } finally { dgBusy(false); }
   $('#dg-msg').textContent = note || '';
   if (p.busy) { $('#dg-msg').textContent = '이미 검사나 진단이 실행 중입니다.'; return; }
   if (p.cancelled) return;
   if (!p.ok) { $('#dg-msg').textContent = '계획을 세우지 못했습니다: ' + p.error; return; }
   let t = p.text.replace(/ 동의하면 --yes를 붙여 다시 실행하세요\.?/, '');
-  if (p.empty) t = kind === 'measure' ? '잴 대상이 없습니다 — 켜 둔 플러그인 중 세션마다 기능 목록을 싣는 것이 없습니다.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
+  if (p.empty) t = kind === 'measure' ? '잴 대상이 없습니다 — 켜 둔 플러그인 중 세션마다 기능 목록을 싣는 것이 없습니다.' : planExclude.length ? '보낼 문서를 모두 뺐습니다 — 보낼 문서를 하나 이상 체크하세요.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
   else if (!p.claude) t = `${p.claude_error || 'claude 명령을 찾지 못했습니다'} — 그래서 지금은 실행할 수 없습니다.`;
+  $('#dg-plan-h').textContent = kind === 'measure' ? '끈 효과 실측 — 계획' : '내 문서 내용 분석 — 계획';
+  $('#dg-plan-rows').innerHTML = p.empty ? '' : planRows(kind, p);
   $('#dg-plan-t').textContent = t;
-  $('#dg-yes').disabled = !p.canRun;
-  $('#dg-yes').onclick = () => diagRun(kind);
+  const docs = kind === 'review' ? (p.doc_list || []).concat((p.excluded || []).map((x) => ({ path: x.path, label: x.label, chars: null, off: true }))) : [];
+  $('#dg-plan-docs').hidden = !docs.length;
+  $('#dg-plan-list').innerHTML = docs.map((d) => `<li><label><input type="checkbox" data-path="${esc(d.path)}"${d.off ? '' : ' checked'}> <code>${esc(d.label)}</code> <span class="muted small">${d.chars == null ? '보내지 않음' : nf(d.chars) + '자'}</span></label></li>`).join('');
+  $$('#dg-plan-list input').forEach((c) => (c.onchange = () => {
+    planExclude = $$('#dg-plan-list input').filter((x) => !x.checked).map((x) => x.dataset.path);
+    diagPlan(kind, '');
+  }));
+  $('#dg-yes').textContent = kind === 'measure' ? `동의하고 실행(${nf(p.runs || 0)}번)` : '동의하고 보내기';
+  planKind = kind;
+  planOk = !!p.canRun;
+  drawLock();
+  $('#dg-yes').onclick = () => { $('#dg-plan').hidden = true; diagRun(kind); };
   $('#dg-plan').hidden = false;
 }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#share-sheet').hidden && !$('#dg-plan').hidden) $('#dg-no').click(); });   // Esc는 취소(동의도 지움). 공유하기 시트가 위에 떠 있으면 그것만 닫힘
 $('#dg-make').onclick = () => diagRun('base');
 $('#dg-open').onclick = () => window.api.diagOpen();
-$('#r-diag-open').onclick = () => window.api.diagOpen();
+// ---------- 공유하기(공유용 진단서)
+const SHARE_LAB = [['prompts', '당신이 Claude에게 친 글', '곳'], ['commands', '막힌 명령의 원문', '줄'], ['hooks', '훅 명령 원문(스크립트 파일 이름만 남김)', '개'], ['quotes', '문서·기억 인용과 Claude 제안 글', '곳'], ['paths', '사용자 이름이 든 경로(→ ~/…)', '곳'], ['sessions', '세션 번호(→ 세션 1, 2…)', '개']];
+function shareShow(r) {
+  if (r && r.busy) { $('#share-msg').textContent = '검사나 진단이 실행 중입니다 — 끝난 뒤 다시 누르세요.'; return; }
+  if (!r || !r.ok) { $('#share-msg').textContent = (r && r.error) || '공유용 파일을 찾지 못했습니다'; return; }
+  const h = r.hidden || {};
+  const li = SHARE_LAB.filter(([k]) => h[k]).map(([k, t, u]) => `<li>${esc(t)} ${nf(h[k])}${u}</li>`).join('');
+  $('#share-hidden').innerHTML = li || '<li>가릴 것이 없었습니다</li>';
+  $('#share-h').textContent = `진단서 공유하기 — ${r.file}`;
+}
+async function openShare() {
+  $('#share-msg').textContent = '';
+  $('#share-sheet').hidden = false;
+  shareShow(await window.api.diagShare('info'));
+}
+$('#h-share').onclick = openShare;
+$('#share-close').onclick = () => { $('#share-sheet').hidden = true; };
+$('#share-open').onclick = async () => shareShow(await window.api.diagShare('open'));
+$('#share-reveal').onclick = async () => shareShow(await window.api.diagShare('reveal'));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#share-sheet').hidden) $('#share-sheet').hidden = true; });
 $('#dg-cancel').onclick = () => window.api.diagCancel();
 $('#dg-m-plan').onclick = () => diagPlan('measure');
 $('#dg-r-plan').onclick = () => diagPlan('review');
@@ -419,6 +481,7 @@ function renderClaude(c) {
 $('#claude-pick').onclick = async () => renderClaude(await window.api.claudePick());
 $('#claude-auto').onclick = async () => renderClaude(await window.api.claudeAuto());
 $$('.side a[data-s=settings]').forEach((a) => a.addEventListener('click', async () => renderClaude(await window.api.claudeInfo())));
-$('#dg-no').onclick = () => { $('#dg-plan').hidden = true; window.api.diagPlanClear(); };
+function closePlan() { $('#dg-plan').hidden = true; planOk = false; drawLock(); window.api.diagPlanClear(); }
+$('#dg-no').onclick = () => { if (planKind === 'review') planExclude = []; closePlan(); };   // 실측 계획을 취소한 것은 뺀 문서와 상관없음
 
 load();

@@ -24,31 +24,33 @@
     </div>
 
     <section class="scr on" id="home">
+      <div class="card diag" id="diag" hidden>
+        <h3>오늘의 결론 <span class="muted small" id="dg-last"></span></h3>
+        <div class="row"><span class="badge" id="dg-badge"></span></div>
+        <div class="one" id="dg-one"></div>
+        <div class="eff" id="dg-eff"></div>
+        <div class="sh">할 일</div>
+        <ol class="small" id="dg-todo"></ol>
+        <div class="row"><button class="btn" id="dg-open" hidden>진단서 열기</button><button class="btn g" id="h-share" hidden>공유하기</button><button class="btn g" id="dg-make">진단서만 다시 만들기</button><button class="btn g" id="dg-cancel" hidden>멈추기</button><span class="muted small">근거·자세히는 진단서에</span></div>
+        <div class="muted" id="dg-msg"></div>
+        <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
+        <details id="dg-extra"><summary>사용량이 드는 추가 분석 <span class="muted small">— 끈 효과 실측·내 문서 내용 분석, 누를 때만(계획을 보고 동의해야 실행)</span></summary>
+        <table>
+          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
+          <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
+        </table>
+        </details>
+      </div>
       <div class="status">
         <div class="shield" id="shield"><span id="shield-t">?</span></div>
         <div class="grow">
           <h2 id="h-title">아직 검사하지 않았습니다</h2>
           <div class="muted" id="h-sub">"지금 검사"를 누르면 이 PC의 Claude Code 규칙·문서·skill·훅을 대화 기록과 비교합니다. 보통 1분 안팎(기록이 아주 많으면 몇 분).</div>
           <div class="note" id="h-oldver" hidden></div>
-          <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦)만 씁니다</div>
+          <ul class="promise"><li>Claude 설정 파일은 바꾸지 않음</li><li>읽은 내용은 밖으로 안 보냄</li><li>사용량이 드는 분석은 동의할 때만</li></ul>
+          <details id="h-privacy-d"><summary class="muted small">자세히</summary><div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦)만 씁니다</div></details>
           <div class="row"><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" data-go="result" id="see-btn">고칠 곳 목록 보기</button></div>
         </div>
-      </div>
-      <div class="card diag" id="diag">
-        <h3>진단서 — 한눈에</h3>
-        <div class="muted">"지금 검사"를 누르면 고칠 곳과 함께, 세션마다 Claude가 먼저 읽는 양·훅의 막힘·켜 두고 안 쓰는 것을 세어 <b>결론·개선안·기대 효과</b>를 만듭니다. 결론은 여기에, 근거와 자세한 내용은 "진단서 열기"(브라우저)에 있습니다. Claude 설정 파일은 바꾸지 않고 읽은 내용을 밖으로 보내지 않습니다.</div>
-        <div class="muted small" id="dg-last">아직 만들지 않았습니다. "지금 검사"를 누르면 고칠 곳과 함께 만듭니다.</div>
-        <div class="one" id="dg-one"></div>
-        <ol class="small" id="dg-todo"></ol>
-        <div class="row"><button class="btn g" id="dg-make">진단서만 다시 만들기</button><button class="btn" id="dg-open" hidden>진단서 열기</button><button class="btn g" id="dg-cancel" hidden>멈추기</button></div>
-        <div class="muted" id="dg-msg"></div>
-        <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
-        <h3>사용량이 드는 추가 분석 <span class="muted small">— 누를 때만, 계획을 보고 동의해야 실행합니다</span></h3>
-        <table>
-          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
-          <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
-        </table>
-        <div class="note" id="dg-plan" hidden><div id="dg-plan-t"></div><div class="row"><button class="btn" id="dg-yes">동의하고 실행</button><button class="btn g" id="dg-no">취소</button></div></div>
       </div>
       <h3 class="fixh">고칠 곳 <span class="muted small">— 항목마다 고치는 방법</span></h3>
       <div class="tiles">
@@ -79,7 +81,6 @@
       <div class="split">
         <div class="list">
           <div class="lhead"><h2>검사 결과</h2><div class="muted small" id="r-when"></div>
-            <div class="note small" id="r-diag" hidden><span id="r-diag-t"></span> <button class="btn g" id="r-diag-open">진단서 열기</button></div>
             <div class="tabs"><button data-f="all" class="on">전체</button><button data-f="red">조치 필요</button><button data-f="yellow">확인 권장</button><button data-f="gray">참고</button></div></div>
           <div id="rows"></div>
           <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">고칠 계획 열기(브라우저)</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI에게 넘길 지시서 만들기</button><span class="muted small" id="ai-scope">전체 탭에서는 조치 필요·확인 권장만 담습니다(참고 제외)</span></div>
@@ -122,6 +123,21 @@
     </section>
   </main>
 </div>
+<div id="dg-plan" class="sheet" hidden role="dialog" aria-labelledby="dg-plan-h"><div class="sheet-box">
+  <h3 id="dg-plan-h">계획</h3>
+  <table class="plan-t" id="dg-plan-rows"></table>
+  <div id="dg-plan-docs" hidden><div class="sh-k">보내는 문서 <span class="muted small">— 체크를 끄면 그 문서는 보내지 않습니다(계획을 다시 세움)</span></div><ul id="dg-plan-list"></ul></div>
+  <div class="muted small" id="dg-plan-t"></div>
+  <div class="row sh-btns"><button class="btn g" id="dg-no">취소</button><button class="btn" id="dg-yes">동의하고 실행</button></div>
+</div></div>
+<div id="share-sheet" class="sheet" hidden role="dialog" aria-labelledby="share-h"><div class="sheet-box">
+  <h3 id="share-h">진단서 공유하기</h3>
+  <div class="muted small">팀원·고객에게는 이 공유용 파일을 보내세요. 원본 진단서는 당신 혼자 보는 판입니다.</div>
+  <div class="sh-k">공유용에서 가린 것</div><ul id="share-hidden"></ul>
+  <div class="sh-k">남는 것</div><div class="muted small">프로젝트·폴더 이름, 플러그인·MCP·skill 이름, 훅 스크립트 파일 이름, 숫자와 결론, 설정 파일 이름(~/… 꼴)</div>
+  <div class="muted small" id="share-msg"></div>
+  <div class="row sh-btns"><button class="btn g" id="share-open">공유용 미리 보기</button><button class="btn" id="share-reveal">Finder에서 공유용 파일 보기</button><button class="btn g" id="share-close">닫기</button></div>
+</div></div>
 <script src="app.js"></script>
 </body>
 </html>
