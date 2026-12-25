@@ -37,6 +37,10 @@ if 'stream-json' in sys.argv:
     print(json.dumps(dict(type='assistant', message=dict(usage=dict(input_tokens=5000)))))
 else:
     prompt = sys.stdin.read()
+    if '\\n말:\\n' in prompt:   # 다시 말한 것 묶기: 앞의 두 마디를 한 묶음으로
+        ids = [json.loads(l)['id'] for l in prompt.split('\\n말:\\n', 1)[1].splitlines()][:2]
+        print(json.dumps(dict(result=json.dumps(dict(groups=[dict(key='', title='가짜 묶음', rule='가짜 규칙 한 줄을 지킨다', scope='account', ids=ids)]), ensure_ascii=False))))
+        sys.exit(0)
     sg = []
     for m in re.finditer(r'=== 파일: (.+?) \\(종류[^\\n]*\\n(.*?)(?=\\n=== 파일: |\\Z)', prompt, re.S):   # 실제 파일의 한 줄을 인용한 제안 하나
         line = next((l.strip().lstrip('-*# ').strip() for l in m.group(2).splitlines() if len(l.strip().lstrip('-*# ').strip()) >= 12 and '<!--' not in l and '-->' not in l), None)
