@@ -187,6 +187,11 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U40', '메뉴 "검사 중"은 검사하는 동안에만 보이고, 끝나면 홈(결론)으로 옴', !s40 && m40 && !vis('.side a[data-s=scan]') && document.querySelector('#home').classList.contains('on'), [s40, m40]);
     await show(P([R(1, 0), R(2, 1)], { ignored_ids: [9], ignored: 1 }), {}, { ignore: { ids: [1, 9], items: [{ id: 1 }, { id: 9 }] } });
     ok('U41', '숨긴 항목: 메뉴에 건수(보임), 탭 아래에 "2건은 빼고 셌습니다", 결론의 건수에서도 빠짐', vis('#nav-ig') && vis('#nav-n') && tx('#nav-ig') === '2' && /숨긴 항목 2건은 빼고/.test(tx('#r-ign')) && vis('#r-ign') && /개선할 점 1건/.test(tx('#h-title')) && tx('#nav-n') === '1', [tx('#nav-ig'), tx('#r-ign'), tx('#h-title')]);
+    await show(P([R(1, 0), R(2, 1)], { ignored_ids: [9, 8], ignored: 2 }), {}, { ignore: { ids: [9, 8], items: [{ id: 9, name: '가', todo: 'p' }, { id: 8, name: '나', todo: 'q', by: 'ai', why: '지난 <b>기록</b>' }] } }); go('ignore'); renderIgnore();
+    ok('U110', 'AI가 그대로 두기로 한 것은 개선할 점 화면과 숨긴 항목에서 사람이 숨긴 것과 구별되고, 이유는 글자 그대로', /2건은 빼고 셌습니다\(AI가 확인하고 그대로 두기로 한 1건 포함\)/.test(tx('#r-ign')) && /AI가 확인하고 그대로 둠: 지난 <b>기록<\/b>/.test(tx('#ign')) && !document.querySelector('#ign b') && (tx('#ign').match(/AI가 확인하고/g) || []).length === 1, [tx('#r-ign'), tx('#ign')]);
+    showAiHelp({ path: '/d/r.md', count: 3, scope: 'act' });
+    ok('U111', '지시서를 만든 뒤 화면: 한 번에 묻고 "추천대로"면 끝까지 한다고 알리고, 붙여 넣을 말이 지시서의 제목과 맞음', /한 번에/.test(tx('#detail')) && /추천대로/.test(tx('#detail')) && /이 지시서를 받은 AI에게/.test(document.querySelector('#detail .gcopy.p').dataset.copy) && !/하나씩/.test(document.querySelector('#detail .gcopy.p').dataset.copy), tx('#detail').slice(0, 300));
+    go('home');
     await show(P([]), { todo: ['실리지만 안 부른 것 2개 정리(선택) — 이름은 진단서에'] }); let da = ''; over.diagOpen = async (a) => { da = a; return true; };
     document.querySelector('#dg-todo button').click();
     ok('U42', '진단서의 선택 할 일은 단추로 진단서의 그 자리를 열고, 확인한 것도 함께 보임', da === 'concl' && vis('#h-checks'), da);

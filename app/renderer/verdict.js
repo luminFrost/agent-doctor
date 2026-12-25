@@ -128,8 +128,10 @@
     const ig = seen.concat(now.ignored_ids || []);                                     // 그 검사 때 숨긴 것도: 나중에 되돌려도 고친 것이 되지 않게
     const a0 = todoRows(prev), b = todoRows(now).filter((r) => !seen.includes(r.id));
     const bIds = b.map((r) => r.id);
-    const a = a0.filter((r) => !ig.includes(r.id));
-    const hidden = a0.length - a.length;
+    const stillThere = new Set((now.rows || []).filter((r) => r.g > 2).map((r) => r.id));
+    const eased = a0.filter((r) => stillThere.has(r.id)).length;                      // 고친 것이 아니라 급하지 않다고 다시 본 것(기준이 바뀌거나 더는 실패하지 않음)
+    const a = a0.filter((r) => !ig.includes(r.id) && !stillThere.has(r.id));
+    const hidden = a0.filter((r) => ig.includes(r.id)).length;
     const both = Array.isArray(prev.plugins) && Array.isArray(now.plugins);           // 못 읽었거나 옛 결과면 모름
     const off = both ? minus(prev.plugins, now.plugins) : [];
     const on = both ? minus(now.plugins, prev.plugins) : [];
@@ -160,6 +162,7 @@
     if (dup0 !== dup1) parts.push(`겹친 줄 ${dup0}묶음 → ${dup1}묶음`);
     if (back.length) parts.push(`숨김에서 되돌림 ${back.length}건`);
     if (hidden) parts.push(`숨김 ${hidden}건`);
+    if (eased) parts.push(`급하지 않아 참고로 옮김 ${eased}건`);
     const moved = parts.length > 0;
     if (moved && places(prev) !== places(now)) parts.push('검사한 곳이 달라 그대로 비교하기 어려움');
     if (moved && prev.version && now.version && prev.version !== now.version) parts.push(`버전이 달라(${prev.version} → ${now.version}) 기준이 바뀌었을 수 있음`);

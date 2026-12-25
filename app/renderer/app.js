@@ -273,7 +273,8 @@ function renderRows() {
   const cnt = { all: all0.length, red: v.red, yellow: v.yellow, gray: v.gray };
   $$('.tabs button').forEach((b) => { b.textContent = `${{ all: '전체', red: '조치 필요', yellow: '확인 권장', gray: '참고' }[b.dataset.f]} ${nf(cnt[b.dataset.f])}`; });
   $('#r-ign').hidden = !v.hidden;
-  $('#r-ign').textContent = `숨긴 항목 ${nf(v.hidden)}건은 빼고 셌습니다`;
+  const byAi = ((S.ignore && S.ignore.items) || []).filter((x) => x.by === 'ai' && ignoredIds().includes(x.id)).length;
+  $('#r-ign').textContent = `숨긴 항목 ${nf(v.hidden)}건은 빼고 셌습니다${byAi ? `(AI가 확인하고 그대로 두기로 한 ${nf(byAi)}건 포함)` : ''}`;
   $('#r-top').hidden = false;
   $('#r-top').className = `rtop ${v.level}`;
   $('#r-top').innerHTML = `<b>${esc(v.badge)}</b><div>${esc(v.text)}</div>${dgNote() ? `<div class="note small">${esc(dgNote())} 다시 만들려면 홈에서 "진단서 다시 만들기"를 누르세요. <button class="btn g" data-home>홈으로 ›</button></div>` : ''}${c ? `<div class="chg${c.better ? ' good' : ''}">${esc(changeText(c))}</div>` : ''}${v.level === 'ok' ? '' : '<button class="btn g" data-home>할 일 보기(홈) ›</button>'}`;
@@ -363,14 +364,14 @@ function showAiHelp(r) {
   current = null;
   $$('#rows .item').forEach((x) => x.classList.remove('on'));
   $('#browser-btn').disabled = true;
-  const say = `${r.path} 파일을 읽고, 맨 위 "이 보고서를 받은 AI에게" 규칙대로 항목을 하나씩 확인하고 처리해 줘.`;
+  const say = `${r.path} 파일을 읽고, 맨 위 "이 지시서를 받은 AI에게" 규칙대로 해 줘. 먼저 모두 확인하고, 물어볼 것은 한 번에 모아 쉬운 말로 물어봐 줘.`;
   lastAi = r;
   $('#detail').innerHTML = `<div class="aihelp" data-path="${esc(r.path)}"><span class="gbadge y">AI에게 넘길 지시서</span><h1 class="gt">지시서를 만들었습니다 (${r.count}개 항목)</h1>
     <div class="gmeta">${esc(SCOPE_TXT[r.scope] || '')} · <code>${esc(r.path)}</code></div>
     <p class="gnote">앱은 AI를 직접 부르지 않습니다. 아래 문장을 복사해 쓰는 AI에 붙여 넣으면 그 AI가 이 지시서를 읽고 처리합니다.</p>
     <div class="gbtns"><button class="gfinder" data-path="${esc(r.path)}">Finder에서 보기</button><button class="gopen" data-path="${esc(r.path)}">파일 열기</button><button class="gsaveas" data-path="${esc(r.path)}">다른 곳에 저장…</button></div>
-    <div class="gsec"><h3>이 파일은 무엇인가요?</h3><p>AI가 읽고 항목을 하나씩 확인·처리하도록 쓴 보고서입니다. 항목마다 위치, 지금 내용, 확인 명령, 고치는 방법, 그대로 둬도 되는 경우가 들어 있습니다.</p>
-      <p>AI는 <b>고치기 전에 바꿀 내용을 보여 주고 승인을 받도록</b> 적혀 있습니다. 끝나면 맨 아래 "처리 결과" 표를 채워 보여 줍니다.</p></div>
+    <div class="gsec"><h3>넘기면 이렇게 됩니다</h3><p>AI가 읽는 글이라 직접 읽지 않으셔도 됩니다.</p>
+      <ol><li>AI가 모두 확인한 뒤 <b>바꿀 것과 정해 주실 것을 한 번에</b> 물어봅니다. 그 전에는 아무것도 바꾸지 않습니다.</li><li><b>"추천대로"</b>라고 답하면 끝까지 합니다. 빼고 싶은 것은 그때 말하면 됩니다.</li><li>끝나면 좋아진 것과 더 하실 일을 짧게 알려 줍니다.</li></ol></div>
     <div class="gsec"><h3>AI에게 이렇게 넘기세요</h3><p class="gnote">아래 문장을 복사해 쓰는 AI에 붙여 넣으세요.</p>
       <div class="gcmd"><code class="wrap">${esc(say)}</code><button class="gcopy p" data-copy="${esc(say)}">복사</button></div>
       <ul class="aitools">
@@ -379,7 +380,7 @@ function showAiHelp(r) {
         <li><b>ChatGPT · Gemini (웹)</b> — 파일을 첨부할 수 있지만, 웹 AI는 이 PC의 파일을 직접 보거나 고치지 못합니다. AI가 알려 주는 확인 명령을 터미널에서 돌려 결과를 붙여 넣어 주세요.</li>
       </ul></div>
     <div class="gsec warn"><h3>올리기 전에</h3><p>이 파일에는 이 PC의 파일 경로와 규칙 문장 일부가 들어 있습니다. 회사 밖 서비스(웹 AI 등)에 올리기 전에 회사 규정을 확인하세요.</p></div>
-    <div class="gsec ok"><h3>다 끝나면</h3><p>"다시 검사"를 눌러 처리한 항목이 목록에서 사라졌는지 확인하세요.</p></div></div>`;
+    <div class="gsec ok"><h3>다 끝나면</h3><p>앱에서 "다시 검사"를 누르세요. 고친 것은 목록에서 사라지고, AI가 그대로 두기로 한 것도 내용이 달라질 때까지 다시 나오지 않습니다.</p></div></div>`;
   $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); flash(b, ok); toast(ok ? '복사했습니다. 쓰는 AI에 붙여 넣으세요.' : COPY_FAIL); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
@@ -449,7 +450,7 @@ $('#pl-list').onclick = async (e) => {
 
 function renderIgnore() {
   const it = (S.ignore && S.ignore.items) || [];
-  $('#ign').innerHTML = it.map((x) => `<tr class="i" data-id="${esc(x.id)}"><td>${esc(x.name)}</td><td>${esc(x.todo)}</td><td>${esc(x.added)}</td><td class="act"><button>되돌리기</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">숨긴 항목이 없습니다.</td></tr>';
+  $('#ign').innerHTML = it.map((x) => `<tr class="i" data-id="${esc(x.id)}"><td>${esc(x.name)}</td><td>${esc(x.todo)}${x.by === 'ai' ? `<div class="muted small">AI가 확인하고 그대로 둠${x.why ? `: ${esc(x.why)}` : ''}</div>` : ''}</td><td>${esc(x.added)}</td><td class="act"><button>되돌리기</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">숨긴 항목이 없습니다.</td></tr>';
   const hid = RP ? RP.groups.filter((g) => g.hidden).length : 0;
   const kept = GN ? GN.causes.filter((c) => c.keep).length : 0;
   $('#ign-etc').hidden = !(hid || kept);

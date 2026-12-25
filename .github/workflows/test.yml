@@ -25,7 +25,7 @@ jobs:
       - name: 다시 말한 것 시험
         run: /usr/bin/python3 tests/run_repeats.py && /usr/bin/python3 tests/run_gains.py && /usr/bin/python3 tests/run_worklog.py
       - name: 결론·전후 비교 시험
-        run: node tests/verdict_test.cjs && node tests/since_test.cjs && node tests/tidy_test.cjs && node tests/week_test.cjs
+        run: node tests/verdict_test.cjs && node tests/since_test.cjs && node tests/tidy_test.cjs && node tests/week_test.cjs && node tests/airesult_test.cjs && python3 tests/run_handoff.py
       - name: 설치판 시험
         run: python3 tests/e2e_install.py
       - name: 설치 명령 시험

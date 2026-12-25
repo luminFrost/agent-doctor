@@ -50,6 +50,10 @@ const f1 = V.change(plan([row(1, 0), row(2, 0)], { plugins: ['mega'] }), plan([r
 ok('C20', '고친 것을 이름으로(끈 플러그인·고친 항목·넣은 규칙), 글에는 건수만', f1.fixed.map((x) => x.t).join('|') === 'mega 플러그인을 끔|고침: t1|규칙으로 넣음: 답은 한국어로' && /규칙 1줄 넣음/.test(f1.text) && !/한국어로|t1/.test(f1.text) && f1.better, f1);
 const f2 = V.change(big, big, [], RL);
 ok('C21', '규칙만 넣었어도 "변화 없음"이 아니라 나아진 것', f2.better && !/변화 없음/.test(f2.text), f2);
+const mv = d(plan([row(1, 0), row(2, 0)]), plan([row(1, 4)]));
+ok('C27', '급하지 않다고 다시 본 것(참고로 내려간 것)은 고쳤다고 하지 않고, 실제로 없어진 것만 고친 것', mv.fixed.length === 1 && /t2/.test(mv.fixed[0].t) && /참고로 옮김 1건/.test(mv.text) && /1건 → 0건/.test(mv.text) && !/숨김/.test(mv.text), mv);
+const mv2 = d(plan([row(1, 0)]), plan([row(1, 4)]));
+ok('C28', '참고로 내려간 것뿐이면 "나아짐"이 아님', !mv2.better && !mv2.fixed.length, mv2);
 ok('C22', '숨긴 것·일부만 고친 것·검사한 곳이 바뀐 것은 고쳤다고 이름 붙이지 않음', !d(plan([row(1, 0)]), plan([]), [1]).fixed.length && !d(plan([row(1, 0, 'missing', 'same')]), plan([row(7, 0, 'missing', 'same')])).fixed.length, 0);
 const rb = (at, to) => V.rulesBetween([{ title: 'x', at }], '2026-12-24T10:00', to).length;
 ok('C23', '넣은 규칙은 그것을 알아본 검사에만(다음 검사부터는 세지 않음)', rb('2026-12-24T10:00:30') === 1 && rb('2026-12-24T09:59') === 0 && rb('2026-12-24T12:00', '2026-12-24T11:00') === 0 && rb('2026-12-24T12:00') === 1, 0);
