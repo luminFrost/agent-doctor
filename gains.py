@@ -26,6 +26,7 @@ RETRY_MAX = 600       # 같은 일을 다시 부르기까지 이보다 길면 �
 KEEP_DAYS = 400       # 날짜별 값을 두는 기간(Claude Code는 옛 대화 기록을 지우므로 여기 남겨야 앞뒤를 견준다)
 WINDOW = 14           # 바꾼 날 앞뒤로 견주는 날수
 ENOUGH = 3 * 3600     # 앞뒤 모두 이만큼은 일해야 견준다(초)
+ALL = '*'              # 실린 목록 전체의 글자 수를 담는 열쇠
 WAIT_MIN = 10          # 이보다 짧게 기다린 것은 세지 않는다(초)
 SAME = 0.1            # 이 안의 차이는 "비슷함"
 CHANGES_MAX = 50
@@ -131,8 +132,9 @@ def measure_session(rows, owner_of):
     ts = [t for t, _ in rows]
     segs = union([(a, b) for a, b in zip(ts, ts[1:]) if b - a <= IDLE])
     iv, hits, info = defaultdict(list), defaultdict(list), {}
-    tools, pend, redo, first, listed = {}, [], None, None, set()
+    tools, pend, redo, first = {}, [], None, None
     running, typed = {}, []
+    listed = {}                                   # 플러그인 → 대화를 열 때 실린 목록의 글자 수
 
     def close(p):
         """막힌 하나의 구간: 같은 일을 다시 부른 때, 없으면 바로 다음 호출까지. 아무것도 다시 부르지 않았으면 0"""
@@ -163,10 +165,14 @@ def measure_session(rows, owner_of):
                 hits[key].append(t)
                 redo = redo or (key, t)
             elif at == 'skill_listing':
+                now_ = defaultdict(int)
                 for ln in D._list_items(str(a.get('content') or '')):
+                    now_[ALL] += len(ln) + 1
                     m = D.LIST_RE.match(ln)
                     if m and ':' in m.group(1).rstrip(':'):
-                        listed.add(m.group(1).split(':', 1)[0])
+                        now_[m.group(1).split(':', 1)[0]] += len(ln) + 1
+                for k, n in now_.items():
+                    listed.setdefault(k, n)          # 처음 실린 목록으로(정리한 뒤 다시 실린 것은 세지 않음)
         if e.get('type') == 'queue-operation' and e.get('operation') == 'enqueue' and str(e.get('content') or '<').lstrip()[:1] != '<':     # '<'로 시작하면 앱이 넣은 알림
             typed.append(t)
         if e.get('subtype') == 'stop_hook_summary':
@@ -227,7 +233,7 @@ def measure_session(rows, owner_of):
 
 def collect(pdir, begin, end, owner_of):
     """날짜별 {act, lost, first, on, causes: {원인: {s, x, n}}}. s: 그 원인의 시간, x: 그 원인만 없으면 줄어드는 시간"""
-    days, info = {}, {}
+    days, info, newest = {}, {}, {}
 
     def day(d):
         return days.setdefault(d, dict(act=0.0, lost=0.0, first=[], on=set(), causes={}))
@@ -238,7 +244,9 @@ def collect(pdir, begin, end, owner_of):
         for d, v in split_days([tuple(x) for x in segs]).items():
             day(d)['act'] += span(v)
         d0 = day(day_of(rows[0][0]))
-        d0['on'] |= on
+        d0['on'] |= set(on) - {ALL}
+        if on and rows[0][0] >= newest.get(day_of(rows[0][0]), 0):       # 그날 마지막으로 연 대화의 목록
+            newest[day_of(rows[0][0])], d0['list'] = rows[0][0], on
         if first and not copied:
             d0['first'].append(first)
         by = defaultdict(dict)
@@ -384,6 +392,32 @@ def compare(store, c, today):
                 words=dict(cause=word(b['cause'], a['cause']), lost=word(b['lost'], a['lost']), start=word(b['start'], a['start'])) if state == 'ok' else {})
 
 
+TREND_WEEKS = 16      # 이보다 길면 달로 묶는다
+TREND_MIN = 3         # 세션을 이만큼은 열어야 그 기간의 값으로 본다
+
+
+def trend(store):
+    """처음 잰 날부터: 주(길면 달)마다 세션을 열 때 읽는 양과 10시간 일할 때 잃은 분"""
+    ds = sorted(d for d, x in store['days'].items() if x['act'])
+    if not ds:
+        return None
+    day = lambda d: datetime.strptime(d, '%Y-%m-%d')
+    monday = lambda d: (day(d) - timedelta(days=day(d).weekday())).strftime('%Y-%m-%d')
+    by = 'month' if (day(ds[-1]) - day(ds[0])).days > TREND_WEEKS * 7 else 'week'
+    of = (lambda d: d[:7] + '-01') if by == 'month' else monday
+    b = defaultdict(list)
+    for d in ds:
+        b[of(d)].append(d)
+    out = []
+    for k, xs in sorted(b.items()):
+        s = side(store, xs, None)
+        n = sum(len(store['days'][d].get('first') or []) for d in xs)
+        out.append(dict(at=k, start=s['start'] if n >= TREND_MIN else None, n=n, lost=s['lost'] if s['act'] >= ENOUGH else None, act=s['act'],
+                        changes=[dict(kind=c['kind'], name=c['name'], key=c.get('key')) for c in store['changes'] if of(c['day']) == k]))
+    a = [x for x in out if x['start'] is not None]
+    return dict(by=by, from_day=ds[0], rows=out, word=word(a[0]['start'], a[-1]['start']) if len(a) > 1 else None)
+
+
 def view(store, now, days, plugins, hooks):
     begin, today = ((now - timedelta(days=k)).astimezone().strftime('%Y-%m-%d') for k in (days, 0))
     xs = {d: x for d, x in store['days'].items() if begin <= d <= today}
@@ -407,7 +441,7 @@ def view(store, now, days, plugins, hooks):
         causes.append(c)
     causes.sort(key=lambda c: (-c['x'], -c['s'], c['key']))
     return dict(at=now.isoformat(timespec='seconds'), days=days, from_day=min(xs) if xs else None, act=round(sum(x['act'] for x in xs.values())), lost=round(sum(x['lost'] for x in xs.values())),
-                causes=causes, changes=[compare(store, c, today) for c in sorted(store['changes'], key=lambda c: (c['day'], c['seen']), reverse=True)])
+                causes=causes, trend=trend(store), listing=next((x['list'] for d, x in sorted(xs.items(), reverse=True) if x.get('list')), {}), changes=[compare(store, c, today) for c in sorted(store['changes'], key=lambda c: (c['day'], c['seen']), reverse=True)])
 
 
 def main(argv=None):

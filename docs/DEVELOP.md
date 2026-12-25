@@ -69,7 +69,7 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 | `python3 tests/e2e_install.py` | 명령줄 판: 만들기 → 설치 → 실행 → 고치기 → 다시 검사 → Mac 기본 파이썬 |
 | `python3 tests/run_ui.py` | 화면 시험(1초쯤) — 앱 화면을 헤드리스 Chrome에서 가짜 응답으로 눌러 봄(단추 잠금·계획·공유 시트). 앱 창·클립보드를 쓰지 않음 |
 | `python3 tests/run_worklog.py` | 이번 주 한 일(`worklog.py`) — 진짜 git 저장소를 임시로 만들어 끝낸 일·내 것만·주의 경계·저장소 찾기 |
-| `python3 tests/run_gains.py` | 잃은 시간(`gains.py`) — 막힘·훅·답 다시 쓰기·명령에 막힌 말의 초를 손으로 셈한 값과 견줌, 겹침·자리 비움·복사본, 바꾼 날 앞뒤 |
+| `python3 tests/run_gains.py` | 잃은 시간(`gains.py`) — 막힘·훅·답 다시 쓰기·명령에 막힌 말의 초를 손으로 셈한 값과 견줌, 겹침·자리 비움·복사본, 바꾼 날 앞뒤, 처음부터의 추이, 실린 목록에서 플러그인의 몫 |
 | `python3 tests/run_repeats.py` | 다시 말한 것(`repeats.py`) — 사람이 친 말만 모으기·가리기·동의한 것만 보내기·규칙을 넣은 뒤 다시 세기(가짜 claude) |
 | `node tests/verdict_test.cjs` | 결론·전후 비교 시험(1초) — 홈·개선할 점·지난 검사·진단서가 함께 쓰는 `app/renderer/verdict.js` |
 | `node tests/since_test.cjs` | 마지막 검사 뒤 바뀐 것(`app/since.js`) — 켠·끈 플러그인, 규칙·훅의 바뀜, 저절로 바뀌는 설정은 빼기(1초) |

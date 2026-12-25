@@ -2,7 +2,7 @@
 """정답 시험: 가짜 PC(build_fixture)를 만들고 agent_doctor을 그 가짜 홈으로 돌려, 심어 둔 경우마다 기대와 비교한다.
   python3 tests/run_golden.py        → 표 출력 + tests/golden-report.md, 하나라도 실패하면 종료 코드 1
 경우: must = 반드시 잡아야 함(놓치면 실패) · must_not = 잡으면 안 됨(잡으면 오탐) · metric = 숫자·대상이 맞아야 함"""
-import csv, glob, html, json, os, re, shutil, subprocess, sys
+import csv, glob, html, json, os, re, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -638,6 +638,37 @@ def main():
     results.append(('U67', '안내', 'metric', '"노란 부분이 문제인 곳입니다"는 노란 표시가 있는 항목에만', any('노란 부분이 문제' in x for x in gp) and all(('노란 부분이 문제' in x) == ('<mark>' in x) for x in gp), sum('노란 부분이 문제' in x for x in gp)))
     pl_ = [r for r in prow0 if r.get('kind') == 'plugin']
     results.append(('U68', '안내', 'metric', '플러그인 권고는 진단서와 같게(통째로 켜고 끔) — "skill만 뺄 수 있는지"라고 하지 않음', bool(pl_) and not any('skill만 뺄' in json.dumps(r, ensure_ascii=False) for r in pl_), len(pl_)))
+    # 없는 이름의 행방(진짜 git 저장소)
+    import agent_doctor as AD
+    hd = os.path.realpath(tempfile.mkdtemp(prefix='ad-hint-'))
+    def put_hint(p, t):
+        os.makedirs(os.path.dirname(os.path.join(hd, p)), exist_ok=True)
+        open(os.path.join(hd, p), 'w', encoding='utf8').write(t)
+    def mv_hint(a, b):
+        os.makedirs(os.path.dirname(os.path.join(hd, b)), exist_ok=True)
+        os.rename(os.path.join(hd, a), os.path.join(hd, b))
+        save_hint()
+    def save_hint():
+        build_fixture.git(hd, 'add', '-A'); build_fixture.git(hd, 'commit', '-m', 'x')
+    build_fixture.git(hd, 'init')
+    long_ = lambda k: ''.join(f'{k} {i} 줄\n' for i in range(30))
+    for p_, t_ in (('old/a.md', long_('가')), ('tmp/gone.md', long_('나')), ('css/tokens.css', long_('다')), ('x/one.md', long_('라')), ('y/README.md', '하나뿐'), ('p/twin.md', '1'), ('q/twin.md', '2'), ('js/buttons.js', 'b'), ('w/panel1.js', '1'), ('w/panel2.js', '2')):
+        put_hint(p_, t_)
+    L_ = ['- `old/a.md`와 `z/one.md`를 읽는다', '- [이름](../old/a.md) 참고', '- `tmp/gone.md`', '- `z/README.md` `z/twin.md`', '- `js/button.js`', '- `npm run biuld`', '- `npm run zzz`', '- `css/none.css` `w/panels.js`']
+    put_hint('docs/G.md', '\n'.join(L_)); save_hint(); mv_hint('old/a.md', 'mid/a.md'); mv_hint('mid/a.md', 'new/b.md'); os.remove(os.path.join(hd, 'tmp/gone.md')); save_hint()
+    fs_ = {os.path.relpath(os.path.join(d, f), hd) for d, _, ff in os.walk(hd) if '.git' not in d for f in ff}
+    its_ = [(1, ['old/a.md', 'z/one.md'], ['']), (2, ['../old/a.md'], ['']), (3, ['tmp/gone.md'], ['']), (4, ['z/README.md', 'z/twin.md'], ['']), (5, ['js/button.js'], ['']), (6, ['biuld'], ['package.json에 "biuld" 스크립트가 없음']), (7, ['zzz'], ['package.json에 "zzz" 스크립트가 없음']), (8, ['css/none.css', 'w/panels.js'], [''])]
+    hs_ = AD.find_hints(dict(path=os.path.join(hd, 'docs/G.md'), root=hd, items=its_), dict(proj_files={hd: fs_}, proj_scripts={hd: {'build', 'test'}}))
+    got_ = {h['name']: h['to'] for h in hs_}
+    results.append(('U94', '안내', 'metric', '없는 파일의 행방: 두 번 옮긴 것도 따라가고, 링크는 문서 자리에서, 지운 것은 날짜만, 비슷한 이름 하나·npm 이름까지. 흔한 이름·둘 이상·닮지 않은 것은 말하지 않음',
+                    got_ == {'old/a.md': 'new/b.md', 'z/one.md': 'x/one.md', '../old/a.md': '../new/b.md', 'tmp/gone.md': None, 'js/button.js': 'js/buttons.js', 'npm run biuld': 'npm run build'} and bool(re.search(r'\d{4}-\d\d-\d\d에 없어졌습니다', next((h['why'] for h in hs_ if h['name'] == 'tmp/gone.md'), ''))), hs_))
+    results.append(('U91', '안내', 'metric', '바꿀 줄: 한 줄에 틀린 이름이 둘이면 한 번에 고친 줄 하나, 다른 글자는 그대로',
+                    [h['line'] for h in hs_ if h['line']] == ['- `new/b.md`와 `x/one.md`를 읽는다', '- [이름](../new/b.md) 참고', '- `js/buttons.js`', '- `npm run build`'] and AD._swap('build build:x a/build', 'build', 'B') == 'B build:x a/build', [h['line'] for h in hs_]))
+    hh_ = AD.hints_html([dict(name='<a>', to='<b>', why='w', line='<i>', ln=3)])
+    results.append(('U92', '안내', 'metric', '행방 칸은 이름을 글자로 보이고 바꿀 줄을 복사하게 함', '<a>' not in hh_ and '&lt;b&gt;' in hh_ and 'data-copy="&lt;i&gt;"' in hh_ and '3번째 줄' in hh_, hh_))
+    shutil.rmtree(hd)
+    pt_ = {p['name']: p for p in plan.get('plugtable') or []}
+    results.append(('U93', '안내', 'metric', '플러그인 표: 깐 것 모두, 설치 이름·켜짐·부른 횟수', set(pt_) == {'plug-mcp', 'plug-dead', 'plug-hook', 'plug-off'} and not pt_['plug-off']['on'] and pt_['plug-dead']['id'] == 'plug-dead@m' and pt_['plug-dead']['on'] and pt_['plug-dead']['used'] == 0 and pt_['plug-hook']['hooks'] == 1 and pt_['plug-mcp']['used'] > 0, pt_))
     results.append(('U80', '안내', 'metric', '플러그인 항목에 끄기·되돌리기 명령(설치 이름 그대로, 계정 범위)이 안내와 지시서에 있음',
                     bool(pl_) and all([c['cmd'] for c in r['cmds']] == [f'claude plugin {x} {r["k"].split(" ", 1)[1]}@m --scope user' for x in ('disable', 'enable')] and all(html.escape(c['cmd']) in r['guide_html'] for c in r['cmds']) for r in pl_), [r.get('cmds') for r in pl_]))
     asks_ = [(r, html.unescape(re.search(r'<code class="wrap">(.*?)</code>', r['guide_html'], re.S).group(1))) for r in prow0]

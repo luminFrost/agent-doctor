@@ -313,6 +313,18 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     calls.length = 0; gcards()[1].querySelector('[data-op=ask]').click(); await tick(); const a84 = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
     ok('U84', '명령에 막힌 말: Ctrl+B를 알려 주고, 맡길 말은 규칙 한 줄(먼저 보여 달라고)', /Ctrl\+B/.test(gcards()[1].textContent) && /3번/.test(gcards()[1].textContent) && /264초/.test(gcards()[1].textContent) && a84.includes('run_in_background') && a84.includes('먼저 보여') && !/undefined|훅/.test(gcards()[1].textContent + a84), [gcards()[1].textContent, a84]);
     gv = null; await load();
+    // 플러그인 · 추이
+    const PT = [{ id: 'a@m', name: 'a', on: true, what: '<b>일</b>', skills: 1, agents: 0, hooks: 2, used: 0 }, { id: 'b@m', name: 'b', on: true, what: '', skills: 1, agents: 0, hooks: 0, used: 7 }, { id: 'c@m', name: 'c', on: false, what: 'c일' }];
+    const TR = { by: 'week', rows: [{ at: '2026-11-02', start: 50000, lost: 40, changes: [] }, { at: '2026-11-09', start: null, lost: null, changes: [{ kind: 'off', name: 'big', key: null }] }, { at: '2026-11-16', start: 30000, lost: 41, changes: [] }] };
+    gv = { ...GV, listing: { '*': 1000, a: 4, b: 600 }, trend: TR, causes: [{ key: 'hook|plugin:a', kind: 'hook', owner: 'plugin:a', id: 'a@m', s: 600, x: 600, n: 9, last: '', keep: false, marked: null }] };
+    await show({ ...P([R(1, 1)]), plugtable: PT }, {}); go('plugs'); const c85 = [...document.querySelectorAll('#pl-list .pg')].map((e) => e.textContent), t85 = tx('#pl-top');
+    ok('U85', '플러그인: 안 부른 것 먼저, 하는 일은 글자로, 부른 횟수·목록의 몫·기다린 시간, 꺼 둔 것은 따로', /켜 둔 2개 중 1개는/.test(t85) && c85.length === 3 && /^a<b>일<\/b>/.test(c85[0]) && /0번/.test(c85[0]) && /1% 미만/.test(c85[0]) && /10분/.test(c85[0]) && /7번/.test(c85[1]) && /60%/.test(c85[1]) && /설명이 없습니다/.test(c85[1]) && !/번/.test(c85[2]), [t85, c85]);
+    calls.length = 0; over.copy = async () => true; document.querySelectorAll('#pl-list button').forEach((b) => b.click()); await tick(); const c86 = calls.filter((c) => c[0] === 'copy').map((c) => c[1]);
+    ok('U86', '켠 것에는 끄기·되돌리기, 꺼 둔 것에는 켜기 명령만', JSON.stringify(c86) === JSON.stringify(['disable a@m', 'enable a@m', 'disable b@m', 'enable b@m', 'enable c@m'].map((x) => `claude plugin ${x} --scope user`)), c86);
+    go('history'); const t87 = tx('#tr');
+    ok('U87', '처음부터 지금까지: 줄었는지·비슷한지, 모자란 주는 –, 그사이 바꾼 것', vis('#tr') && /읽는 양: 처음보다 40% 줄었습니다/.test(t87) && /잃은 시간: 처음과 비슷합니다/.test(t87) && /–11\/9/.test(t87) && /big 플러그인 끔/.test(t87) && document.querySelectorAll('#tr .trc').length === 2, t87);
+    gv = { ...GV, trend: { by: 'week', rows: TR.rows.slice(0, 2) } }; await load(); const h88 = document.querySelector('#tr').hidden; gv = null; await show(P([R(1, 1)]), {});
+    ok('U88', '견줄 때가 하나뿐이면 추이를 보이지 않고, 옛 검사 결과에는 다시 검사하라고 안내', h88 && document.querySelector('#tr').hidden && /지금 검사/.test(tx('#pl-top')) && !document.querySelector('#pl-list').children.length, [h88, tx('#pl-top')]);
     calls.length = 0; const st80 = base.state; base.state = () => hold('st'); const p80 = load(); await tick(); const c80 = calls.map((c) => c[0]); base.state = st80; gate.st.ok(await st80()); await p80;
     ok('U80', '첫 화면이 늦지 않게 저장된 결과를 한꺼번에 읽음(하나를 기다리는 동안 나머지도 읽기 시작)', ['state', 'repeatsView', 'gainsView', 'workView'].every((k) => c80.includes(k)), c80);
     delete over.repeats; calls.length = 0; over.scan = async () => ({ ok: true }); over.diagRun = async () => ({ ok: true });
@@ -349,7 +361,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 84 else 1
+    return 0 if n == len(rs) >= 88 else 1
 
 
 if __name__ == '__main__':
