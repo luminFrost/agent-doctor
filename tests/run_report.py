@@ -19,6 +19,7 @@ def main():
     R = json.load(open(dump, encoding='utf8'))
     P = R.pop('_paths')
     out = os.path.join(tmp, 'rx.html')
+    used_min, report.USED_MIN = report.USED_MIN, 0   # 가짜 PC의 목록은 수십 자라, 그림·비율을 보는 시험은 크기 기준 없이. 기준 자체는 R151이 실제 값으로 봄
     h = report.render(copy.deepcopy(R), out)
     text = re.sub(r'<[^>]+>', ' ', h)
     S, T = R['scan'], R['structure']
@@ -333,7 +334,7 @@ def main():
     report.render(R6, out)
     sm = getattr(report.render, 'summary', None) or {}
     cases.append(('R56', '진단서를 만들면 앱 홈에 보일 결론 한 줄·할 일 목록을 글자만으로 냄(태그 없음, 결론은 진단서의 한눈에 첫 줄과 같은 뜻)',
-                  bool(sm.get('one')) and '<' not in sm.get('one', '<') and isinstance(sm.get('todo'), list) and len(sm['todo']) >= 2 and all('<' not in t for t in sm['todo']) and any('바꾸는 법' in t for t in sm['todo'])))
+                  bool(sm.get('one')) and '<' not in sm.get('one', '<') and isinstance(sm.get('todo'), list) and len(sm['todo']) >= 1 and all('<' not in t for t in sm['todo']) and not any('바꾸는 법' in t for t in sm['todo'])))
     o56 = os.path.join(os.path.dirname(out), 'm56', 'index.html')
     os.makedirs(os.path.dirname(o56), exist_ok=True)
     j56 = os.path.join(os.path.dirname(out), 'm56', 'r.json')
@@ -485,8 +486,8 @@ def main():
     h77 = report.render(R77, out)
     sm77 = first(h)
     lis = re.findall(r'<li[^>]*>.*?</li>', sm77[sm77.find('<div class="sh">할 일</div>'):], re.S)
-    cases.append(('R77', '할 일 문구(라이터 안): 1번은 "(권장)"·"켜 둘지 검토"와 끄는 길(/plugin → 이름 → 끄기), 2번은 "(선택)"과 맨 위 수에서 1번을 뺀 까닭, 내 문서는 "(개인용, 선택)"',
-                  len(lis) >= 3 and ('(권장)' in lis[0] or '켜 둘지 검토' in lis[0]) and '/plugin → pl → 끄기' in lis[0] and '(선택)' in lis[1] and '개선안 1의' not in lis[1] and any('(개인용, 선택)' in x for x in lis)
+    cases.append(('R77', '할 일 문구(라이터 안): 1번은 "(권장)"·"켜 둘지 검토"와 끄는 길(/plugin → 이름 → 끄기), 2번은 "(선택)"과 맨 위 수에서 1번을 뺀 까닭(내 문서는 모을 줄이 있을 때만 — R110)',
+                  len(lis) >= 2 and ('(권장)' in lis[0] or '켜 둘지 검토' in lis[0]) and '/plugin → pl → 끄기' in lis[0] and '(선택)' in lis[1] and '개선안 1의' not in lis[1]
                   and '(맨 위 2개에서 개선안 1의 pl을 뺀 수)' in (lambda d: d[d.find('할 일</div>'):d.find('class="apx"')])(h77)))
     nums78 = re.search(r'아래 숫자 (\d+)개\(([^)]*(?:\([^)]*\)[^)]*)*)\)는 직접 세어 볼 수 있습니다', sm77)
     cases.append(('R78', '믿을 근거: "직접 세어 볼 수 있는 숫자"가 무엇인지 이름과 값을 적음(세어 볼 수 있는 수와 같은 개수)',
@@ -722,13 +723,13 @@ def main():
         dict(copies=False, one_file=False, kind='same', items=[dict(path=dd, text='겹친 줄'), dict(path=de, text='겹친 줄')])]
     h110 = report.render(R110, out)
     f110 = first(h110)
-    cases.append(('R110', '같은 줄: 할 일에는 여러 파일에 걸친 묶음만 세고(1묶음), 한 파일 안 반복(3묶음)은 따로 적음', '같은 줄 1묶음' in f110 and '한 파일 안 반복 3묶음' in h110))
+    cases.append(('R110', '같은 줄: 할 일에는 여러 파일에 걸친 묶음만 세고(1묶음), 한 파일 안 반복(3묶음)은 따로 적음', '같은 줄 1묶음' in f110 and '(개인용, 선택)' in f110 and '한 파일 안 반복 3묶음' in h110))
     report.render(copy.deepcopy(R51b), out)
     sm111 = dict(getattr(report.render, 'summary', {}) or {})
     eff111 = sm111.get('eff') or []
     cases.append(('R111', '앱 홈 "오늘의 결론"에 넘길 것: 배지·결론·효과 줄(이름·값·출처, 진단서 첫 화면과 같은 줄)·할 일',
-                  sm111.get('badge') in ('정리 권장', '검토할 것', '크게 고칠 곳 없음') and bool(sm111.get('one')) and [x.get('k') for x in eff111][:1] == ['사용량']
-                  and eff111[-1].get('k') == '잃는 것' and all(x.get('v') for x in eff111) and any('−30%' in x.get('v', '') and x.get('src') == '실측' for x in eff111) and len(sm111.get('todo') or []) >= 2))
+                  sm111.get('badge') in ('정리 권장', '검토할 것', '크게 정리할 플러그인 없음') and bool(sm111.get('one')) and [x.get('k') for x in eff111][:1] == ['사용량']
+                  and eff111[-1].get('k') == '잃는 것' and all(x.get('v') for x in eff111) and any('−30%' in x.get('v', '') and x.get('src') == '실측' for x in eff111) and len(sm111.get('todo') or []) >= 1 and not any('바꾸는 법' in t or '찾지 못함' in t for t in sm111['todo'])))
     # ---- 3단계 검증 뒤 고침(사람 승인 기준표 2026-12-24)
     cases.append(('R120', '원본 맨 위 경고 상자: 공유용 파일(진단서-공유용-날짜.html)과 앱 공유하기를 안내, "다음 버전" 말 없음',
                   'class="share"' in h and '진단서-공유용-' in h.split('class="share"')[1][:600] and '앱 › 공유하기' in h and '다음 버전의 공유용' not in h))
@@ -1080,6 +1081,62 @@ def main():
     cases.append(('R117', '상한이면 부록 카드의 이름 줄도 "−N개"가 아니라 "목록에서 빠짐(빈자리는 다른 설명이 채움)"', 'skill·명령 이름 <b>−' not in apx79 and '목록에서 빠짐' in apx79))
     cases.append(('R118', '인쇄: 맨 위 한눈에 칸은 쪽 안에서 나뉠 수 있게(통째로 다음 쪽으로 밀려 1쪽이 비지 않게)', re.search(r'@media print\{[^@]*\.card\.sum\{break-inside:auto', h) is not None))
     cases.append(('R119', '할 일은 카드 모양(한 줄에 하나, 테두리 칸)', h.count('class="todo-card"') == len(re.findall(r'<li class="todo-card">', first(h))) and h.count('class="todo-card"') >= 2 and all(re.search(r'<li class="todo-card"><a href="#opt1">', first(x_)) for x_ in (h, h104))))
+    report.USED_MIN = used_min
+    # ---- 실사용 후기 1회차(0.8.1): 한 결론 · 전후 · 실제 기간 · 그림 · 빈 칸
+    def used(name, chars, uses, on=True, base=None):   # 켠(또는 꺼 둔) 플러그인 하나만 있는 결과
+        q = copy.deepcopy(base or R3)
+        q['structure']['plugins'].append(dict(name=name, on=on, ids=[name + '@m'], paths=['/없는/' + name], kinds={'skill': 3}, mcp=0, hooks=0, files={}, mcp_names=[]))
+        ss = q['scan']['start_size']
+        ss['per_source']['plugin:' + name] = dict(skills=3, agents=0, chars=chars, chars_all=chars, tools=0, sessions=1)
+        ss['skill_chars_median'] = sum(v['chars_all'] for v in ss['per_source'].values())
+        q['scan']['listing_series'] = [dict(day='2026-12-%02d' % d_, chars=ss['skill_chars_median'], items=3, name_only=0, by_source={k: v['chars_all'] for k, v in ss['per_source'].items()}) for d_ in (20, 21, 22)]   # 날마다 같은 목록(옛 자료의 몫 0%가 섞이지 않게)
+        q['scan'].setdefault('uses', {})['plugin:' + name] = uses
+        q['scan']['uses']['plugin:' + name] = uses
+        if not uses and on:
+            t_ = copy.deepcopy(next(x for x in R['rx'] if x['kind'] == 'idle')); t_['source'] = 'plugin:' + name; q['rx'].append(t_)
+        return q
+    draw = lambda q, **k: (report.render(copy.deepcopy(q), out, **k), dict(report.render.summary))
+    R3['scan']['coverage']['listings'] = 3
+    empty_h, empty_s = draw(R3)
+    cases.append(('R150', '고칠 것이 없으면 할 일도 없음(설명을 번호 붙은 할 일로 넣지 않음), 결론은 쉬운 말로 시작', empty_s['todo'] == [] and '지금 할 일이 없습니다' in first(empty_h) and empty_s['one'].startswith('Claude가 시작할 때 쓸데없이 읽는 것이'), ))
+    small_h, small_s = draw(used('tiny', 400, 9))
+    cases.append(('R151', '잘 쓰는 작은 플러그인(목록 2,000자 미만)은 "가장 많이 차지"·검토 대상으로 올리지 않고, 크면(3,000자) 올림', small_s['badge'] == '크게 정리할 플러그인 없음' and 'tiny' not in small_s['one'] and draw(used('tiny', 3000, 9))[1]['badge'] == '검토할 것'))
+    offq = used('mega', 17000, 0, on=False, base=used('git', 3000, 9))
+    off_h, off_s = draw(offq)
+    cases.append(('R152', '꺼 둔 플러그인은 지금 몫에서 빼고(켠 것만으로 100%), 끄기 전 기록에 있었다고 따로 적음', '100%' in off_s['one'] and '꺼 둔 것' in first(off_h) and 'mega' in first(off_h) and '20,000자' not in first(off_h)))
+    only_off = draw(used('mega', 17000, 0, on=False))[0]
+    cases.append(('R153', '범례에 이름이 빈 색이 없음(큰 플러그인이 없을 때)', '주황 ·' not in only_off and '주황  ·' not in only_off))
+    b1 = draw(used('big', 6300, 0))[0]
+    c1_154 = re.search(r'<figure class="ch c1">.*?</figure>', b1, re.S).group(0)
+    bar = re.search(r'<rect x="([\d.]+)" y="56" width="([\d.]+)"', c1_154)
+    cases.append(('R154', '몫 100% 막대는 0부터 끝까지 채움(오른쪽 끝 조각이 아님)', '목록 중 big 몫 100%' in c1_154 and bool(bar) and float(bar.group(1)) == 200 and float(bar.group(2)) >= 415))
+    q5 = used('big', 6300, 0)
+    q5['scan']['days'] = 30
+    q5['scan']['begin'], q5['scan']['end'] = '2026-11-24T00:00:00+00:00', '2026-12-24T00:00:00+00:00'
+    q5['scan']['coverage'].update(window_covered=False, earliest_log='2026-12-09T00:00:00+00:00')
+    q5['scan']['blocks'] = [['2026-12-%02dT03:00:00.000Z' % (9 + i)] + list(R['scan']['blocks'][0][1:]) for i in range(16)]
+    q5['rx'].append(dict(kind='block', title='막음', count=16, found_in=[], by_tool=[], by_project=[], registered=[], recent=[], note='', limits=''))
+    h5, s5 = draw(q5)
+    f5 = re.sub(r'<[^>]+>', ' ', first(h5))
+    cases.append(('R155', '기록이 16일치면 "16일"로 말하고 16일로 나눔(16번 = 하루 1번), 맨 위 글에 30일이 없음', '16일 동안' in s5['one'] and '30일' not in f5 and '하루 약 1번' in f5 and s5['days'] == 16))
+    q5['scan']['coverage'].update(window_covered=True, earliest_log='2026-10-01T00:00:00+00:00')
+    cases.append(('R156', '기록이 기간을 다 덮으면 그대로 30일', draw(q5)[1]['days'] == 30))
+    app = dict(change='mega 끔 · 고칠 곳 3건 → 1건', change_from='2026-12-24T23:05', better=True, red=2, yellow=1, unread=1)
+    ha, sa = draw(dict(copy.deepcopy(R3), app=app))
+    fa = re.sub(r'<[^>]+>', ' ', first(ha))
+    cases.append(('R157', '앱 검사 결과를 받으면 진단서도 같은 결론: 전후 한 줄이 맨 위, 조치 필요 2건·읽지 못한 설정 파일이 할 일에, 초록 배지 없음',
+                  'mega 끔' in fa and '3건 → 1건' in fa and '조치 필요 2건' in fa and '읽지 못한 설정 파일 1개' in fa and 'class="badge ok"' not in ha and sa['todo'] == []))
+    hs = report.render(dict(copy.deepcopy(R3), app=app), out, share=True)
+    cases.append(('R163', '끌 것이 없으면 "잰 값 없음" 상자를 두지 않고, 조치 필요가 있으면 첫 문장이 그것부터', 'class="kpi' not in empty_h.split('<body>')[1] and 'class="kpi' in b1.split('<body>')[1] and re.search(r'<div class="one">(.*?)</div>', ha).group(1).startswith('<b>Claude가 그대로 따라 하면 실패하는 곳이 2건')))
+    cases.append(('R158', '공유용에도 전후 한 줄(보고에 쓸 수 있게)', 'mega 끔' in hs and '3건 → 1건' in hs))
+    q9 = copy.deepcopy(R3); q9['scan']['coverage']['listings'] = 0
+    h9_, s9_ = draw(q9)
+    cases.append(('R159', '시작 목록 기록이 없으면 안 부른 것을 "0개 없음"이 아니라 "확인 못 함"으로, 앱에도 알림', '확인 못 함' in first(h9_) and s9_['unknown'] is True and empty_s['unknown'] is False and '확인하지 못했습니다' in s9_['one']))
+    sec = lambda h_, a_: h_.split('<h2 id="%s">' % a_)[1].split('<h2')[0]
+    cases.append(('R160', '빈 절은 빈 상자·머리만 있는 표가 아니라 "없습니다" 한 줄', '없습니다' in sec(empty_h, 's2') and '없습니다' in sec(empty_h, 's3') and '<th>실린 세션</th>' not in sec(empty_h, 's3')))
+    cases.append(('R161', '짧은 줄은 세지 않는다고 그 자리에 적음, 안 부른 것은 플러그인·연결 단위라고 적음', '10자' in h.split('id="docs"')[1].split('<h2')[0] and '플러그인·연결 단위' in first(h)))
+    figs = lambda h_: re.findall(r'<figcaption>([①②③④⑤])', h_)
+    cases.append(('R162', '그림 번호는 보이는 것만 차례로(가운데 것이 없어도 건너뛰지 않음)', all(figs(x) == list('①②③④⑤')[:len(figs(x))] for x in (b1, h5, h, h74)) and len(figs(b1)) >= 1))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))
     fails = 0
     for cid, desc, ok in cases:

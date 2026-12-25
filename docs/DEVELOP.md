@@ -68,6 +68,7 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 | `python3 tests/run_golden.py` | 정답 시험 — 가짜 PC(`tests/build_fixture.py`)에 문제를 심어 잡는지, 반복 실행이 같은지, 항목 번호(`tests/expected_ids.txt`), AI 보고서, 이상한 입력 |
 | `python3 tests/e2e_install.py` | 명령줄 판: 만들기 → 설치 → 실행 → 고치기 → 다시 검사 → Mac 기본 파이썬 |
 | `python3 tests/run_ui.py` | 화면 시험(1초쯤) — 앱 화면을 헤드리스 Chrome에서 가짜 응답으로 눌러 봄(단추 잠금·계획·공유 시트). 앱 창·클립보드를 쓰지 않음 |
+| `node tests/verdict_test.cjs` | 결론·전후 비교 시험(1초) — 홈·검사 결과·지난 검사·진단서가 함께 쓰는 `app/renderer/verdict.js` |
 | `python3 tests/app_e2e.py [--packaged]` | 앱을 숨긴 창으로 띄워 사람이 누르는 순서대로(검사·결과·AI 보고서·보안·오류·업데이트 확인·문제 알리기) |
 | `python3 tests/check_public.py` | 공개 전 개인정보(개인 경로·메일·`~/.config/agent-doctor/private-words.txt`의 낱말) |
 | `python3 tests/check_docs.py` | README가 사용자 순서·필요한 사실·옛 문구 없음·링크 |

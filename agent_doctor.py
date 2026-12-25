@@ -85,6 +85,14 @@ PLAN_FORMAT = 1  # 결과 파일(plan.json) 형식 번호 — 앱·--ai-report�
 SKIP_KINDS = ('기록 파일', '형식 모를 기록', '기록 줄', '설정 파일', '문서')
 SKIP = Counter()  # 읽지 못하고 건너뛴 것(기록 파일·형식 모를 기록·기록 줄·설정 파일·문서) — 다른 PC의 이상한 파일 하나로 검사 전체가 멈추지 않게
 
+UNREAD = set()  # 읽지 못한 설정 파일의 자리(앱이 이름을 말할 수 있게)
+
+
+def skip_set(path):
+    """설정 파일 하나를 읽지 못함(깨졌거나 모양이 다름) — 수와 이름을 남긴다"""
+    SKIP['설정 파일'] += 1
+    UNREAD.add(path)
+
 
 def skip_txt():
     return ' · '.join(f'{k} {SKIP[k]}개' for k in SKIP_KINDS if SKIP.get(k))
@@ -380,6 +388,20 @@ def read(p):
         return ''
 
 
+def on_plugins(plugins):
+    """켠 플러그인 이름(앱이 지난 검사와 견줘 '껐다'고 말하는 데 씀). 계정 설정을 읽지 못했으면 모름(None) — 껐다고 잘못 말하지 않게"""
+    acct = (os.path.join(HOME, '.claude', 'settings.json'), os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))
+    if any(p in UNREAD for p in acct):
+        return None
+    for p in acct:
+        try:
+            if os.path.exists(p):
+                json.load(open(p, encoding='utf8'))
+        except (OSError, ValueError):
+            return None
+    return sorted({p['name'] for p in plugins})
+
+
 def hooks_in(settings_path, src, scope, base=None):
     out = []
     if not os.path.isfile(settings_path):
@@ -389,7 +411,7 @@ def hooks_in(settings_path, src, scope, base=None):
     except (OSError, ValueError):
         d = None
     if not isinstance(d, dict) or not isinstance(d.get('hooks') or {}, dict):
-        SKIP['설정 파일'] += 1  # 읽을 수 없거나 모양이 다름 — 이 파일의 hook은 점검하지 못함
+        skip_set(settings_path)  # 읽을 수 없거나 모양이 다름 — 이 파일의 hook은 점검하지 못함
         return out
     bad = False
     for ev, arr in (d.get('hooks') or {}).items():
@@ -409,7 +431,7 @@ def hooks_in(settings_path, src, scope, base=None):
                     cmd = cmd + ' ' + ' '.join(h['args'])
                 out.append(dict(scope=scope, source=src, file=settings_path, event=ev, matcher=m.get('matcher') or '', command=cmd, desc=m.get('description') or h.get('description') or '', base=base))
     if bad:
-        SKIP['설정 파일'] += 1
+        skip_set(settings_path)
     return out
 
 
@@ -575,10 +597,10 @@ def collect(G, cfg):
     except Exception:
         pass
     if not isinstance(enabled, dict):
-        SKIP['설정 파일'] += 1  # 계정 설정의 enabledPlugins 모양이 다름
+        skip_set(os.path.join(HOME, '.claude', 'settings.json'))  # 계정 설정의 enabledPlugins 모양이 다름
         enabled = {}
     if not isinstance(inst, dict):
-        SKIP['설정 파일'] += 1
+        skip_set(os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))
         inst = {}
     bad_inst = False
     for pid, arr in inst.items():
@@ -604,7 +626,7 @@ def collect(G, cfg):
             listing += len(m1.group(1) if m1 else '') + len(m2.group(1) if m2 else '')
         plugins.append(dict(name=name, path=ip, skills=len(skills), agents=len(agents), hooks=len(hk), used=used, listing=listing))
     if bad_inst:
-        SKIP['설정 파일'] += 1
+        skip_set(os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))
     norm = lambda u: re.sub(r'(\.git)?/*$', '', re.sub(r'^(https?://|ssh://|git@)?(www\.)?(github\.com[/:])?', '', u or '')).lower()
     src_ids = set()
     for pid, on in enabled.items():
@@ -1121,12 +1143,11 @@ def make_guide(r, gx, days, S):
             body = []
         hit = [(i, os.path.basename(s)) for s in scripts for i, l in enumerate(body, 1) if os.path.basename(s) in l]
         where = ''.join(snippet(sp, i, [nm], ctx=0) for i, nm in hit[:6])
-        d0 = os.path.dirname(scripts[0])
-        checks.append(dict(cmd=f"ls {qpath(d0 if os.path.isdir(d0) else os.path.dirname(sp))}", desc='스크립트가 있어야 할 폴더의 파일을 보여 줍니다'))
+        checks.append(dict(cmd=f"test -e {qpath(scripts[0])} && echo 있음 || echo 없음", desc='스크립트가 있어야 할 자리에 파일이 있는지 보여 줍니다(지금은 "없음", 만들면 "있음")'))
         checks.append(dict(cmd=f"grep -n {shlex.quote(os.path.basename(scripts[0]))} {qpath(sp)}", desc='설정에서 그 스크립트를 부르는 줄을 보여 줍니다'))
         steps = ['쓰는 기능이면 — 스크립트 파일을 만들거나, 다른 PC·저장소에 있던 것을 가져옵니다.',
                  '안 쓰는 기능이면 — 설정 파일에서 그 hook 항목을 지웁니다.']
-        r['prompt'] = f"{loc}의 hook이 없는 스크립트 {', '.join(s.replace(HOME, '~') for s in scripts)}을(를) 실행해. 필요한 스크립트인지 보고 만들거나 설정에서 그 hook을 지워 줘."
+        r['prompt'] = f"{loc}의 hook이 없는 스크립트 {', '.join(s.replace(HOME, '~') for s in scripts)}을(를) 부르도록 되어 있어. 필요한 스크립트인지 보고, 만들거나 설정에서 그 hook을 지우는 안을 먼저 보여 줘. 내가 승인하면 고쳐 줘."
         keep = '다른 PC에서만 쓰는 설정이라 이 PC에서는 실행되지 않는다면 그대로 둬도 됩니다.'
         r['doc'] = DOCS['hooks']
     elif kind == 'plugin':
@@ -1139,7 +1160,7 @@ def make_guide(r, gx, days, S):
         steps = ['Claude Code에서 /plugin 을 입력해 플러그인 관리 화면을 엽니다.',
                  f"{gx['name']}을(를) 찾아 끕니다. 특정 프로젝트에서만 쓴다면 그 프로젝트에서만 켭니다."]
         if gx.get('hook_runs'):
-            steps.append('주의: 이 플러그인의 자동 실행(hook)은 지금 쓰고 있습니다. 끄면 그것도 꺼집니다.')
+            steps.append('주의: 이 플러그인의 자동 실행(hook)은 지금 돌고 있습니다. 끄면 그것도 꺼집니다(skill만 따로 뺄 수는 없습니다).')
         r['prompt'] = f"플러그인 {gx['name']}의 skill을 지난 {days}일 동안 한 번도 안 썼어. 이 플러그인을 끄거나 필요한 프로젝트에서만 켜는 방법을 알려 줘."
         keep = '곧 쓸 기능이거나, 자동 실행(hook) 때문에 꼭 켜 둬야 한다면 그대로 두세요.'
         r['doc'] = DOCS['plugins']
@@ -1251,7 +1272,7 @@ def guide_html(r):
     h = f'<span class="gbadge {c}">{sev}</span><h1 class="gt">{E(r["title"])}</h1><div class="gmeta">{E(r["where_short"])} · <code>{E(r["k"])}</code></div>'
     h += f'<div class="gsec"><h3>무엇이 문제인가요?</h3><p>{E(r["problem"])}</p></div>'
     if r['where_html']:
-        h += f'<div class="gsec"><h3>어디에 있나요?</h3><div class="gcode">{r["where_html"]}</div><p class="gnote">노란 부분이 문제인 곳입니다.</p></div>'
+        h += f'<div class="gsec"><h3>어디에 있나요?</h3><div class="gcode">{r["where_html"]}</div>' + ('<p class="gnote">노란 부분이 문제인 곳입니다.</p>' if '<mark>' in r["where_html"] else '') + '</div>'
     if r['checks']:
         h += '<div class="gsec"><h3>직접 확인하기</h3><p class="gnote">터미널에 붙여 넣어 실행하면 내용을 볼 수 있습니다. 파일은 바뀌지 않습니다.</p>' + ''.join(
             f'<div class="gcmd"><code>{E(x["cmd"])}</code><button class="gcopy" data-copy="{E(x["cmd"])}">복사</button></div><p class="gnote">↑ {E(x["desc"])}</p>' for x in r['checks'])
@@ -1448,7 +1469,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         if p['used'] == 0 and p['skills'] + p['agents']:
             names = sorted(os.path.basename(os.path.dirname(q)) for q in glob.glob(os.path.join(p['path'], '**', 'SKILL.md'), recursive=True) if 'node_modules' not in q)
             show = '<div class="ln"><span class="no">skill</span> ' + E(', '.join(names[:15])) + (f' … 외 {len(names) - 15}개' if len(names) > 15 else '') + '</div>'
-            add(1, '플러그인 ' + p['name'], f"플러그인 {p['name']}", ('자동 검사(hook)는 쓰고 있지만 skill은 한 번도 안 씀 — skill만 뺄 수 있는지 보세요' if p.get('hook_runs') else '한 번도 안 씀 — 끄거나, 쓰는 프로젝트에서만 켜세요') + f" (skill {p['skills']}개)",
+            add(1, '플러그인 ' + p['name'], f"플러그인 {p['name']}", ('skill은 한 번도 안 씀 — 끄는 것을 권함. 끄면 이 플러그인의 자동 검사(hook)도 함께 꺼짐(skill만 따로 뺄 수는 없음)' if p.get('hook_runs') else '한 번도 안 씀 — 끄거나, 쓰는 프로젝트에서만 켜세요') + f" (skill {p['skills']}개)",
                 '앞으로 이 기능을 쓸 계획이 없으면 끄세요. 특정 프로젝트에서만 쓴다면 그 프로젝트 설정에서만 켜세요.', show, ch=p.get('listing', 0), s=S,
                 sure='아마도', sure_why='기록에서 한 번도 안 씀(기록이 남지 않은 곳에서 썼을 수는 있음)', ev='기록 기간 안',
                 gx=dict(kind='plugin', name=p['name'], skills=p['skills'], hook_runs=p.get('hook_runs'), names=names, path=p['path']))
@@ -1780,7 +1801,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     write_guides(out, prow)
     keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), plugins=on_plugins(plugins), counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1862,7 +1883,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.8.0'
+VERSION = '0.8.1'
 
 
 def fail(msg, code=2):
@@ -1971,6 +1992,7 @@ def _run(a):
     global PROGRESS
     PROGRESS = a.progress_json
     SKIP.clear()
+    UNREAD.clear()
     ignore_ids = _read_ignore(a.ignore)
     langs = [l for l in a.lang.split(',') if l in CORRECTION]
     if not PROGRESS:
