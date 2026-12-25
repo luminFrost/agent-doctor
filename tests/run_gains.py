@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""잃은 시간(gains.py) 정답 시험: 손으로 셈한 초와 견준다. 막힘·훅·답 다시 쓰기, 겹침, 자리 비움, 복사본, 바꾼 날 앞뒤.
+  python3 tests/run_gains.py   → 하나라도 틀리면 종료 코드 1"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+os.environ['TZ'] = 'UTC'
+time.tzset()
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+import gains as G
+
+res = []
+
+
+def ok(i, desc, cond, note=''):
+    res.append(bool(cond))
+    print('%s %s %s%s' % ('✓' if cond else '✗', i, desc, '' if cond else ' | %s' % (note,)))
+
+
+class Log:
+    """한 세션 기록. at(초)은 그날 10시부터"""
+    def __init__(self, path, day, hour=10, **base):
+        self.path, self.base, self.rows, self.n = path, base, [], 0
+        self.t0 = datetime(2026, 12, 1, hour, tzinfo=timezone.utc) + timedelta(days=day - 1)
+
+    def add(self, at, **e):
+        self.n += 1
+        d = dict(self.base, uuid='%s-%d' % (os.path.basename(self.path), self.n), timestamp=(self.t0 + timedelta(seconds=at)).isoformat().replace('+00:00', 'Z'), cwd='/w/secret-app')
+        d.update(e)
+        self.rows.append(d)
+
+    def human(self, at, text='해 줘'):
+        self.add(at, type='user', origin=dict(kind='human'), message=dict(role='user', content=text))
+
+    def call(self, at, tid, name='Bash', **inp):
+        self.add(at, type='assistant', message=dict(role='assistant', usage=dict(input_tokens=1000), content=[dict(type='tool_use', id=tid, name=name, input=inp)]))
+
+    def say(self, at, tokens=1000):
+        self.add(at, type='assistant', message=dict(role='assistant', usage=dict(input_tokens=tokens), content=[dict(type='text', text='답')]))
+
+    def result(self, at, tid, block=None, tool='Bash'):
+        self.add(at, type='user', message=dict(role='user', content=[dict(type='tool_result', tool_use_id=tid, is_error=bool(block), content='PreToolUse:%s hook error: [%s] /Users/' % (tool, block) + 'kim/secret.md 자세한 글' if block else '됨')]))
+
+    def hook(self, at, cmd, ms, ev='PreToolUse'):
+        self.add(at, type='attachment', attachment=dict(type='hook_success', hookEvent=ev, command=cmd, durationMs=ms))
+
+    def listing(self, at, *names):
+        self.add(at, type='attachment', attachment=dict(type='skill_listing', content='\n'.join('- %s:x: 설명' % n for n in names)))
+
+    def tick(self, a, b, step=100):
+        for x in range(a, b + 1, step):
+            self.say(x)
+
+    def write(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        open(self.path, 'w', encoding='utf8').write('깨진 줄\n[1]\n' + ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in self.rows))
+
+
+def main():
+    root = os.path.realpath(tempfile.mkdtemp(prefix='ad-gains-'))
+    n = [0]
+
+    def run_one(fill, day=5, owner=lambda ev, c: c, **base):
+        """기록 하나만 든 폴더에서 재기 → (days, 그날)"""
+        n[0] += 1
+        pd = os.path.join(root, 'one%d' % n[0])
+        L = Log(os.path.join(pd, '-p', 's%d.jsonl' % n[0]), day, **base)
+        fill(L)
+        L.write()
+        days, info = G.collect(pd, L.t0.timestamp() - 86400, L.t0.timestamp() + 5 * 86400, owner)
+        return days, days.get(L.t0.strftime('%Y-%m-%d')) or dict(act=0, lost=0, causes={}), info
+    B = lambda x, t='막음': x['causes'].get('block|' + t) or {}
+
+    def f(L):
+        L.human(0); L.call(10, 'a', 'Write', file_path='/w/a.md'); L.result(12, 'a', '막음', 'Write'); L.call(20, 'b', 'Read', file_path='/w/b.md'); L.result(22, 'b'); L.call(42, 'c', 'Write', file_path='/w/a.md'); L.result(43, 'c'); L.say(100)
+    _, x, info = run_one(f)
+    ok('G01', '막힘은 같은 일을 다시 부를 때까지 센다(사이에 다른 일을 해도): 30초, 일한 시간 100초', B(x) == dict(s=30.0, x=30.0, n=1) and x['act'] == 100 and x['lost'] == 30, x)
+
+    def f(L):
+        L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.call(19, 'b', command='y'); L.result(20, 'b'); L.say(90)
+    ok('G02', '같은 일을 다시 부르지 않으면 바로 다음 호출까지: 7초', B(run_one(f)[1]).get('s') == 7, '')
+
+    def f(L):
+        L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.human(60, '그만'); L.call(70, 'b', command='x'); L.result(71, 'b')
+    x = run_one(f)[1]
+    ok('G03', '사람이 끼어들면 그 뒤는 세지 않고 횟수만 셈', B(x) == dict(s=0.0, x=0.0, n=1), x)
+
+    def f(L):
+        L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.call(5000, 'b', command='x'); L.result(5001, 'b')
+    x = run_one(f)[1]
+    ok('G04', '5분 넘게 기록이 없던 때는 자리를 비운 것으로 보고 뺀다(일한 시간에서도)', B(x).get('s') == 0 and x['act'] == 13, x)
+
+    def f(L):
+        L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.call(22, 'b', command='y'); L.tick(100, 1000); L.call(1010, 'c', command='x')
+    ok('G05', '다시 부르기까지 10분이 넘으면 그사이 다른 일을 한 것: 바로 다음 호출까지 10초만', B(run_one(f)[1]).get('s') == 10, '')
+
+    def f(L):
+        L.human(0); L.call(10, 'a', command='x'); L.call(10, 'b', command='y'); L.result(12, 'a', '막음'); L.result(14, 'b', '막음'); L.call(22, 'c', command='x'); L.call(24, 'd', command='y'); L.say(60)
+    x = run_one(f)[1]
+    ok('G06', '함께 막힌 둘은 겹친 시간을 한 번만: 12초, 2번', B(x) == dict(s=12.0, x=12.0, n=2), x)
+
+    def f(L):
+        L.human(0); L.say(50); L.hook(100, '가', 14000); L.hook(100, '나', 10000); L.say(150)
+    x = run_one(f)[1]
+    ok('G07', '함께 돈 훅은 한 번만(14초), 하나를 없애면 줄어드는 시간은 겹치지 않은 몫(4초·0초)', x['lost'] == 14 and x['causes']['hook|가'] == dict(s=14.0, x=4.0, n=1) and x['causes']['hook|나'] == dict(s=10.0, x=0.0, n=1), x)
+
+    def f(L):
+        L.human(0); L.say(50); L.hook(80, '끝훅', 9000, 'Stop'); L.add(80, type='system', subtype='stop_hook_summary', hookInfos=[dict(command='끝훅', durationMs=9000)]); L.say(100)
+    x = run_one(f)[1]
+    ok('G08', '답이 끝날 때 도는 훅은 요약 줄로만 센다(두 번 적힌 것을 두 번 세지 않음)', x['causes']['hook|끝훅'] == dict(s=9.0, x=9.0, n=1), x)
+
+    def f(L):
+        L.human(0); L.say(50); L.add(52, type='attachment', attachment=dict(type='hook_blocking_error', hookEvent='Stop', blockingError=dict(command='sh /Users/' + 'kim/check.sh', blockingError='다시'))); L.say(60); L.say(70); L.human(90); L.say(95)
+    x = run_one(f)[1]
+    ok('G09', '답을 다시 쓴 시간은 그 답이 끝날 때까지(18초, 사람이 말한 뒤는 빼고), 이름에 경로를 남기지 않음', x['causes'].get('rewrite|check.sh') == dict(s=18.0, x=18.0, n=1), x)
+
+    def g(L):
+        L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.call(19, 'b', command='x')
+    ok('G10', '프로그램이 띄운 세션과 하위 에이전트 줄은 세지 않음', not run_one(g, entrypoint='sdk-py')[0] and not run_one(g, isSidechain=True)[0], '')
+    pd = os.path.join(root, 'copy')
+    L = Log(os.path.join(pd, '-p', 'z.jsonl'), 5); g(L); L.write()
+    shutil.copy(L.path, os.path.join(pd, '-p', 'a.jsonl'))
+    days, _ = G.collect(pd, 0, 4e9, lambda *a: '?')
+    ok('G11', '이어 연 세션의 복사본은 두 번 세지 않음', days['2026-12-05']['act'] == 19 and B(days['2026-12-05'])['n'] == 1 and len(days['2026-12-05']['first']) == 1, days)
+
+    pd = os.path.join(root, 'mid')
+    L = Log(os.path.join(pd, '-p', 'm.jsonl'), 5, hour=23)
+    L.human(3500); L.call(3580, 'q', command='w'); L.result(3590, 'q', '막음'); L.call(3620, 'r', command='w'); L.say(3650); L.write()
+    days, _ = G.collect(pd, 0, 4e9, lambda *a: '?')
+    ok('G12', '자정을 넘는 구간은 날마다 나눔(10초 + 20초)', B(days['2026-12-05'])['s'] == 10 and B(days['2026-12-06'])['s'] == 20 and days['2026-12-06']['act'] == 50, days)
+
+    # ---------- 명령줄: 저장, 끈 플러그인, 앞뒤 견주기
+    cfg, hist, store = os.path.join(root, 'cfg'), os.path.join(root, 'reports'), os.path.join(root, 'gains.json')
+    plug = os.path.join(cfg, 'plugins', 'cache', 'mk', 'gate', '1.0.0')
+    os.makedirs(os.path.join(plug, 'hooks'))
+    CMD = 'node "${CLAUDE_PLUGIN_ROOT}/gate.js"'
+    json.dump(dict(hooks=dict(PreToolUse=[dict(matcher='*', hooks=[dict(type='command', command=CMD)])])), open(os.path.join(plug, 'hooks', 'hooks.json'), 'w'))
+    open(os.path.join(plug, 'gate.js'), 'w', encoding='utf8').write('// 먼저 사실을 적으세요\n')
+    json.dump(dict(version=2, plugins={'gate@mk': [dict(scope='user', installPath=plug, version='1.0.0')]}), open(os.path.join(cfg, 'plugins', 'installed_plugins.json'), 'w'))
+
+    def turn(on):
+        json.dump(dict(enabledPlugins={'gate@mk': on}), open(os.path.join(cfg, 'settings.json'), 'w'))
+
+    def plan(at, plugins):
+        d = os.path.join(hist, at.replace(':', '-'))
+        os.makedirs(d, exist_ok=True)
+        json.dump(dict(now=at, plugins=plugins), open(os.path.join(d, 'plan.json'), 'w'))
+
+    def work(day, blocks, hook, hours=2):
+        """하루치: 막힘마다 60초, 훅 한 번 60초, 일한 시간 hours시간"""
+        L = Log(os.path.join(cfg, 'projects', '-p', 'd%d.jsonl' % day), day)
+        L.human(0); L.listing(1, *(['gate'] if hook else ['other'])); L.say(5, 30000 if hook else 20000)
+        for i in range(blocks):
+            L.call(100 + i * 200, 'a%d' % i, command='x%d' % i); L.result(110 + i * 200, 'a%d' % i, '먼저 사실을 적으세요'); L.call(170 + i * 200, 'b%d' % i, command='x%d' % i)
+        L.tick(blocks * 200 + 100, hours * 3600, 100)
+        if hook:
+            L.hook(hours * 3600 - 10, CMD, 60000)
+        L.write()
+
+    def run(until, *a):
+        p = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'gains.py'), '--config', cfg, '--store', store, '--history', hist, '--until', until, *a], capture_output=True, text=True, env=dict(os.environ, HOME=root))
+        return (json.loads(p.stdout) if p.returncode == 0 else {}), p.returncode, p.stderr
+    turn(True)
+    for d in (2, 3, 4):
+        work(d, 5, True)
+    plan('2026-12-04T20:00', ['gate'])
+    v, rc, err = run('2026-12-04T21:00:00Z')
+    c = {x['key']: x for x in v.get('causes', [])}
+    KB, KH = 'block|먼저 사실을 적으세요', 'hook|plugin:gate'
+    ok('G13', '전체: 일한 6시간, 잃은 시간 18분(막힘 15번 15분 + 훅 3분)과 원인·출처', rc == 0 and v['act'] == 21600 and v['lost'] == 1080 and (c[KB]['s'], c[KB]['n'], c[KB]['plugin']) == (900, 15, 'gate') and (c[KH]['s'], c[KH]['n'], c[KH]['off']) == (180, 3, False), (rc, err[-300:], v))
+    raw = open(store, encoding='utf8').read()
+    ok('G14', '저장 파일: 나만 읽고, 경로·폴더 이름·명령·대화 글이 없음', os.stat(store).st_mode & 0o777 == 0o600 and not any(w in raw for w in ('/Users/', 'secret', 'gate.js', '해 줘', '/w/')), raw[:400])
+    ok('G15', '모르는 원인은 표시하지 못함(저장도 바뀌지 않음)', run('2026-12-04T21:00:00Z', '--mark', 'block|없음')[1] != 0 and open(store, encoding='utf8').read() == raw, '')
+    v = run('2026-12-04T21:00:00Z', '--mark', KB)[0]
+    m = (v.get('changes') or [{}])[0]
+    ok('G16', '바꿨다고 표시: 뒤가 모자라면 견주지 않고 남은 시간을 알림, 바꾼 날은 앞뒤에서 뺌', m.get('state') == 'wait' and m['left'] == 10800 and m['words'] == {} and m['before']['act'] == 14400 and v['causes'][0]['marked'] == '2026-12-04', m)
+    turn(False)
+    for d in (5, 6):
+        work(d, 1, False)
+    plan('2026-12-06T20:00', [])
+    os.remove(os.path.join(cfg, 'projects', '-p', 'd2.jsonl'))       # Claude Code가 옛 기록을 지움
+    v, rc, err = run('2026-12-06T21:00:00Z')
+    ch = {x['kind']: x for x in v.get('changes', [])}
+    c = {x['key']: x for x in v.get('causes', [])}
+    m, o = ch.get('mark') or {}, ch.get('off') or {}
+    ok('G17', '옛 기록이 지워져도 앞서 잰 날은 남음', v.get('act') == 36000, (rc, err[-300:], v.get('act')))
+    ok('G18', '표시한 원인: 10시간에 25분 → 5분, "줄었음"', m.get('state') == 'ok' and (m['before']['cause'], m['after']['cause'], m['words']['cause']) == (25.0, 5.0, 'less') and (m['before']['n'], m['after']['n']) == (10, 2), m)
+    ok('G19', '끈 플러그인: 끈 뒤에도 지난 훅의 주인을 알고, 바꾼 날은 목록에 마지막으로 뜬 날', o.get('name') == 'gate' and o['day'] == '2026-12-04' and c[KH]['off'] and (o['before']['cause'], o['after']['cause'], o['before']['start'], o['after']['start']) == (5.0, 0.0, 30000, 20000) and o['words']['start'] == 'less', o)
+    ok('G20', '가까운 때 바꾼 다른 것의 수를 알림', m.get('others') == 1 and o.get('others') == 1, (m, o))
+    again = run('2026-12-06T21:00:00Z')[0]
+    ok('G21', '같은 자료로 다시 돌려도 같고, 같은 변화를 두 번 적지 않음', again == v, len(again.get('changes', [])))
+    v = run('2026-12-06T21:00:00Z', '--keep', KB)[0]
+    k1 = [x['keep'] for x in v['causes'] if x['key'] == KB]
+    v = run('2026-12-06T21:00:00Z', '--unkeep', KB)[0]
+    ok('G22', '그대로 두기와 되돌리기', k1 == [True] and [x['keep'] for x in v['causes'] if x['key'] == KB] == [False], k1)
+    v = run('2026-12-06T21:00:00Z', '--unmark', m.get('id', ''))[0]
+    ok('G23', '표시를 지우면 사라지고, 끈 플러그인 기록은 남음', [x['kind'] for x in v['changes']] == ['off'], v['changes'])
+    plan('2026-12-07T20:00', ['gate']); turn(True); work(7, 0, True)
+    v = run('2026-12-07T21:00:00Z')[0]
+    ok('G24', '다시 켠 것도 적고 바꾼 날은 목록에 처음 뜬 날', [(x['kind'], x['day']) for x in v['changes']] == [('on', '2026-12-07'), ('off', '2026-12-04')], v['changes'])
+    L = Log(os.path.join(cfg, 'projects', '-p', 'extra.jsonl'), 7, hour=15); L.human(0); L.tick(100, 1000); L.write()
+    v1 = run('2026-12-07T21:00:00Z')[0]; os.remove(L.path); v2 = run('2026-12-07T21:00:00Z')[0]
+    ok('G26', '하루 기록의 일부만 지워져도 앞서 잰 값을 지킴(줄여 고치지 않음)', v1['act'] == v['act'] + 1000 and v2['act'] == v1['act'], (v['act'], v1['act'], v2['act']))
+    open(store, 'w').write('{"format": 1, "days": [], "info": 3')
+    v, rc, _ = run('2026-12-06T21:00:00Z')
+    ok('G25', '저장 파일이 깨졌으면 새로 재고, 기록이 없어도 오류 없이 0', rc == 0 and v['act'] > 0 and subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'gains.py'), '--config', os.path.join(root, 'none'), '--store', os.path.join(root, 'n.json')], capture_output=True).returncode == 0, rc)
+    shutil.rmtree(root)
+    print('%d/%d' % (sum(res), len(res)))
+    sys.exit(0 if all(res) else 1)
+
+
+if __name__ == '__main__':
+    main()

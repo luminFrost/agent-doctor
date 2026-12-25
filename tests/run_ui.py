@@ -238,9 +238,47 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     document.querySelector('#rp-no').click();
     rv = { ...RV, at: '2026-12-05T00:00:00+00:00', new: 0, hints: [], groups: [{ ...G1, hidden: true }] }; await load(); go('repeats');
     ok('U58', '숨긴 묶음은 목록·메뉴 수·홈에서 빠지고 "숨긴 것"에서 되돌림', !document.querySelector('.rp') && document.querySelector('#nav-rp').hidden && document.querySelector('#h-rp').hidden && !document.querySelector('#rp-hidden').hidden && !!document.querySelector('#rp-hidden-list button'));
+    // 잃은 시간(0.11.0)
+    const C = (key, x) => ({ key, kind: key.split('|')[0], title: '', owner: null, s: 0, x: 0, n: 1, last: '2026-12-20', keep: false, marked: null, ...x });
+    const GV = { at: '2026-12-20T00:00:00+00:00', days: 30, from_day: '2026-11-20', act: 220800, lost: 11880, changes: [], causes: [
+      C('block|사실 <b>먼저</b>', { title: '사실 <b>먼저</b>', s: 6300, x: 6240, n: 388, plugin: 'gate' }), C('hook|plugin:gate', { owner: 'plugin:gate', s: 4620, x: 3240, n: 27000, off: false }),
+      C('hook|plugin:old', { owner: 'plugin:old', s: 900, x: 900, off: true }), C('hook|unknown', { owner: 'unknown', s: 600, x: 600 }), C('rewrite|한국어', { title: '한국어', s: 200, x: 170, n: 23 })] };
+    let gv = null; over.gainsView = async () => gv; rv = null; delete over.repeats;
+    const gops = () => calls.filter((c) => c[0] === 'gains').map((c) => c.slice(1));
+    const gcards = () => [...document.querySelectorAll('#gn-list .rp')];
+    await load(); go('time');
+    ok('U60', '잃은 시간: 잰 적이 없으면 "지금 검사"를 하라고 하고 홈 줄·메뉴 수·고친 뒤 칸이 없음', /지금 검사/.test($t('#gn-top')) && !gcards().length && document.querySelector('#h-gn').hidden && document.querySelector('#nav-gn').hidden && !vis('#gn-after'), $t('#gn-top'));
+    gv = GV; await load(); go('time');
+    ok('U61', '전체 시간·비율과 큰 원인부터: 되찾을 시간·횟수·잃는 것을 함께 말하고, 기록 속 태그는 글자로 보임', /3시간 18분/.test($t('#gn-top')) && /약 5%/.test($t('#gn-top')) && gcards().length === 2 && /최대 1시간 44분/.test(gcards()[0].textContent) && /388번/.test(gcards()[0].textContent) && /잃는 것/.test(gcards()[0].textContent) && !gcards()[0].querySelector('h3 b') && /최대 54분/.test(gcards()[1].textContent), gcards().map((x) => x.textContent));
+    ok('U62', '이미 껐거나 바꿀 수 없거나 작은 원인은 할 일로 세지 않고 작은 글로만', $t('#nav-gn') === '2' && /old 플러그인의 훅을 기다림 15분\(이미 끔\)/.test($t('#gn-small')) && /예전 것/.test($t('#gn-small')) && /한국어/.test($t('#gn-small')), $t('#gn-small'));
+    go('home');
+    ok('U63', '홈: 잃은 시간과 되찾을 시간 한 줄, 누르면 그 화면으로', vis('#h-gn') && /3시간 18분/.test($t('#h-gn')) && /최대 1시간 44분/.test($t('#h-gn')) && (document.querySelector('#h-gn [data-gn]').click(), document.querySelector('#time').classList.contains('on')), $t('#h-gn'));
+    calls.length = 0; over.copy = async () => true; gcards()[0].querySelector('[data-op=ask]').click(); await tick();
+    const ga = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
+    over.copy = async () => false; gcards()[0].querySelector('[data-op=ask]').click(); await tick();
+    ok('U64', '맡길 말: 무엇을 지키는 훅인지·잃는 것·되돌리는 방법을 묻고, 허락 뒤에만 바꾸게 하며, 복사가 실패하면 실패라고 함', ga.includes('388번') && ga.includes('무엇을 지키려고') && ga.includes('잃는 것') && ga.includes('되돌리는 방법') && ga.includes('내가 좋다고 하면') && $t('#gn-msg').includes('복사하지 못했습니다'), ga);
+    calls.length = 0; over.gains = () => hold('gn'); gcards()[0].querySelector('[data-op=mark]').click(); await tick(); const gm = every(true);
+    const S0 = (cause, lost, start) => ({ act: 40000, lost, cause, n: 1, start });
+    const M = { id: 'm1', kind: 'mark', name: '사실', key: 'block|사실', day: '2026-12-12', state: 'wait', before: S0(19.5, 41, 31000), after: S0(null, null, null), left: 10800, others: 0, words: {} };
+    gate.gn.ok({ ok: true, view: { ...GV, changes: [M], causes: GV.causes.map((c, i) => (i ? c : { ...c, marked: '2026-12-12' })) } }); await tick();
+    ok('U65', '"바꿨습니다": 도는 동안 단추를 잠그고, 표시한 뒤 할 일 수에서 빠지며, 뒤가 모자라면 좋아졌다고 하지 않고 얼마나 더 일해야 하는지 알림', gm && every(false) && JSON.stringify(gops()) === JSON.stringify([['mark', GV.causes[0].key]]) && $t('#nav-gn') === '1' && !gcards()[0].querySelector('[data-op=mark]') && /아직 견주기 이릅니다/.test($t('#gn-changes')) && /3시간쯤/.test($t('#gn-changes')) && !/줄었습니다/.test($t('#gn-changes')), $t('#gn-changes'));
+    const gch = async (...cs) => { gv = { ...GV, changes: cs }; await load(); return [$t('#gn-changes'), $t('#h-gn')]; };
+    const OKM = { ...M, state: 'ok', after: S0(1.2, 20, 26000), left: 0, others: 1, words: { cause: 'less', lost: 'less', start: 'less' } };
+    const g1 = await gch(OKM), g2 = await gch({ ...OKM, after: S0(30, 60, 1), words: { cause: 'more', lost: 'more', start: 'same' } }), g3 = await gch({ ...OKM, kind: 'off', name: 'big', key: null, words: { cause: null, lost: 'same', start: 'less' } }), g4 = await gch({ ...OKM, state: 'no_before', words: {} }, { ...OKM, id: 'x', state: 'no_after', words: {} }), g5 = await gch({ ...OKM, kind: 'on', name: 'big', key: null });
+    ok('U66', '바꾼 뒤: 앞뒤 값과 줄었음·늘었음을 그대로 말하고, 함께 바꾼 것이 있으면 나누지 못한다고 함', /19.5분/.test(g1[0]) && /1.2분/.test(g1[0]) && /줄었습니다/.test(g1[0]) && /1가지 더 있어/.test(g1[0]) && /고친 뒤 좋아졌습니다/.test(g1[1]) && /늘었습니다/.test(g2[0]) && !/좋아졌습니다/.test(g2[1]), { g1, g2 });
+    ok('U67', '끈 플러그인은 열 때 읽는 양으로(반올림에 묻히지 않게), 기록이 모자라면 견주지 않으며, 켠 것은 홈에서 자랑하지 않음', /big 플러그인 끔/.test(g3[0]) && /3.1만 토큰/.test(g3[0]) && /2.6만 토큰/.test(g3[0]) && /열 때 읽는 양이 3.1만/.test(g3[1]) && /바꾸기 전 2주의 기록이 모자라/.test(g4[0]) && /바꾼 뒤 2주 동안/.test(g4[0]) && !/줄었습니다/.test(g4[0]) && !/좋아졌습니다/.test(g5[1]), { g3, g4, g5 });
+    gv = { ...GV, causes: GV.causes.map((c, i) => (i ? c : { ...c, keep: true })) }; rv = { ...RV, at: '2026-12-05T00:00:00+00:00', hints: [], groups: [{ ...G1, added: '2026-12-06T00:00:00+00:00', file: '/h/CLAUDE.md', checked: 12 }] }; await load(); go('time');
+    calls.length = 0; over.gains = async () => ({ ok: false, error: '까닭' });
+    const kp = [gcards().length, $t('#nav-gn'), vis('#gn-keep')]; document.querySelector('#gn-keep-list button').click(); await tick();
+    ok('U68', '그대로 두기로 한 것은 할 일·메뉴 수에서 빠지고 되돌릴 수 있으며, 실패하면 까닭을 말함', kp[0] === 1 && kp[1] === '1' && kp[2] && JSON.stringify(gops()) === JSON.stringify([['unkeep', GV.causes[0].key]]) && /까닭/.test($t('#gn-msg')) && gcards().length === 1, { kp, o: gops() });
+    ok('U69', '규칙으로 넣은 말도 "고친 뒤"에 함께 보임', /규칙 넣음: 영어로 답함/.test($t('#gn-changes')) && /12개에서는 다시 나오지 않았/.test($t('#gn-changes')), $t('#gn-changes'));
+    gv = { ...GV, act: 0, lost: 0, causes: [] }; await load(); const z1 = $t('#gn-top'); gv = { ...GV, lost: 20, causes: [] }; await load();
+    ok('U70', '일한 기록이 없으면 0%라 하지 않고, 거의 없으면 없다고 함', /잴 것이 없습니다/.test(z1) && !/NaN|%/.test(z1) && /거의 없습니다/.test($t('#gn-top')) && /1% 미만/.test($t('#gn-top')) && document.querySelector('#h-gn').hidden, { z1, z: $t('#gn-top') });
+    delete over.gains; gv = null;
     delete over.repeats; calls.length = 0; over.scan = async () => ({ ok: true }); over.diagRun = async () => ({ ok: true });
-    await scan(); const r1 = rops(); calls.length = 0; over.diagRun = async () => ({ ok: false, cancelled: true }); await scan();
+    await scan(); const r1 = rops(), r0 = gops(); calls.length = 0; over.diagRun = async () => ({ ok: false, cancelled: true }); await scan();
     ok('U59', '"지금 검사"가 끝나면 모으기만 하고(보내지 않음), 사람이 멈추면 모으지도 않음', JSON.stringify(r1) === '[["refresh"]]' && !rops().length, r1);
+    ok('U71', '잃은 시간도 "지금 검사"가 끝날 때만 재고, 멈추면 재지 않음', JSON.stringify(r0) === '[["refresh"]]' && !gops().length, r0);
     }
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
@@ -270,7 +308,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 59 else 1
+    return 0 if n == len(rs) >= 71 else 1
 
 
 if __name__ == '__main__':

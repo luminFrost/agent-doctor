@@ -142,7 +142,11 @@ button.w { border: 0; border-bottom: 2px dotted #2f6fd6; background: none; paddi
 .lhead #r-ign { margin-top: 6px; }
 
 /* 다시 말한 것(0.10.0) */
-#repeats { max-width: 860px; }
+#repeats, #time { max-width: 860px; }
+#gn-after { margin-top: 28px; } #gn-small, #gn-keep, #gn-how { margin-top: 14px; font-size: 13px; } #time summary { cursor: pointer; }
+.rp p { margin: 6px 0 0; font-size: 13.5px; } .rp table { margin-top: 10px; width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.rp th, .rp td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid #eef0f3; font-weight: 400; background: none; } .rp thead th { color: #5b6473; font-size: 12.5px; }
+.rp td.good { color: #0b4f2b; font-weight: 600; } .rp td.bad { color: #a4161a; font-weight: 600; }
 .rp { background: #fff; border: 1px solid #dfe3ea; border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
 .rp h3 { margin: 0; font-size: 16px; } .rp h3 .muted { font-weight: 400; margin-left: 6px; }
 .rp blockquote, #rp-top blockquote { margin: 6px 0 0; padding-left: 10px; border-left: 3px solid #dfe3ea; color: #4b5563; font-size: 13px; }
