@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""사용 시험(E2E): 처음 쓰는 사람처럼 설치 → 실행 → 결과 열기 → 고칠 계획대로 고치기 → 다시 점검.
+"""사용 시험(E2E): 처음 쓰는 사람처럼 설치 → 실행 → 결과 열기 → 해결 계획대로 고치기 → 다시 점검.
 가짜 홈(tests/_e2e/home)에서만 하므로 실제 PC 설정은 바뀌지 않는다.
   python3 tests/e2e_install.py            → 표 출력 + tests/e2e-report.md, 하나라도 실패하면 종료 코드 1
   ELECTRON_DIR=<electron이 설치된 폴더> 를 주면 그 폴더의 npx electron으로 화면 클릭 시험을 한다. 없으면 그 단계는 "건너뜀"."""
@@ -73,10 +73,10 @@ def main():
     bad = links_ok(out1) if out1 else ['결과 없음']
     step('E07', '결과의 모든 링크가 실제 파일', not bad, f'깨진 링크 {len(bad)}개 ' + '; '.join(bad[:3]))
     ok, note = ui_click(os.path.join(out1, 'fixplan.html')) if out1 else (False, '결과 없음')
-    step('E08', '고칠 계획 화면을 띄워 체크하면 고른 것·바뀌는 줄·아끼는 양·할 일 목록이 바뀜', ok if ok is not None else True, note if ok is not None else '건너뜀: ' + note)
+    step('E08', '해결 계획 화면을 띄워 체크하면 고른 것·바뀌는 줄·아끼는 양·할 일 목록이 바뀜', ok if ok is not None else True, note if ok is not None else '건너뜀: ' + note)
     fx = open(os.path.join(out1, 'fixplan.html'), encoding='utf8').read() if out1 else ''
-    step('E09', '고칠 계획에 이번에 고칠 세 가지가 보임(없는 hook gone.js, 안 쓰는 플러그인 plug-dead, 이력 줄)', all(w in fx for w in ('gone.js', '플러그인 plug-dead', '70번에 1번 실패')), '')
-    # 4. 사람처럼 고치기(고칠 계획의 할 일대로)
+    step('E09', '해결 계획에 이번에 고칠 세 가지가 보임(없는 hook gone.js, 안 쓰는 플러그인 plug-dead, 이력 줄)', all(w in fx for w in ('gone.js', '플러그인 plug-dead', '70번에 1번 실패')), '')
+    # 4. 사람처럼 고치기(해결 계획의 할 일대로)
     WT = os.path.join(H, 'wt', 'alpha-wt')
     os.makedirs(os.path.join(WT, 'hooks'), exist_ok=True)
     open(os.path.join(WT, 'hooks', 'gone.js'), 'w').write('// 만든 hook\n')  # ① 없는 hook 스크립트를 만듦
@@ -95,13 +95,13 @@ def main():
     step('E10', '다시 점검(--compare)이 지난 결과와 비교표를 보임', r2.returncode == 0 and '지난 점검과 비교' in idx2, last(r2))
     step('E11', '고친 만큼 줄어듦: 정확하지 않음·쓰지 않음·정리 후보가 각각 감소', all(cmp_rows.get(k, '').startswith('증감 -') for k in ('정확하지 않음', '쓰지 않음', '정리 후보')), str(cmp_rows))
     fx2 = open(os.path.join(out2, 'fixplan.html'), encoding='utf8').read() if r2.returncode == 0 else ''
-    step('E12', '고친 항목은 고칠 계획에서 사라짐', fx2 and not any(w in fx2 for w in ('gone.js', '플러그인 plug-dead', '70번에 1번 실패')), '')
+    step('E12', '고친 항목은 해결 계획에서 사라짐', fx2 and not any(w in fx2 for w in ('gone.js', '플러그인 plug-dead', '70번에 1번 실패')), '')
     # 6. 예외 경우
     H2 = os.path.join(WORK, 'fresh-home')
     os.makedirs(H2)
     r3 = run(['python3', exe], H2)
     o3 = sorted(glob.glob(os.path.join(H2, 'agent-doctor-reports', '*', 'index.html')))
-    step('E13', 'Claude를 처음 설치해 기록이 없는 사람: 오류 없이 끝나고 "고칠 곳 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"(요약·명령 출력)', r3.returncode == 0 and o3 and '기록을 찾지 못했습니다' in open(o3[-1], encoding='utf8').read() and '찾아본 곳' in open(o3[-1], encoding='utf8').read() and '기록을 찾지 못했습니다' in r3.stdout and 'Traceback' not in r3.stderr, last(r3))
+    step('E13', 'Claude를 처음 설치해 기록이 없는 사람: 오류 없이 끝나고 "개선할 점 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"(요약·명령 출력)', r3.returncode == 0 and o3 and '기록을 찾지 못했습니다' in open(o3[-1], encoding='utf8').read() and '찾아본 곳' in open(o3[-1], encoding='utf8').read() and '기록을 찾지 못했습니다' in r3.stdout and 'Traceback' not in r3.stderr, last(r3))
     badc = os.path.join(WORK, 'bad.json')
     open(badc, 'w').write('{ "checks": { 이건 JSON이 아님 ')
     r4 = run(['agent-doctor', '--config', badc, '--out', os.path.join(WORK, 'o4')], H)

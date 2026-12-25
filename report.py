@@ -1150,13 +1150,13 @@ print(len(K & found))''' % sorted(keys))))
     if nsg or real_x:   # 할 일이 아닌 것(찾지 못함·한 파일 안 반복·바꾸는 법 설명)은 번호를 붙이지 않는다
         todo.append('<li class="todo-card"><a href="#docs">내 문서</a> — (개인용, 선택) %s</li>' % (('Claude 제안 %d개 읽고 고르기(%s)' % (nsg, _sgt)) if nsg else '여러 파일에 똑같이 적힌 줄을 한 곳으로 모으기: 같은 줄 %d묶음' % len(real_x)))
         short_todo.append(('내 문서: Claude 제안 %d개 읽고 고르기(선택)' % nsg) if nsg else '내 문서: 여러 파일에 똑같이 적힌 줄 %d묶음을 한 곳으로 모으기(선택)' % len(real_x))
-    APP = r.get('app') or {}   # 앱의 검사 결과(고칠 곳 건수·지난 검사와 견준 말): 진단서가 앱 홈과 다른 결론을 내지 않게
+    APP = r.get('app') or {}   # 앱의 검사 결과(개선할 점 건수·지난 검사와 견준 말): 진단서가 앱 홈과 다른 결론을 내지 않게
     if APP.get('unread'):
         todo.insert(0, '<li class="todo-card"><b>읽지 못한 설정 파일 %d개 고치기</b> — 이 파일의 훅·설정은 검사하지 못했습니다. 어느 파일인지는 앱 홈에 있습니다</li>' % APP['unread'])
     if (APP.get('yellow') or 0) > (APP.get('idle') or 0):   # 앱 홈의 할 일과 같게(안 쓰는 플러그인뿐이면 위 개선안이 다룸)
-        todo.append('<li class="todo-card"><b>확인 권장 %d건 보기</b>%s — 급하지 않습니다. 앱 › 검사 결과에서 항목마다 고치는 방법을 볼 수 있습니다</li>' % (APP['yellow'], ('(안 쓰는 플러그인 %d개 포함)' % APP['idle']) if APP.get('idle') else ''))
+        todo.append('<li class="todo-card"><b>확인 권장 %d건 보기</b>%s — 급하지 않습니다. 앱 › 개선할 점에서 항목마다 해결 방법을 볼 수 있습니다</li>' % (APP['yellow'], ('(안 쓰는 플러그인 %d개 포함)' % APP['idle']) if APP.get('idle') else ''))
     if APP.get('red'):
-        todo.insert(0, '<li class="todo-card"><b>조치 필요 %d건 고치기</b> — Claude가 따라 하다 실패하는 곳입니다. 앱 › 검사 결과에서 항목마다 고치는 방법을 볼 수 있습니다</li>' % APP['red'])
+        todo.insert(0, '<li class="todo-card"><b>조치 필요 %d건 고치기</b> — Claude가 따라 하다 실패하는 곳입니다. 앱 › 개선할 점에서 항목마다 해결 방법을 볼 수 있습니다</li>' % APP['red'])
     # ── 한눈에(사람 결정 2026-12-23: 시안 A "판정 먼저") — 대표 효과는 실측, 목록 막대는 "몫"
     days = S['days'] or 30
     UNKNOWN = not (S.get('coverage') or {}).get('listings', 1)   # 시작 목록 기록이 하나도 없음: "0개"가 아니라 "확인 못 함"
@@ -1187,7 +1187,7 @@ print(len(K & found))''' % sorted(keys))))
     SIZE = ('세션을 열 때 읽는 양은 모두 합쳐 약 <b>%.1f만 토큰</b>으로 %s' % (S['start_median'] / 10000.0, {'가벼움': '가벼운 편입니다(2만 이하면 걱정할 크기가 아님)', '보통': '보통입니다(2만~5만)', '무거움': '무거운 편입니다(5만 초과)'}[_D.judge('start_tokens', S['start_median'])])) + '.' if S.get('start_median') else ''
     if SIZE:   # 몫(%)만 보고 놀라지 않게 전체 크기와 판정을 함께
         ONE2 = ONE2[:-len('</div>')] + ' ' + SIZE + '</div>'
-    BADGE = '정리 권장' if ((big and not big['uses']) or ie) else '검토할 것' if big else '크게 정리할 플러그인 없음'   # 앱의 고칠 곳(없는 파일 등)은 모르므로 플러그인 이야기로만 말한다. 쓰는 플러그인만 있으면 "검토할 것"(사람 결정 2026-12-24)
+    BADGE = '정리 권장' if ((big and not big['uses']) or ie) else '검토할 것' if big else '크게 정리할 플러그인 없음'   # 앱의 개선할 점(없는 파일 등)은 모르므로 플러그인 이야기로만 말한다. 쓰는 플러그인만 있으면 "검토할 것"(사람 결정 2026-12-24)
     badge = {'정리 권장': '<span class="badge mid">! 정리 권장</span>', '검토할 것': '<span class="badge rev">? 검토할 것</span>'}.get(BADGE, '<span class="badge ok">✓ 크게 정리할 플러그인 없음</span>')
     if APP.get('red') or APP.get('unread'):   # 배지는 하나만: 더 급한 것이 있으면 그것
         badge = '<span class="badge %s">! %s</span>' % ('warn' if APP.get('red') else 'mid', '조치 필요 %d건' % APP['red'] if APP.get('red') else '읽지 못한 설정 파일 %d개' % APP['unread'])
@@ -1438,7 +1438,8 @@ print(len(K & found))''' % sorted(keys))))
         eff += '<div class="eff"><div class="er"><b>%s</b><div><div>%s</div><div class="dim">%s</div></div><div>%s</div></div></div>' % row_
     eff_sum = [dict(k=r_[0], v=plain(r_[1]), d=plain(r_[2]), src=next((t for k_, t in SRCT.items() if r_[3] and src(k_) == r_[3]), '')) for r_ in rows_e]
     render.summary = dict(one=plain(ONE2), todo=short_todo, badge=BADGE, eff=eff_sum, unknown=UNKNOWN, days=days,
-                          big=dict(name=big_name, uses=big['uses'], blocks=big['blocks'], hooks=sum(1 for h0 in big['hook_list'] if h0['runs']['runs']), days=days) if big else None)   # 앱 홈 "오늘의 결론"에 보일 것(글자만)
+                          start=S.get('start_median'), start_word=_D.judge('start_tokens', S.get('start_median')), blocks=blk_on, idle_names=[x[0]['source'].replace('plugin:', '', 1) for x in ie],   # 앱 홈의 숫자 셋과 "확인한 것"
+                          big=dict(name=big_name, uses=big['uses'], blocks=big['blocks'], hooks=sum(1 for h0 in big['hook_list'] if h0['runs']['runs']), days=days) if big else None)   # 앱 홈에 보일 것(글자만)
     nos, chs_ = iter('①②③④'), []
     for c_ in (CH1, CH4, CH5, CH2):   # 화면에 나오는 순서
         chs_.append(re.sub(r'<figcaption>[①②③④]', lambda m: '<figcaption>' + next(nos), c_, count=1) if c_ else '')

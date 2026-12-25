@@ -2,7 +2,7 @@
 """문서 시험: README는 앱 사용자 순서(받기 → 열기 → 검사 → 고치기 → 업데이트 → 문제 알리기 → 지우기)로,
 필요한 사실(받는 곳·두 이름·처음 열기·데이터 폴더·밖으로 보내지 않음)이 있고, 옛 문구가 없고, 상대 링크가 모두 있는 파일을 가리키는지.
   python3 tests/check_docs.py   → 하나라도 실패하면 종료 코드 1"""
-import json, os, re, sys
+import json, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 rd = lambda p: open(os.path.join(ROOT, p), encoding='utf8').read() if os.path.exists(os.path.join(ROOT, p)) else ''
 
@@ -12,7 +12,7 @@ def main():
     pkg = json.load(open(os.path.join(ROOT, 'app', 'package.json'), encoding='utf8'))
     repo = pkg['repository'].replace('github:', '')
     heads = re.findall(r'^## (.+)$', rm, re.M)
-    order = ['쓸 수 있는 PC', '받기와 설치', '검사', '고칠 곳 목록 보기', '고치기', '진단서', '업데이트', '문제 알리기', '지우기']
+    order = ['쓸 수 있는 PC', '받기와 설치', '검사', '개선할 점 보기', '고치기', '진단서', '업데이트', '문제 알리기', '지우기']
     pos = [next((i for i, h in enumerate(heads) if h.startswith(o)), -1) for o in order]
     res = []
     res.append(('D1', 'README 절이 사용자 순서: ' + ' → '.join(order), all(p >= 0 for p in pos) and pos == sorted(pos), str(heads)))
@@ -39,6 +39,14 @@ def main():
     res.append(('D4', 'README·개발자 문서의 상대 링크가 모두 있는 파일을 가리킴', bool(dev) and not bad, '; '.join(bad[:3]) or ('개발자 문서 없음' if not dev else '')))
     devneed = ['명령줄', '점검 기준', '시험', '내보내기', 'release.sh', 'run_golden.py']
     res.append(('D5', '개발자 문서(docs/DEVELOP.md)에 명령줄·점검 기준·시험·내보내기', bool(dev) and all(k in dev for k in devneed), '빠짐: ' + ', '.join(k for k in devneed if k not in dev)))
+    # 부르는 말(0.9.0): 옛말이 앱·진단서·지시서·문서·시험 어디에도 남지 않게. 띄어쓰기가 달라도 잡는다
+    old_words = re.compile(r'고칠\s*곳|고칠\s*계획|고칠\s*것|예외\s*목록|계속\s*무시|진단서만\s*다시|오늘의\s*결론|검사\s*결과\s*(?:화면|메뉴|›)|›\s*검사\s*결과')
+    left = []
+    for f in subprocess.run(['git', 'ls-files', '-co', '--exclude-standard'], cwd=ROOT, capture_output=True, text=True).stdout.splitlines():
+        if f in ('tests/check_docs.py', 'tests/expected_ids.txt') or not f.endswith(('.md', '.py', '.js', '.cjs', '.html', '.css', '.sh', '.yml', '.json')) or not os.path.exists(os.path.join(ROOT, f)):
+            continue
+        left += [f'{f}:{n}' for n, line in enumerate(rd(f).split('\n'), 1) if old_words.search(line)]
+    res.append(('D6', '옛말(고칠 곳·고칠 계획·예외 목록·계속 무시 등)이 어디에도 남지 않음', not left, f'{len(left)}곳: ' + ', '.join(left[:60])))
     for i, d, ok, note in res:
         print(f"{'통과' if ok else '실패'}  {i}  {d}  ({note if not ok else ''})")
     print(f'\n통과 {sum(1 for x in res if x[2])} / {len(res)}')
