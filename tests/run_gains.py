@@ -137,7 +137,7 @@ def main():
     ok('G12', '자정을 넘는 구간은 날마다 나눔(10초 + 20초)', B(days['2026-12-05'])['s'] == 10 and B(days['2026-12-06'])['s'] == 20 and days['2026-12-06']['act'] == 50, days)
 
     # ---------- 명령줄: 저장, 끈 플러그인, 앞뒤 견주기
-    cfg, hist, store = os.path.join(root, 'cfg'), os.path.join(root, 'reports'), os.path.join(root, 'gains.json')
+    cfg, hist, store = os.path.join(root, '.claude'), os.path.join(root, 'reports'), os.path.join(root, 'gains.json')
     plug = os.path.join(cfg, 'plugins', 'cache', 'mk', 'gate', '1.0.0')
     os.makedirs(os.path.join(plug, 'hooks'))
     CMD = 'node "${CLAUDE_PLUGIN_ROOT}/gate.js"'
@@ -179,6 +179,7 @@ def main():
     ok('G14', '저장 파일: 나만 읽고, 경로·폴더 이름·명령·대화 글이 없음', os.stat(store).st_mode & 0o777 == 0o600 and not any(w in raw for w in ('/Users/', 'secret', 'gate.js', '해 줘', '/w/')), raw[:400])
     ok('G15', '모르는 원인은 표시하지 못함(저장도 바뀌지 않음)', run('2026-12-04T21:00:00Z', '--mark', 'block|없음')[1] != 0 and open(store, encoding='utf8').read() == raw, '')
     v = run('2026-12-04T21:00:00Z', '--mark', KB)[0]
+    ok('G30', '실제로 돌린 결과에도 계정에서 켠 플러그인의 설치 이름이 있음', [x.get('id') for x in v['causes'] if x['key'] == KH] == ['gate@mk'], [(x['key'], x.get('id')) for x in v['causes']])
     m = (v.get('changes') or [{}])[0]
     ok('G16', '바꿨다고 표시: 뒤가 모자라면 견주지 않고 남은 시간을 알림, 바꾼 날은 앞뒤에서 뺌', m.get('state') == 'wait' and m['left'] == 10800 and m['words'] == {} and m['before']['act'] == 14400 and v['causes'][0]['marked'] == '2026-12-04', m)
     turn(False)
@@ -211,6 +212,21 @@ def main():
     open(store, 'w').write('{"format": 1, "days": [], "info": 3')
     v, rc, _ = run('2026-12-06T21:00:00Z')
     ok('G25', '저장 파일이 깨졌으면 새로 재고, 기록이 없어도 오류 없이 0', rc == 0 and v['act'] > 0 and subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'gains.py'), '--config', os.path.join(root, 'none'), '--store', os.path.join(root, 'n.json')], capture_output=True).returncode == 0, rc)
+    typed = lambda L, at, text: L.add(at, type='queue-operation', operation='enqueue', content=text)
+    W = lambda x: x['causes'].get('wait|') or {}
+
+    def f(L):
+        L.human(0); L.call(10, 'a', command='build'); typed(L, 100, '이것도 해 줘'); typed(L, 200, '아니다'); L.result(700, 'a'); L.say(710)
+    x = run_one(f)[1]
+    ok('G27', '명령이 도는 동안 친 말: 처음 친 때부터 명령이 끝날 때까지(5분 넘어도 자리 비움이 아님), 여러 번 쳐도 한 번으로', W(x) == dict(s=600.0, x=600.0, n=1) and x['act'] == 710, x)
+
+    def f(L):
+        L.human(0); L.call(10, 'a', command='build', run_in_background=True); typed(L, 20, '말'); L.result(60, 'a'); L.call(70, 'b', command='x'); typed(L, 80, '<task-notification>끝남'); L.add(82, type='queue-operation', operation='enqueue'); L.result(120, 'b'); L.call(130, 'c', 'Read', file_path='/a'); typed(L, 140, '말'); L.result(170, 'c'); L.call(180, 'd', command='y'); typed(L, 185, '말'); L.result(190, 'd')
+    ok('G28', '뒤에서 도는 명령, 앱이 넣은 알림, 명령이 아닌 도구, 10초 안에 끝난 것은 세지 않음', W(run_one(f)[1]) == {}, W(run_one(f)[1]))
+    P = lambda **k: {'gate': dict(dict(ids=['gate@team'], enabled=True, user_on=True), **k)}
+    st = dict(format=1, days={'2026-12-05': dict(act=1, lost=1, first=[], on=[], causes={'hook|plugin:gate': dict(s=1, x=1, n=1)})}, info={'hook|plugin:gate': dict(kind='hook', owner='plugin:gate')}, changes=[], keep=[])
+    ids = [G.view(st, datetime(2026, 12, 6, tzinfo=timezone.utc), 30, p, [])['causes'][0]['id'] for p in (P(), P(user_on=False), P(ids=['gate@a', 'gate@b']), {})]
+    ok('G29', '끄기 명령에 쓸 이름은 계정에서 켠 플러그인이 하나로 정해질 때만', ids == ['gate@team', None, None, None], ids)
     shutil.rmtree(root)
     print('%d/%d' % (sum(res), len(res)))
     sys.exit(0 if all(res) else 1)

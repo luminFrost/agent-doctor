@@ -18,6 +18,7 @@ const nf = (n) => Number(n || 0).toLocaleString('ko-KR');
 let S = null;          // 앱 상태(main.js state())
 let GN = null;         // 잃은 시간(gains.py view)
 let RP = null;         // 다시 말한 것(repeats.py view)
+let SN = [];           // 마지막 검사 뒤 바뀐 것(since.js)
 let WK = null;         // 이번 주 한 일(worklog.py report)
 let filter = 'all';
 
@@ -73,10 +74,11 @@ function toast(msg) {
 }
 
 async function load() {
-  [S, RP, GN, WK] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
+  [S, RP, GN, WK, SN] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
   if (!RP || !Array.isArray(RP.groups)) RP = null;
   if (!GN || !Array.isArray(GN.causes) || !Array.isArray(GN.changes)) GN = null;
   if (!WK || !Array.isArray(WK.weeks) || !WK.weeks.every((w) => Array.isArray(w.projects) && Array.isArray(w.talks) && Array.isArray(w.no_me))) WK = null;
+  if (!Array.isArray(SN)) SN = [];
   if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   drawLock();
@@ -131,6 +133,8 @@ const LEVEL_CLS = { red: 'bad', yel: 'mid', rev: 'mid', ok: 'good', none: '' };
 const lineHtml = (mark, cls, x, btn) => `<li><i class="${cls}">${mark}</i><div><b>${esc(x.t)}</b>${x.why ? `<span>${esc(x.why)}</span>` : ''}</div>${btn || ''}</li>`;
 function openRow(id) { setFilter('all'); go('result'); showDetail(id); const el = document.querySelector(`#rows .item[data-id="${id}"]`); if (el) el.scrollIntoView({ block: 'nearest' }); }
 async function openFile(p) { const x = await window.api.openPath(p); if (!x.ok) $('#dg-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); }
+const SN_MAX = 4;
+const snText = (x) => ({ on: `${x.name} 플러그인을 켬`, off: `${x.name} 플러그인을 끔`, new: `새로 생김: ${x.name}`, gone: `없어짐: ${x.name}`, edit: `내용이 바뀜: ${x.name}`, hooks: `훅이 바뀜: ${x.name}` }[x.t] || x.name);
 function renderHome() {
   const p = S.plan;
   const d = S.diag;
@@ -174,6 +178,8 @@ function renderHome() {
   const MARK = { '✓': 'ok', '?': 'unk', '!': 'unk', '·': 'inf' };
   $('#h-checks').hidden = !ck.length;
   $('#h-checks').innerHTML = ck.map((x) => lineHtml(x.m, MARK[x.m], x, x.go ? '<button class="btn g" data-gray>참고 보기</button>' : '')).join('');
+  $('#h-since').hidden = !(v && SN.length);
+  $('#h-since-l').innerHTML = SN.slice(0, SN_MAX).map((x) => `<li>${esc(snText(x))}</li>`).join('') + (SN.length > SN_MAX ? `<li>그 밖에 ${nf(SN.length - SN_MAX)}가지</li>` : '');
   renderHomeWork();
   renderHomeGains();
   renderHomeRepeats();
@@ -288,6 +294,7 @@ function overGuide(r) {
   const walk = document.createTreeWalker(tmp, NodeFilter.SHOW_TEXT);
   const re = /\s*[(（](?:약 )+[\d,.]+만? ?토큰[^)）]*[)）]|\s*·\s*\d+일 (?:약 )*[\d,.]+만? ?토큰/g;   // 옛 결과의 "약 약"도
   for (let n = walk.nextNode(); n; n = walk.nextNode()) n.nodeValue = n.nodeValue.replace(re, '');
+  tmp.querySelectorAll('[data-copy]').forEach((b) => b.setAttribute('data-copy', b.getAttribute('data-copy').replace(re, '')));   // 복사되는 글도 화면과 같게
   return '<div class="note small">효과(얼마나 줄어드는지)와 해결 방법은 진단서 개선안에 있습니다. <button class="btn g dgopen2">진단서 개선안 보기 ›</button></div>' + tmp.innerHTML;
 }
 function showDetail(id) {
@@ -461,7 +468,7 @@ window.api.onProgress((p) => {
 });
 
 // 검사·진단은 한 번에 하나: 도는 동안 아래 단추를 모두 여기서만 잠그고 푼다(사람 결정 2026-12-24)
-const LOCK_BTNS = ['#wk-again', '#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
+const LOCK_BTNS = ['#h-since-b', '#wk-again', '#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
 let locked = false;
 let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
 function drawLock() {
@@ -518,6 +525,7 @@ async function scanSteps() {
   else toast2('검사가 끝났습니다');
 }
 $('#scan-btn').onclick = scan;
+$('#h-since-b').onclick = scan;
 $('#rescan').onclick = scan;
 $('#scan-start').onclick = scan;
 $('#cancel-btn').onclick = () => window.api.cancel();
@@ -666,14 +674,15 @@ const GN_NONE = 60;           // 이보다 짧으면 적지도 않는다(초)
 const GN_HOME = 600;          // 홈에 보일 만한 크기(초)
 const gnMin = (s) => { const m = Math.round(s / 60); return m < 1 ? '1분 미만' : m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`; };
 const gnOwner = (c) => { const o = String(c.owner || ''); return o.startsWith('plugin:') ? `${o.slice(7)} 플러그인의 훅` : { settings: '내 설정에 넣은 훅', shared: '여러 곳에 똑같이 등록된 훅', app: 'Claude 앱 안의 훅', unknown: '지금 설정에 없는 훅(예전 것)' }[o] || '훅'; };
-const gnName = (c) => (c.kind === 'block' ? `훅이 도구를 막음${c.title ? `: “${c.title}”` : ''}` : c.kind === 'rewrite' ? `훅이 답을 다시 쓰게 함${c.title ? `: “${c.title}”` : ''}` : `${gnOwner(c)}을 기다림`);
+const gnName = (c) => (c.kind === 'wait' ? '친 말이 명령이 끝나기를 기다림' : c.kind === 'block' ? `훅이 도구를 막음${c.title ? `: “${c.title}”` : ''}` : c.kind === 'rewrite' ? `훅이 답을 다시 쓰게 함${c.title ? `: “${c.title}”` : ''}` : `${gnOwner(c)}을 기다림`);
 const gnCan = (c) => !c.off && !['app', 'unknown'].includes(c.owner);   // 지금 손댈 수 있는 원인
 const gnOpen = () => (GN ? GN.causes.filter((c) => gnCan(c) && !c.keep && c.x >= GN_SMALL) : []);
 const gnTodo = () => gnOpen().filter((c) => !c.marked);
-const gnWhy = (c) => (c.kind === 'block' ? `${nf(c.n)}번 막았습니다. 막힌 뒤 같은 일을 다시 부르기까지 한 번에 평균 ${nf(Math.max(1, Math.round(c.s / Math.max(1, c.n))))}초 걸렸습니다.${c.plugin ? ` 이 글은 ${c.plugin} 플러그인에 들어 있습니다.` : ''}`
+const gnWhy = (c) => (c.kind === 'wait' ? `명령이 도는 동안 말을 친 때가 ${nf(c.n)}번 있었고, 한 번에 평균 ${nf(Math.max(1, Math.round(c.s / Math.max(1, c.n))))}초 기다렸습니다. 명령이 오래 돌 때 Ctrl+B를 누르면(tmux에서는 두 번) 명령은 뒤에서 계속 돌고, 친 말을 바로 받습니다.` : c.kind === 'block' ? `${nf(c.n)}번 막았습니다. 막힌 뒤 같은 일을 다시 부르기까지 한 번에 평균 ${nf(Math.max(1, Math.round(c.s / Math.max(1, c.n))))}초 걸렸습니다.${c.plugin ? ` 이 글은 ${c.plugin} 플러그인에 들어 있습니다.` : ''}`
   : c.kind === 'rewrite' ? `${nf(c.n)}번 다시 쓰게 했습니다.` : `${nf(c.n)}번 돌았습니다. 훅이 돈 시간은 모두 ${gnMin(c.s)}이고, 다른 훅과 함께 돈 시간을 빼면 ${gnMin(c.x)}입니다.`);
-const gnLose = (c) => (c.kind === 'hook' ? '잃는 것: 그 훅이 해 주던 일(기록, 검사, 알림 등)이 함께 멈춥니다. 필요 없는 것만 끄세요.' : '잃는 것: 막힌 덕에 실수를 피한 때도 있을 수 있습니다. 필요한 검사라면 그대로 두세요.');
+const gnLose = (c) => (c.kind === 'wait' ? '잃는 것: 뒤로 보낸 명령의 결과가 있어야 할 수 있는 일이면, 끝날 때까지 기다리는 것은 같습니다.' : c.kind === 'hook' ? '잃는 것: 그 훅이 해 주던 일(기록, 검사, 알림 등)이 함께 멈춥니다. 필요 없는 것만 끄세요.' : '잃는 것: 막힌 덕에 실수를 피한 때도 있을 수 있습니다. 필요한 검사라면 그대로 두세요.');
 const gnAsk = (c) => {
+  if (c.kind === 'wait') return `명령이 도는 동안 친 말이 최근 ${GN.days}일 동안 ${nf(c.n)}번 기다려서 약 ${gnMin(c.x)}을 썼어. ~/.claude/CLAUDE.md에 다음 규칙 한 줄을 넣어 줘. 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n- 1분 넘게 걸릴 명령은 뒤에서 돌리고(run_in_background), 그동안 다른 일을 이어 간다.`;
   const what = c.kind === 'block' ? `Claude Code의 훅이 “${c.title || '이유 없음'}”이라는 글로 도구를 최근 ${GN.days}일 동안 ${nf(c.n)}번 막아서 약 ${gnMin(c.x)}을 썼어.${c.plugin ? ` 이 글은 ${c.plugin} 플러그인에 들어 있어.` : ''}`
     : c.kind === 'rewrite' ? `Claude Code의 훅${c.title ? ` “${c.title}”` : ''}이 답을 끝낼 때 최근 ${GN.days}일 동안 ${nf(c.n)}번 다시 쓰게 해서 약 ${gnMin(c.x)}을 썼어.`
       : `Claude Code에서 ${gnOwner(c)}이 최근 ${GN.days}일 동안 ${nf(c.n)}번 돌아서 약 ${gnMin(c.x)}을 기다렸어.`;
@@ -681,6 +690,9 @@ const gnAsk = (c) => {
 };
 const GN_WORD = { less: ['good', '줄었습니다'], more: ['bad', '늘었습니다'], same: ['', '비슷합니다'] };
 const gnBetter = () => (GN ? GN.changes.filter((c) => c.state === 'ok' && c.kind !== 'on' && c.words[c.key ? 'cause' : 'start'] === 'less') : []);
+// 플러그인을 통째로 끄고 켜는 명령(이름과 켠 곳을 아는 것만)
+const gnCmd = (c, on) => `claude plugin ${on ? 'enable' : 'disable'} ${/^[\w.@-]+$/.test(c.id) ? c.id : `'${c.id.replace(/'/g, "'\\''")}'`} --scope user`;
+const gnCmds = (c) => (c.kind === 'hook' && c.id ? `<details><summary>플러그인을 통째로 끄려면</summary><p class="muted">이 플러그인의 skill과 다른 기능도 함께 꺼집니다. 터미널에서 실행하세요. 앱이 대신 실행하지 않습니다.</p>${[[0, '끄기'], [1, '되돌리기']].map(([on, t]) => `<div class="gcmd"><code>${esc(gnCmd(c, on))}</code><button class="btn g" data-op="cmd" data-on="${on}">${t} 명령 복사</button></div>`).join('')}</details>` : '');
 function renderHomeGains() {
   const g = gnTodo();
   const b = gnBetter()[0];
@@ -717,7 +729,7 @@ function renderGains() {
     const pc = (GN.lost / GN.act) * 100;
     top.innerHTML = `<div class="note"><b>${GN.lost < GN_NONE ? '잃은 시간이 거의 없습니다.' : `최근 ${nf(GN.days)}일 동안 ${gnMin(GN.lost)}을 잃었습니다.`}</b> Claude와 일한 ${gnMin(GN.act)}의 ${pc < 1 ? '1% 미만' : `약 ${Math.round(pc)}%`}입니다.${GN.lost >= GN_NONE ? '<br>모두 되찾을 수 있다는 뜻은 아닙니다. 필요한 검사도 섞여 있으니 큰 것부터 보세요.' : ''}</div>`;
   }
-  $('#gn-list').innerHTML = cs.map((c, i) => `<article class="rp" data-key="${esc(c.key)}"><h3>${esc(gnName(c))}<span class="muted">최대 ${gnMin(c.x)} 되찾음</span></h3><p>${esc(gnWhy(c))}</p><p class="muted">${esc(gnLose(c))}</p>`
+  $('#gn-list').innerHTML = cs.map((c, i) => `<article class="rp" data-key="${esc(c.key)}"><h3>${esc(gnName(c))}<span class="muted">최대 ${gnMin(c.x)} 되찾음</span></h3><p>${esc(gnWhy(c))}</p><p class="muted">${esc(gnLose(c))}</p>${gnCmds(c)}`
     + (c.marked ? `<div class="st">${esc(gnDay(c.marked))}에 바꿨다고 표시했습니다. 아래 “고친 뒤 좋아졌나”에서 앞뒤를 견줍니다.</div>` : '')
     + `<div class="row"><button class="btn${i || c.marked ? ' g' : ''}" data-op="ask">Claude에게 맡길 말 복사</button>${c.marked ? '' : '<button class="btn g" data-op="mark">바꿨습니다(앞뒤 견주기)</button>'}<button class="btn g" data-op="keep">그대로 두기</button></div></article>`).join('');
   const rest = GN ? GN.causes.filter((c) => !c.keep && !cs.includes(c) && c.s >= GN_NONE) : [];
@@ -747,6 +759,7 @@ $('#gn-list').addEventListener('click', async (e) => {
   const c = GN.causes.find((x) => x.key === b.closest('.rp').dataset.key);
   if (b.dataset.op === 'mark') return void gnCall('mark', c.key, '오늘 바꿨다고 표시했습니다. 내일부터 일한 시간으로 앞뒤를 견줍니다.');
   if (b.dataset.op === 'keep') return void gnCall('keep', c.key, '그대로 두기로 했습니다. 아래 “그대로 두기로 한 것”에서 되돌릴 수 있습니다.');
+  if (b.dataset.op === 'cmd') { const done = await window.api.copy(gnCmd(c, +b.dataset.on)).catch(() => false); $('#gn-msg').textContent = done ? '복사했습니다. 터미널에 붙여 넣으세요. 끈 뒤 다시 검사하면 앞뒤를 견줘 드립니다.' : COPY_FAIL; return; }
   const ok = await window.api.copy(gnAsk(c)).catch(() => false);
   $('#gn-msg').textContent = ok ? '복사했습니다. Claude Code에 붙여 넣으세요. 바꾼 뒤 “바꿨습니다”를 누르면 정말 줄었는지 견줍니다.' : COPY_FAIL;
 });

@@ -1,0 +1,22 @@
+// 마지막 검사 뒤 바뀐 것(app/since.js) 시험: node tests/since_test.cjs
+const fs = require('fs'); const os = require('os'); const path = require('path');
+const { snap, diff } = require('../app/since.js');
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-since-'));
+const f = (p, s) => { const x = path.join(home, p); fs.mkdirSync(path.dirname(x), { recursive: true }); fs.writeFileSync(x, typeof s === 'string' ? s : JSON.stringify(s)); return x; };
+let bad = 0; let n = 0;
+const ok = (id, d, c, note) => { n += 1; if (!c) bad += 1; console.log(`${c ? '통과' : '실패'} ${id} ${d}${c ? '' : ` | ${JSON.stringify(note)}`}`); };
+const set = f('.claude/settings.json', { enabledPlugins: { 'a@m': true, 'b@m': true, 'c@m': false }, hooks: { Stop: [1] }, model: 'x' });
+const rule = f('p/CLAUDE.md', '규칙'); const gone = f('p/.claude/rules/x.md', 'x'); const add = path.join(home, 'p/CLAUDE.local.md'); const set2 = path.join(home, 'p/.claude/settings.json');
+const watch = [[set, 'hooks'], [rule, 'file'], [gone, 'file'], [add, 'file'], [set2, 'hooks']].map(([p, kind]) => ({ path: p, kind, name: path.basename(p) }));
+const was = JSON.parse(JSON.stringify(snap(watch, home)));
+const T = () => diff(was, home).map((x) => `${x.t}:${x.name}`);
+ok('S01', '바뀐 것이 없으면 비어 있음', T().length === 0, T());
+fs.utimesSync(rule, new Date(), new Date()); f('.claude/settings.json', { model: 'y', permissions: {}, hooks: { Stop: [1] }, enabledPlugins: { 'a@m': true, 'b@m': true } }); f('p/.claude/settings.json', { permissions: { allow: ['x'] } });
+ok('S02', '시각만 바뀌거나, 저절로 바뀌는 설정(모델·허용 목록)만 바뀌면 바뀌었다고 하지 않음', T().length === 0, T());
+f('.claude/settings.json', { enabledPlugins: { 'a@m': true, 'b@m': false, 'c@m': true }, hooks: { Stop: [2] } }); f('p/CLAUDE.md', '고친 규칙'); fs.unlinkSync(gone); f('p/CLAUDE.local.md', '새');
+ok('S03', '켠·끈 플러그인, 고침·지움·새로 생김, 훅 바뀜을 모두 알림', JSON.stringify(T()) === JSON.stringify(['on:c', 'off:b', 'hooks:settings.json', 'edit:CLAUDE.md', 'gone:x.md', 'new:CLAUDE.local.md']), T());
+f('.claude/settings.json', '{깨짐');
+ok('S04', '설정이 깨져 읽지 못하면 플러그인을 껐다고 하지 않음', !T().some((x) => /^(on|off|hooks)/.test(x)), T());
+ok('S05', '지문에는 파일 내용이 들어가지 않음', !JSON.stringify(was).includes('규칙'), was);
+fs.rmSync(home, { recursive: true });
+console.log(`${n - bad}/${n} 통과`); process.exit(bad ? 1 : 0);

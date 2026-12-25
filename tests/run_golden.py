@@ -2,7 +2,7 @@
 """정답 시험: 가짜 PC(build_fixture)를 만들고 agent_doctor을 그 가짜 홈으로 돌려, 심어 둔 경우마다 기대와 비교한다.
   python3 tests/run_golden.py        → 표 출력 + tests/golden-report.md, 하나라도 실패하면 종료 코드 1
 경우: must = 반드시 잡아야 함(놓치면 실패) · must_not = 잡으면 안 됨(잡으면 오탐) · metric = 숫자·대상이 맞아야 함"""
-import csv, glob, json, os, re, shutil, subprocess, sys
+import csv, glob, html, json, os, re, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -638,6 +638,14 @@ def main():
     results.append(('U67', '안내', 'metric', '"노란 부분이 문제인 곳입니다"는 노란 표시가 있는 항목에만', any('노란 부분이 문제' in x for x in gp) and all(('노란 부분이 문제' in x) == ('<mark>' in x) for x in gp), sum('노란 부분이 문제' in x for x in gp)))
     pl_ = [r for r in prow0 if r.get('kind') == 'plugin']
     results.append(('U68', '안내', 'metric', '플러그인 권고는 진단서와 같게(통째로 켜고 끔) — "skill만 뺄 수 있는지"라고 하지 않음', bool(pl_) and not any('skill만 뺄' in json.dumps(r, ensure_ascii=False) for r in pl_), len(pl_)))
+    results.append(('U80', '안내', 'metric', '플러그인 항목에 끄기·되돌리기 명령(설치 이름 그대로, 계정 범위)이 안내와 지시서에 있음',
+                    bool(pl_) and all([c['cmd'] for c in r['cmds']] == [f'claude plugin {x} {r["k"].split(" ", 1)[1]}@m --scope user' for x in ('disable', 'enable')] and all(html.escape(c['cmd']) in r['guide_html'] for c in r['cmds']) for r in pl_), [r.get('cmds') for r in pl_]))
+    asks_ = [(r, html.unescape(re.search(r'<code class="wrap">(.*?)</code>', r['guide_html'], re.S).group(1))) for r in prow0]
+    results.append(('U81', '안내', 'metric', '항목 하나만 맡길 말: 할 일·까닭·그대로 둬도 되는 경우가 있고, 허락 뒤에만 바꾸게 하며, 홈 경로가 없음',
+                    bool(asks_) and all(a.startswith(r['prompt']) and r['problem'] in a and r['keep'] in a and '내가 좋다고 하면 바꿔 줘' in a and H + '/' not in a and 'data-copy="' + html.escape(a) + '"' in r['guide_html'] for r, a in asks_), next((a for r, a in asks_), '')[:300]))
+    wt_ = plan.get('watch') or []
+    results.append(('U82', '안내', 'metric', '바뀐 것을 볼 파일: 규칙과 설정이 있고, 저절로 바뀌는 메모리·플러그인 속 파일은 없으며 겹치지 않음',
+                    any(x['path'].endswith('/CLAUDE.md') for x in wt_) and any(x['kind'] == 'hooks' for x in wt_) and not any(w in x['path'] for x in wt_ for w in ('/memory/', '/plugins/', '/skills/synced/')) and len({x['path'] for x in wt_}) == len(wt_), len(wt_)))
     hk_ = [r for r in prow0 if r.get('kind') == 'hook']
     results.append(('U69', '안내', 'metric', '없는 훅 스크립트: 확인 명령이 그 스크립트 자리를 보고, 맡길 문장은 "실행해"로 끝나지 않으며 바꾸기 전에 보여 달라고 함',
                     bool(hk_) and all('실행해.' not in r['prompt'] and '먼저 보여' in r['prompt'] and any(c_['cmd'].startswith('test -e ') and re.search(r'\.(js|mjs|sh|py|cjs|ts)', c_['cmd']) for c_ in r['checks']) for r in hk_), [(r['prompt'], r['checks'][0]['cmd']) for r in hk_][:1]))

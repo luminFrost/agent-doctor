@@ -6,7 +6,7 @@
 | 부분 | 파일 |
 |---|---|
 | 점검 엔진(파이썬 표준 라이브러리만, 3.9 이상) | `agent_doctor.py`, `structure.py` |
-| Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/renderer/` |
+| Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/since.js`(마지막 검사 뒤 바뀐 것), `app/renderer/` |
 | 명령줄 판 만들기·설치 | `tools/build.sh`, `install.sh` |
 | 내보내기 | `tools/release.sh` |
 | 시험 | `tests/` |
@@ -69,9 +69,10 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 | `python3 tests/e2e_install.py` | 명령줄 판: 만들기 → 설치 → 실행 → 고치기 → 다시 검사 → Mac 기본 파이썬 |
 | `python3 tests/run_ui.py` | 화면 시험(1초쯤) — 앱 화면을 헤드리스 Chrome에서 가짜 응답으로 눌러 봄(단추 잠금·계획·공유 시트). 앱 창·클립보드를 쓰지 않음 |
 | `python3 tests/run_worklog.py` | 이번 주 한 일(`worklog.py`) — 진짜 git 저장소를 임시로 만들어 끝낸 일·내 것만·주의 경계·저장소 찾기 |
-| `python3 tests/run_gains.py` | 잃은 시간(`gains.py`) — 막힘·훅·답 다시 쓰기의 초를 손으로 셈한 값과 견줌, 겹침·자리 비움·복사본, 바꾼 날 앞뒤 |
+| `python3 tests/run_gains.py` | 잃은 시간(`gains.py`) — 막힘·훅·답 다시 쓰기·명령에 막힌 말의 초를 손으로 셈한 값과 견줌, 겹침·자리 비움·복사본, 바꾼 날 앞뒤 |
 | `python3 tests/run_repeats.py` | 다시 말한 것(`repeats.py`) — 사람이 친 말만 모으기·가리기·동의한 것만 보내기·규칙을 넣은 뒤 다시 세기(가짜 claude) |
 | `node tests/verdict_test.cjs` | 결론·전후 비교 시험(1초) — 홈·개선할 점·지난 검사·진단서가 함께 쓰는 `app/renderer/verdict.js` |
+| `node tests/since_test.cjs` | 마지막 검사 뒤 바뀐 것(`app/since.js`) — 켠·끈 플러그인, 규칙·훅의 바뀜, 저절로 바뀌는 설정은 빼기(1초) |
 | `python3 tests/app_e2e.py [--packaged]` | 앱을 숨긴 창으로 띄워 사람이 누르는 순서대로(검사·결과·AI 보고서·보안·오류·업데이트 확인·문제 알리기) |
 | `python3 tests/check_public.py` | 공개 전 개인정보(개인 경로·메일·`~/.config/agent-doctor/private-words.txt`의 낱말) |
 | `python3 tests/check_docs.py` | README가 사용자 순서·필요한 사실·옛 문구 없음·링크 |

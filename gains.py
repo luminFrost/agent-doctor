@@ -26,6 +26,7 @@ RETRY_MAX = 600       # 같은 일을 다시 부르기까지 이보다 길면 �
 KEEP_DAYS = 400       # 날짜별 값을 두는 기간(Claude Code는 옛 대화 기록을 지우므로 여기 남겨야 앞뒤를 견준다)
 WINDOW = 14           # 바꾼 날 앞뒤로 견주는 날수
 ENOUGH = 3 * 3600     # 앞뒤 모두 이만큼은 일해야 견준다(초)
+WAIT_MIN = 10          # 이보다 짧게 기다린 것은 세지 않는다(초)
 SAME = 0.1            # 이 안의 차이는 "비슷함"
 CHANGES_MAX = 50
 
@@ -131,6 +132,7 @@ def measure_session(rows, owner_of):
     segs = union([(a, b) for a, b in zip(ts, ts[1:]) if b - a <= IDLE])
     iv, hits, info = defaultdict(list), defaultdict(list), {}
     tools, pend, redo, first, listed = {}, [], None, None, set()
+    running, typed = {}, []
 
     def close(p):
         """막힌 하나의 구간: 같은 일을 다시 부른 때, 없으면 바로 다음 호출까지. 아무것도 다시 부르지 않았으면 0"""
@@ -165,6 +167,8 @@ def measure_session(rows, owner_of):
                     m = D.LIST_RE.match(ln)
                     if m and ':' in m.group(1).rstrip(':'):
                         listed.add(m.group(1).split(':', 1)[0])
+        if e.get('type') == 'queue-operation' and e.get('operation') == 'enqueue' and str(e.get('content') or '<').lstrip()[:1] != '<':     # '<'로 시작하면 앱이 넣은 알림
+            typed.append(t)
         if e.get('subtype') == 'stop_hook_summary':
             for i in e.get('hookInfos') or []:
                 if isinstance(i, dict):
@@ -191,7 +195,17 @@ def measure_session(rows, owner_of):
                     if p['same']:
                         close(p)
                 pend = [p for p in pend if not p['same']]
+                if tg[0] == 'Bash' and not (b.get('input') or {}).get('run_in_background'):
+                    running[b.get('id')] = t
         elif e.get('type') == 'user':
+            for b in c if isinstance(c, list) else []:
+                t0 = running.pop(b.get('tool_use_id'), None) if isinstance(b, dict) and b.get('type') == 'tool_result' else None
+                if t0 is not None and typed:         # 명령이 도는 동안 사람이 친 말: 친 때부터 명령이 끝날 때까지 기다렸다
+                    was = [x for x in typed if t0 < x < t]
+                    if was and t - was[0] >= WAIT_MIN:
+                        iv['wait|'].append((was[0], t))
+                        hits['wait|'].append(was[0])
+                        info['wait|'] = dict(kind='wait')
             res = [b for b in c if isinstance(b, dict) and b.get('type') == 'tool_result'] if isinstance(c, list) else []
             if not res and not e.get('isMeta'):      # 사람이 말함: 그 뒤는 막힌 탓이 아니다
                 for p in pend:
@@ -207,6 +221,7 @@ def measure_session(rows, owner_of):
                     pend.append(dict(t=t, key=key, target=tools.get(b.get('tool_use_id')), next=None, same=None))
     for p in pend:
         close(p)
+    segs = union([tuple(x) for x in segs] + iv.get('wait|', []))         # 명령이 돌고 있었으니 자리를 비운 때가 아니다
     return {k: clip(v, segs) for k, v in iv.items()}, hits, info, segs, first, listed
 
 
@@ -284,6 +299,7 @@ def merge(store, days, info, now):
 def owners(config, pdir, store):
     """(때, 명령) → 주인을 알려 주는 함수. 지금 설정에서 찾고, 끈 뒤에도 지난 기록의 주인을 알도록 명령의 지문을 남긴다"""
     cwds = repeats.cwds_of(pdir)
+    D.set_user_files(config)         # 계정 설정을 프로젝트 설정으로 보지 않게
     sfiles = D.settings_files_for(config, cwds)
     plugins = D.installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), sfiles)
     hooks, _ = D.registered_hooks(plugins, sfiles, cwds)
@@ -386,6 +402,8 @@ def view(store, now, days, plugins, hooks):
             c['plugin'] = block_owner(c['title'], plugins, hooks, cache)
         if str(c['owner'] or '').startswith('plugin:'):
             c['off'] = D.norm_server(c['owner'][7:]) not in on      # 이미 끈 플러그인
+            P = plugins.get(D.norm_server(c['owner'][7:])) or {}
+            c['id'] = P['ids'][0] if P.get('user_on') and len(P.get('ids') or []) == 1 else None      # 끄기 명령에 쓸 이름(계정에서 켠 것만)
         causes.append(c)
     causes.sort(key=lambda c: (-c['x'], -c['s'], c['key']))
     return dict(at=now.isoformat(timespec='seconds'), days=days, from_day=min(xs) if xs else None, act=round(sum(x['act'] for x in xs.values())), lost=round(sum(x['lost'] for x in xs.values())),
