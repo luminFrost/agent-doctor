@@ -71,7 +71,7 @@
         <div class="row"><button class="btn g" id="dg-make">진단서 다시 만들기</button></div>
         </div>
         <h3>무엇을 읽고 무엇을 보내지 않나</h3>
-        <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦), "다시 말한 것" 묶기에 동의할 때(이때 내가 Claude Code에 친 말이 Claude로 감)만 씁니다</div>
+        <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦), "다시 말한 것" 묶기에 동의할 때(이때 내가 Claude Code에 친 말과 내 규칙 줄이 Claude로 감)만 씁니다</div>
         <h3>낱말 풀이</h3>
         <ul class="small" id="h-gloss">
             <li data-w="세션"><b>세션</b> — Claude Code를 한 번 열어 나눈 대화 하나</li>
@@ -136,11 +136,12 @@
       <div id="wk-out" hidden><h2>보고 글</h2>
         <p class="muted small">여기서 고친 뒤 복사하세요. 고친 글은 이 PC의 앱 안에 남습니다. 위에서 체크를 바꾸면 그 줄만 넣거나 뺍니다. 일한 시간은 넣지 않습니다.</p>
         <div class="note" id="wk-kept" hidden><span id="wk-kept-t"></span><div class="row"><button class="btn g" id="wk-add" hidden>새로 나온 일 글에 넣기</button><button class="btn g" id="wk-reset">고친 것 지우고 새로 만들기</button></div></div>
-        <textarea id="wk-text" rows="12" aria-label="보고 글"></textarea>
+        <textarea id="wk-text" rows="12" aria-label="보고 글" placeholder="위에서 끝낸 일을 고르면 여기에 글이 만들어집니다"></textarea>
         <div class="row"><button class="btn" id="wk-copy">글 복사</button></div></div>
       <details id="wk-how"><summary>어떻게 모았나</summary><ul class="small">
         <li><b>끝낸 일</b> — 기본 브랜치(main 등)에 들어간 PR과 커밋입니다. PR은 안의 커밋이 몇 개든 하나로 셉니다.</li>
         <li><b>내 것만</b> — 커밋의 이메일이 그 저장소의 git 설정과 같거나, 이 PC의 Claude Code 대화에서 올린 PR입니다. 남의 PR을 합쳐 준 것은 뺍니다.</li>
+        <li><b>커밋 없이 한 일</b> — 5분 넘게 일하고 커밋하지 않은 대화입니다. 제목이 없으면 그 주에 처음 시키신 말의 첫 줄을 보입니다. 비밀 키·이메일처럼 보이는 글자는 가립니다.</li>
         <li><b>저장소</b> — 대화를 연 폴더가 아니라 Claude가 고치고 명령을 돌린 폴더로 찾습니다. Claude와 일하지 않은 저장소는 나오지 않습니다.</li>
         <li>원격 저장소에서 새로 받지 않습니다. GitHub에서 방금 병합한 것은 <code>git pull</code>(또는 fetch) 뒤에 보입니다.</li>
         <li>한 주는 월요일부터입니다. 저장소는 읽기만 하고, 모은 것은 이 PC에만 두며 밖으로 보내지 않습니다.</li>
@@ -237,7 +238,8 @@
   <h3 id="rp-sheet-h">Claude에게 보낼 것</h3>
   <div class="note" id="rp-note" hidden></div>
   <table class="plan-t" id="rp-rows"></table>
-  <div class="sh-k">프로젝트 <span class="muted small">— 체크를 끄면 그 프로젝트에서 한 말은 보내지 않습니다</span></div><ul id="rp-projects"></ul>
+  <div class="sh-k">프로젝트 <span class="muted small">— 체크를 끄면 그 프로젝트에서 한 말과 그 규칙은 보내지 않습니다</span></div><ul id="rp-projects"></ul>
+  <label id="rp-norules-l"><input type="checkbox" id="rp-norules"> 규칙은 빼고 보내기 <span class="muted small">— 비슷한 규칙이 이미 있는지는 알 수 없습니다</span></label>
   <details><summary>보낼 글 그대로 보기</summary><pre id="rp-text" tabindex="0"></pre></details>
   <div class="row sh-btns"><button class="btn g" id="rp-no">취소</button><button class="btn" id="rp-yes">동의하고 보내기</button></div>
 </div></div>

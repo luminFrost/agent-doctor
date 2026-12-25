@@ -11,7 +11,7 @@
       p.done.slice().reverse().forEach((x) => add({ id: `${p.key}|${x.n || x.t}`, key: p.key, sec: p.name, line: `- ${x.t}${x.n ? ` (#${x.n})` : ''}`, day: x.day }));
       p.rel.slice().reverse().forEach((v) => add({ id: `${p.key}|버전|${v}`, key: p.key, sec: p.name, line: `${REL}${v}`, rel: v }));
     }
-    w.talks.forEach((x) => add({ id: `talks|${x.t}`, key: 'talks', sec: ETC, line: `- ${x.t}`, act: x.act }));
+    w.talks.forEach((x) => add({ id: `talks|${x.t}`, key: 'talks', sec: ETC, line: `- ${x.t}`, act: x.act, opt: true, ask: !!x.ask, repo: x.repo || '' }));   // opt: 끝났는지 모르는 일
     return out;
   }
   const isHead = (l) => /^\[.+\]$/.test(l);
@@ -51,5 +51,7 @@
     return { text: ls.join('\n').replace(/\s+$/, ''), ok: true };
   }
   const build = (head, xs) => (xs.length ? xs.reduce(put, head) : '');
-  root.week = { items, put, cut, build };
+  // 글에 넣을 것인가. 끝낸 일은 빼지 않았으면, 커밋 없이 한 일은 사람이 골랐으면(예전 버전에서 고친 글에 이미 든 것도)
+  const on = (st, x) => (x.opt ? st.on.includes(x.id) || (st.seen.includes(x.id) && !st.out.includes(x.id)) : !st.out.includes(x.id));
+  root.week = { items, on, put, cut, build };
 }(typeof module !== 'undefined' && module.exports ? module.exports : window));

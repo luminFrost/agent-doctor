@@ -382,23 +382,25 @@ ipcMain.handle('diag-share', withLock(async (_e, op) => {
   if (op !== 'info') return { ok: false, error: '모르는 요청' };
   return s0;
 }));
-// ---------- 다시 말한 것: refresh(모으기, 밖으로 안 보냄) · plan(무엇을 보낼지) · run(동의한 계획대로 Claude에게 보냄) · hide/show
+// ---------- 다시 말한 것: refresh(모으기, 밖으로 안 보냄) · plan(무엇을 보낼지) · run(동의한 계획대로 Claude에게 보냄) · hide/show · unlike/like(비슷하다고 한 규칙이 아님/되돌림)
 ipcMain.handle('repeats-view', () => readJSON(RP_VIEW, null));
 ipcMain.handle('repeats', withLock(async (_e, op, arg) => {
-  if (!['refresh', 'plan', 'run', 'hide', 'show'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (!['refresh', 'plan', 'run', 'hide', 'show', 'unlike', 'like'].includes(op)) return { ok: false, error: '모르는 요청' };
   if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
   diagCancelled = false;
   const args = [RP_ENGINE, '--watch-stdin', '--store', RP_STORE, ...untilArgs()];
-  let exclude = [];
+  let pick = [];   // 사람이 고른 것(뺀 프로젝트, 규칙을 뺌): 계획과 보내기에 똑같이 쓴다
   if (op === 'plan') {
-    exclude = Array.isArray(arg) ? arg.filter((x) => typeof x === 'string') : [];
-    args.push('--plan-json', ...exclude.map((x) => `--exclude=${x}`));
+    const { exclude, rules } = arg || {};
+    pick = (Array.isArray(exclude) ? exclude.filter((x) => typeof x === 'string') : []).map((x) => `--exclude=${x}`);
+    if (rules !== true) pick.push('--no-rules');
+    args.push('--plan-json', ...pick);
   } else if (op === 'run') {
     const consent = planShown.repeats;
     if (!consent) return { ok: false, error: '계획을 먼저 보고 동의해야 합니다' };
     delete planShown.repeats;   // 동의 한 번에 실행 한 번
     if (Date.now() - consent.at > CONSENT_MS) return { ok: false, expired: true, error: '계획을 본 지 시간이 지나 보내지 않았습니다. 계획을 다시 보세요' };
-    args.push('--run', '--yes', '--expect', consent.digest, ...consent.exclude.map((x) => `--exclude=${x}`));
+    args.push('--run', '--yes', '--expect', consent.digest, ...consent.pick);
   } else if (op !== 'refresh') args.push(`--${op}=${String(arg)}`);
   fs.mkdirSync(DATA, { recursive: true });
   const env = await engineEnv();
@@ -410,7 +412,7 @@ ipcMain.handle('repeats', withLock(async (_e, op, arg) => {
   try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
   if (op === 'plan') {
     const canRun = !!v.claude && v.n > 0;
-    if (canRun) planShown.repeats = { digest: v.digest, at: Date.now(), exclude }; else delete planShown.repeats;
+    if (canRun) planShown.repeats = { digest: v.digest, at: Date.now(), pick }; else delete planShown.repeats;
     return { ok: true, canRun, ...v };
   }
   writeJSON(RP_VIEW, v);
@@ -1681,6 +1683,9 @@ async function selftest(outFile) {
     const atE = Date.parse(process.env.CA_UNTIL || new Date().toISOString()) - 3600e3;
     fs.mkdirSync(path.dirname(logE), { recursive: true });
     fs.writeFileSync(logE, ['왜 영어로 답해?', '또 영어로 답하는데?'].map((t, i) => JSON.stringify({ type: 'user', timestamp: new Date(atE + i * 1000).toISOString(), cwd: homeRP, origin: { kind: 'human' }, message: { role: 'user', content: t } })).join('\n') + '\n');
+    const mdE = path.join(homeRP, '.claude', 'CLAUDE.md');
+    const mdWas = fs.existsSync(mdE) ? fs.readFileSync(mdE, 'utf8') : null;
+    fs.writeFileSync(mdE, `${mdWas || ''}\n- 시험에서 견줄 규칙 한 줄이다\n`);
     const rf = await js('window.api.repeats("refresh")');
     await js('load().then(() => go("repeats"))');
     const v0 = rf.view || {};
@@ -1688,14 +1693,20 @@ async function selftest(outFile) {
     const noAsk = await js('window.api.repeats("run")');
     await js('document.querySelector("#rp-plan").click()');
     const shE = await wait('!document.querySelector("#rp-sheet").hidden', 60000);
+    const sentR = await js('document.querySelector("#rp-text").textContent');
+    await js('document.querySelector("#rp-norules").click()');
+    const noR = await wait('!document.querySelector("#rp-sheet").hidden && !document.querySelector("#rp-text").textContent.includes("견줄 규칙")', 60000);
+    await js('document.querySelector("#rp-norules").click()');
+    await wait('!document.querySelector("#rp-sheet").hidden && document.querySelector("#rp-text").textContent.includes("견줄 규칙")', 60000);
     const sentE = await js('document.querySelector("#rp-text").textContent');
     ok('E02', '계획을 보지 않고 보내라는 요청은 거절, 계획 창에는 보낼 글이 그대로 보이고 홈 경로가 없으며 아직 claude를 부르지 않음', noAsk.ok === false && !noAsk.busy && shE && sentE.includes('\n말:\n') && !/\/Users\/\w/.test(sentE) && calls().length === cE, JSON.stringify(noAsk));
     await js('document.querySelector("#rp-yes").click()');
     const doneE = await wait('document.querySelectorAll(".rp").length === 1', 60000);
     const again2 = await js('window.api.repeats("run")');
     ok('E03', '동의하면 claude를 한 번 부르고 묶음과 규칙이 보임, 같은 동의로 다시 보내지 못함', doneE && calls().length === cE + 1 && (await js('document.querySelector(".rp .rule").textContent')) === '가짜 규칙 한 줄을 지킨다' && again2.ok === false && !again2.busy, `${calls().length - cE} ${await js('document.querySelector("#rp-msg").textContent')}`);
-    const mdE = path.join(homeRP, '.claude', 'CLAUDE.md');
-    const mdWas = fs.existsSync(mdE) ? fs.readFileSync(mdE, 'utf8') : null;
+    const likeE = await js('[document.querySelector(".rp .like").textContent, document.querySelector(".rp [data-op=ask]").textContent].join("|")').catch((e) => String(e));
+    await js('document.querySelector(".rp [data-op=unlike]").click()').catch(() => 0);
+    const unE = await wait('!!document.querySelector(".rp [data-op=like]") && !document.querySelector(".rp .like")', 60000);
     fs.writeFileSync(mdE, `${mdWas || ''}\n- 가짜 규칙 한 줄을 지킨다.\n`);
     const rf2 = await js('window.api.repeats("refresh")');
     if (mdWas === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdWas);
@@ -1764,6 +1775,7 @@ async function selftest(outFile) {
     const txtW = await js('[document.querySelector("#wk-list").textContent, document.querySelector("#wk-text").value, document.querySelector("#h-wk").textContent].join("|")');
     ok('E07', '이번 주 한 일: claude를 부르지 않고 저장소에서 끝낸 일을 찾아 화면·보고 글·홈에 보이며, 저장 파일은 나만 읽고 홈 경로가 없음', refW.ok && calls().length === cW && txtW.split('|').length === 3 && txtW.split('|').slice(0, 2).every((x) => x.includes('시험용으로 끝낸 일')) && /끝낸 일 1건/.test(txtW) && (fs.statSync(WK_VIEW).mode & 0o777) === 0o600 && !fs.readFileSync(WK_VIEW, 'utf8').includes(homeRP), `${txtW} ${JSON.stringify(refW).slice(0, 300)}`);
     fs.rmSync(repoW, { recursive: true, force: true }); fs.rmSync(path.dirname(logW), { recursive: true, force: true });
+    ok('E14', '규칙 줄도 보낼 글에 보이고 "규칙은 빼고 보내기"를 켜면 빠지며, 동의해 보낸 뒤 비슷한 규칙의 자리와 바꿀 말이 나오고 "이 규칙이 아님"으로 뗌', sentR.includes('견줄 규칙') && noR && sentE === sentR && /CLAUDE\.md \d+번째 줄/.test(likeE) && /바꿔 달라는 말 복사/.test(likeE) && unE, likeE);
     ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');

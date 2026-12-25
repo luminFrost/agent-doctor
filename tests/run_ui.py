@@ -218,7 +218,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const sh = $t('#rp-sheet');
     ok('U50', '보내기 전 창: 몇 개를 보내는지·안 보내는 것·사용량·보낼 글 그대로가 보이고, 아직 보내지 않음', vis('#rp-sheet') && /40개/.test(sh) && /안 보내는 것/.test(sh) && /약 3만 토큰/.test(sh) && $t('#rp-text') === '보낼 글 <그대로>' && rops().every((c) => c[0] === 'plan') && !dis('#rp-yes'), { sh, r: rops() });
     document.querySelector('#rp-projects input[data-p=secret]').click(); await tick();
-    ok('U51', '프로젝트 체크를 끄면 뺀 채로 계획을 다시 세우고 체크도 꺼진 채', JSON.stringify(rops().pop()) === '["plan",["secret"]]' && !document.querySelector('#rp-projects input[data-p=secret]').checked && vis('#rp-sheet'), rops());
+    ok('U51', '프로젝트 체크를 끄면 뺀 채로 계획을 다시 세우고 체크도 꺼진 채', JSON.stringify(rops().pop()) === '["plan",{"exclude":["secret"],"rules":true}]' && !document.querySelector('#rp-projects input[data-p=secret]').checked && vis('#rp-sheet'), rops());
     calls.length = 0; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await tick();
     ok('U52', 'Esc는 닫고 동의를 지우며 보내지 않음', !vis('#rp-sheet') && calls.some((c) => c[0] === 'diagPlanClear') && !rops().length && dis('#rp-yes'), calls);
     over.repeats = async (op) => (op === 'plan' ? { ...RPLAN, canRun: false, claude: null, claude_error: 'claude 명령을 찾지 못했습니다.' } : { ok: true, view: rv });
@@ -244,6 +244,28 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     document.querySelector('#rp-no').click();
     rv = { ...RV, at: '2026-12-05T00:00:00+00:00', new: 0, hints: [], groups: [{ ...G1, hidden: true }] }; await load(); go('repeats');
     ok('U58', '숨긴 묶음은 목록·메뉴 수·홈에서 빠지고 "숨긴 것"에서 되돌림', !document.querySelector('.rp') && document.querySelector('#nav-rp').hidden && document.querySelector('#h-rp').hidden && !document.querySelector('#rp-hidden').hidden && !!document.querySelector('#rp-hidden-list button'));
+    // 규칙이 있는데 또 말한 것(0.16.0)
+    const LK = { file: '/h/w/shop/CLAUDE.md', line: 2, text: '문서는 <b>결론부터</b> 쓴다', project: 'shop', gone: false };
+    const GL = { ...G1, title: '결론부터', rule: '첫 줄에 결론 한 문장을 쓴다', like: LK, compared: true, unliked: false };
+    rv = { ...RV, at: '2026-12-05T00:00:00+00:00', new: 1, hints: [], groups: [GL, { ...G2, like: null, compared: true, unliked: false }] }; await load(); go('repeats');
+    const lc = [...document.querySelectorAll('#rp-list .rp')], t111 = lc[0].textContent;
+    ok('U112', '비슷한 규칙이 있으면 어디 몇째 줄인지·지금 글·바꿀 글을 보이고(태그는 글자로), 찾지 못했으면 견준 결과라고 말함', /비슷한 규칙이 이미 있습니다/.test(t111) && /shop · CLAUDE\.md 2번째 줄/.test(t111) && t111.includes('<b>결론부터</b>') && !lc[0].querySelector('.like b b') && lc[0].querySelector('.rule').textContent === GL.rule && /바꿔 달라는 말 복사/.test(t111) && /이 규칙이 아님/.test(t111) && /비슷한 규칙을 찾지 못했습니다/.test(lc[1].textContent) && !/알지 못해/.test(lc[1].textContent), [t111, lc[1].textContent]);
+    calls.length = 0; over.copy = async () => true; over.openPath = async () => ({ ok: true }); lc[0].querySelector('[data-op=ask]').click(); await tick(); lc[0].querySelector('[data-op=file]').click(); await tick();
+    const a113 = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
+    ok('U113', '바꿔 달라는 말: 새로 넣지 말고 그 파일 그 줄을, 지금 글과 바꿀 글을 적고 먼저 보여 달라고 함. 파일 열기는 그 규칙의 파일', a113.includes('/h/w/shop/CLAUDE.md') && a113.includes('2번째 줄') && a113.includes(LK.text) && a113.includes(GL.rule) && /새로 넣지 말고/.test(a113) && /먼저 보여/.test(a113) && (calls.find((c) => c[0] === 'openPath') || [])[1] === LK.file, a113);
+    calls.length = 0; over.repeats = async (op) => ({ ok: true, view: { ...rv, groups: [{ ...GL, like: op === 'unlike' ? null : LK, unliked: op === 'unlike' }] } }); lc[0].querySelector('[data-op=unlike]').click(); await tick();
+    const u114 = $t('#rp-list .rp'), k114 = rops(); document.querySelector('#rp-list [data-op=like]').click(); await tick();
+    ok('U114', '"이 규칙이 아님"을 누르면 그 규칙을 떼고, 되돌릴 수 있음', JSON.stringify(k114) === '[["unlike","k1"]]' && !/비슷한 규칙이 이미 있습니다/.test(u114) && /아니라고 하신/.test(u114) && /비슷한 규칙이 이미 있습니다/.test($t('#rp-list .rp')), [k114, u114]);
+    rv = { ...rv, groups: [{ ...GL, like: { ...LK, gone: true } }] }; await load(); const g115 = $t('#rp-list .rp');
+    ok('U115', '그 규칙 줄이 바뀌었거나 없어졌으면 그렇게 말하고, 없는 줄을 바꾸라고 하지 않음', /바뀌었거나 없어졌습니다/.test(g115) && !/바꿔 달라는 말/.test(g115) && !/이미 있습니다/.test(g115), g115);
+    const RL = { ...RPLAN, rules: 12, rules_found: 12, rules_chars: 900, text: '규칙 든 글' }; calls.length = 0;
+    over.repeats = async (op, arg) => (arg.rules ? RL : { ...RL, rules: 0, rules_chars: 0, text: '규칙 뺀 글' }); document.querySelector('#rp-plan').click(); await tick();
+    const w116 = $t('#rp-rows'), c116 = document.querySelector('#rp-norules'), v116 = vis('#rp-norules') && !c116.checked; c116.click(); await tick();
+    const r116 = rops(), t116 = [$t('#rp-text'), $t('#rp-rows'), document.querySelector('#rp-norules').checked && localStorage.getItem('rpNoRules') === 'true']; document.querySelector('#rp-no').click(); document.querySelector('#rp-plan').click(); await tick(); const k116 = [document.querySelector('#rp-norules').checked, $t('#rp-text')];
+    ok('U116', '보내기 전에 규칙 12줄도 간다고 말하고, "규칙은 빼고 보내기"를 켜면 뺀 글로 다시 보이며 다음에 열어도 뺀 채', v116 && /규칙 12줄/.test(w116) && r116.length === 2 && r116[1][1].rules === false && t116[0] === '규칙 뺀 글' && !/규칙 12줄/.test(t116[1]) && t116[2] && k116[0] && k116[1] === '규칙 뺀 글', [w116, r116, t116, k116]);
+    document.querySelector('#rp-norules').click(); await tick(); over.repeats = async () => ({ ...RL, rules: 0, rules_found: 0 }); await rpPlan(); const n117 = vis('#rp-norules-l');
+    over.repeats = async () => ({ ...RL, rules: 5 }); await rpPlan();
+    ok('U117', '보낼 규칙이 없으면 고르기를 보이지 않고, 너무 많아 다 못 보내면 몇 줄을 못 보내는지 말함', !n117 && /7줄/.test($t('#rp-rows')), $t('#rp-rows')); document.querySelector('#rp-no').click(); delete over.openPath; delete over.repeats; over.copy = async () => true; rv = null;
     // 잃은 시간(0.11.0)
     const C = (key, x) => ({ key, kind: key.split('|')[0], title: '', owner: null, s: 0, x: 0, n: 1, last: '2026-12-20', keep: false, marked: null, ...x });
     const GV = { at: '2026-12-20T00:00:00+00:00', days: 30, from_day: '2026-11-20', act: 220800, lost: 11880, changes: [], causes: [
@@ -291,7 +313,18 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const WL = { id: 'last', first: ago(off + 7), last: ago(off + 1), act: 0, no_me: [], projects: [PJ({ done: [D1('지난주 일', 1)] })], talks: [] };
     const KV = { at: new Date().toISOString(), weeks: [WT, WL] }; kv = KV; await load(); go('work');
     const txt = () => document.querySelector('#wk-text').value;
-    ok('U73', '끝낸 일·내보낸 버전·시간을 보이고, 글은 먼저 한 것부터, 일한 시간·기본 브랜치에 없는 커밋은 글에 넣지 않으며 태그는 글자로', /끝낸 일 3건, 내보낸 버전 2개/.test($t('#wk-top')) && /2시간 30분/.test($t('#wk-top')) && /nomail/.test($t('#wk-top')) && txt().includes('[shop]\n- 먼저 한 일\n- 나중 <b>일</b> (#12)\n- 내보낸 버전: v1, v2') && txt().includes('- 기획서 정리') && !/시간|남은 커밋/.test(txt()) && !document.querySelector('#wk-list li b') && /남은 커밋/.test($t('#wk-list')), txt());
+    ok('U73', '끝낸 일·내보낸 버전·시간을 보이고, 글은 먼저 한 것부터, 일한 시간·기본 브랜치에 없는 커밋은 글에 넣지 않으며 태그는 글자로', /끝낸 일 3건, 내보낸 버전 2개/.test($t('#wk-top')) && /2시간 30분/.test($t('#wk-top')) && /nomail/.test($t('#wk-top')) && txt().includes('[shop]\n- 먼저 한 일\n- 나중 <b>일</b> (#12)\n- 내보낸 버전: v1, v2') && !/시간|남은 커밋|기획서/.test(txt()) && !document.querySelector('#wk-list li b') && /남은 커밋/.test($t('#wk-list')), txt());
+    // 커밋 없이 한 일(0.16.0): 고른 것만 글에
+    const KT = { ...WT, first: ago(off), talks: [{ t: '기획서 정리', act: 1800 }, { t: '<b>한 장</b>으로 줄여 줘', ask: true, act: 900 }, { t: '방식 비교', repo: 'shop', act: 780, dup: 780 }] };
+    const keep118 = localStorage.getItem('wkReport'); delete wkAll[ago(off)]; kv = { ...KV, weeks: [KT, WL] }; await load(); go('work');
+    const ob = (t) => [...document.querySelectorAll('#wk-list input[data-id]')].find((e) => e.dataset.id === `talks|${t}`), l118 = $t('#wk-list'), n118 = KT.talks.map((x) => ob(x.t).checked), t118 = txt();
+    ok('U118', '커밋 없이 한 일은 체크가 꺼진 채 후보로 보이고(제목 없는 것은 시킨 말로, 저장소 이름과 함께, 태그는 글자로) 글에는 없음', n118.every((x) => !x) && !/기획서|한 장|방식 비교/.test(t118) && /끝냈는지 확인하세요/.test(l118) && l118.includes('“<b>한 장</b>으로 줄여 줘”') && /방식 비교 · shop/.test(l118) && !document.querySelector('#wk-list input[data-key=talks]').checked, [n118, t118, l118]);
+    ob('기획서 정리').click(); const p119 = txt(); document.querySelector('#wk-text').value = `${txt()}\n- 내가 쓴 줄`; document.querySelector('#wk-text').dispatchEvent(new Event('input', { bubbles: true })); await load();
+    const q119 = [txt(), ob('기획서 정리').checked, ob('방식 비교').checked, vis('#wk-add')]; ob('방식 비교').click(); const r119 = txt(); ob('기획서 정리').click(); const s119 = txt();
+    ok('U119', '고르면 글에 들어가고, 글을 고친 뒤에도 고르고 빼는 대로 그 줄만 바뀌며, 고르지 않은 후보를 "새로 나온 일"이라 하지 않음', /\[그 밖에 한 일\]\n- 기획서 정리$/.test(p119) && q119[0].includes('내가 쓴 줄') && q119[1] && !q119[2] && !q119[3] && r119.includes('- 방식 비교') && r119.includes('내가 쓴 줄') && !s119.includes('기획서') && s119.includes('- 방식 비교') && s119.includes('내가 쓴 줄'), [p119, q119, r119, s119]);
+    delete wkAll[ago(off)]; kv = { ...KV, weeks: [{ ...KT, projects: [] }, { ...WL, projects: [] }] }; await load(); const h120 = $t('#h-wk'), v120 = vis('#h-wk') || !document.querySelector('#h-wk').hidden; document.querySelector('#h-wk [data-wk]').click(); const e120 = [txt(), vis('#wk-out')]; document.querySelector('#wk-list input[data-key=talks]').click(); const f120 = txt();
+    ok('U120', '커밋이 하나도 없는 사람: 홈에서 고르러 가는 길이 있고, "모두 넣기"로 글이 됨', v120 && /이번 주 커밋 없이 한 일 3건/.test(h120) && e120[0] === '' && e120[1] && /기획서 정리/.test(f120) && /방식 비교/.test(f120), [h120, e120, f120]);
+    delete wkAll[ago(off)]; if (keep118 === null) localStorage.removeItem('wkReport'); kv = KV; await load(); go('work');
     const cb = document.querySelector('#wk-list input[data-key=k2]'); cb.checked = false; cb.dispatchEvent(new Event('change', { bubbles: true }));
     const t74 = txt(); document.querySelector('#wk-tabs [data-w=last]').click(); const l74 = txt(); document.querySelector('#wk-tabs [data-w=this]').click();
     ok('U74', '뺀 저장소는 글에서 빠지고 주를 바꿔도 빠진 채, 지난주를 고르면 지난주 글', !/secret|비밀/.test(t74) && /먼저 한 일/.test(t74) && /지난주 일/.test(l74) && !/먼저 한 일/.test(l74) && !/secret/.test(txt()), { t74, l74 });

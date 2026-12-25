@@ -82,11 +82,11 @@ def main():
     pd = os.path.join(cfg, 'projects', '-p')
     os.makedirs(pd)
 
-    def log(name, day, cwd, calls, title=None, prs=(), hour=10, mins=10):
+    def log(name, day, cwd, calls, title=None, prs=(), hour=10, mins=10, ask='해 줘', **k):
         """mins분 동안 1분마다 한 줄. calls: 처음에 부른 도구"""
         L = []
         add = lambda s, **e: L.append(dict(e, uuid='%s%d' % (name, len(L)), sessionId=name, timestamp='2026-12-%02dT%02d:%02d:00Z' % (day + (hour + s // 60) // 24, (hour + s // 60) % 24, s % 60), cwd=cwd))
-        add(0, type='user', message=dict(role='user', content='해 줘'))
+        add(0, type='user', message=dict(role='user', content=ask), **k)
         for i in range(1, mins + 1):
             add(i, type='assistant', message=dict(role='assistant', content=[dict(type='tool_use', id='t%d' % i, name=n, input=inp) for n, inp in (calls if i == 1 else [])] or '답'))
         for r, n in prs:
@@ -104,6 +104,11 @@ def main():
     log('s9', 17, solo, [], '앞', hour=8, mins=2); log('s9b', 17, solo, [], '뒤', hour=9, mins=2)
     a, b = (open(os.path.join(pd, x + '.jsonl'), encoding='utf8').read() for x in ('s9', 's9b'))      # 한 대화 안에서 58분 자리 비움
     open(os.path.join(pd, 's9.jsonl'), 'w', encoding='utf8').write(a + b.replace('"s9b"', '"s9"')); os.remove(os.path.join(pd, 's9b.jsonl'))
+    H = dict(origin=dict(kind='human'))
+    log('n1', 14, plain, [], mins=15, ask='경쟁사 비교를 한 장으로 줄여 줘\n표는 빼고 kim@example.com 에게 보낼 글로', **H)       # 제목이 없는 대화
+    log('n2', 14, plain, [], mins=14, hour=13, ask='<system-reminder>알림</system-reminder>', **H)                                  # 사람이 친 말이 없음
+    log('n3', 14, shop, [], '결제 방식 비교', mins=13, hour=15, ask='어떤 방식이 나은지 비교해 줘', **H)                                  # 커밋이 있는 저장소에서 커밋 없이 한 일
+    log('n4', 14, shop, [('Bash', dict(command='git add -A && git -C . commit -m x'))], '커밋한 대화', mins=11, hour=17, ask='고쳐 줘', **H)
     log('s7', 9, shop, [], '지난주 대화', mins=60)
     log('s8', 13, plain, [], '일요일 밤에 연 대화', hour=23, mins=70)       # 월요일 0시를 넘김: 60분 + 10분
 
@@ -115,15 +120,17 @@ def main():
     P = {p['name']: p for p in t.get('projects', [])}
     s = P.get('shop') or dict(done=[], doing=[], rel=[], act=0)
     done = [(x['t'], x['n'], x['day']) for x in s['done']]
-    ok('W01', '대화를 연 폴더가 아니라 일한 저장소로 셈(이름은 원격 이름), 워크트리도 한 저장소', list(P) == ['shop', 'solo'] and s['act'] == 1800, v)
+    ok('W01', '대화를 연 폴더가 아니라 일한 저장소로 셈(이름은 원격 이름), 워크트리도 한 저장소', list(P) == ['shop', 'solo'] and s['act'] == 1800 + 780 + 660, v)
     ok('W02', '합친 PR은 PR 제목 하나로(안의 작은 커밋을 따로 세지 않음)', ('장바구니 만들기', 7, '2026-12-15') in done and not any('작은' in x[0] for x in done), done)
     ok('W03', '남의 PR·남의 squash는 빼고, 이 PC의 대화에서 올린 PR은 메일이 달라도 넣음', {x[1] for x in done} == {7, 9, 10, None} and ('결제 고치기', 10, '2026-12-16') in done, done)
     ok('W04', '비밀 열쇠 꼴은 가림', any('[가림: 키]' in x[0] for x in done) and 'ghp_' not in json.dumps(v), done)
     ok('W05', '이번 주와 지난주를 나눔, 더 오래된 것은 없음', [x['t'] for x in l['projects'][0]['done']] == ['지난주에 바로 올린 고침'] and '처음' not in json.dumps(v, ensure_ascii=False) and (t['first'], t['last'], l['first'], l['last']) == ('2026-12-14', '2026-12-18', '2026-12-07', '2026-12-13'), l)
     ok('W06', '아직 안 합친 커밋은 따로, 다시 얹은 같은 커밋은 한 번만', sorted(x['t'] for x in s['doing']) == ['아직 만드는 중', '작은 1'], s['doing'])
     ok('W07', '내보낸 버전(태그)', s['rel'] == ['v1.2.0'], s['rel'])
-    ok('W08', '커밋이 없는 일은 대화 제목(마지막 것)과 시간으로, 5분이 안 되면 뺌', [(x['t'], x['act']) for x in t['talks']] == [('기획서 정리', 1800), ('조용한 저장소에서 조사', 720), ('일요일 밤에 연 대화', 600), ('메일 없는 저장소', 360)][:len(t['talks'])] and len(t['talks']) == 4, t['talks'])
-    ok('W09', '주의 경계를 넘은 대화는 시간을 나눔', [(x['t'], x['act']) for x in l['talks']] == [('일요일 밤에 연 대화', 3600)], l['talks'])
+    ok('W08', '커밋이 없는 일은 대화 제목(마지막 것)과 시간으로, 5분이 안 되면 뺌', [(x['t'], x['act']) for x in t['talks'] if not x['ask'] and not x['repo']] == [('기획서 정리', 1800), ('조용한 저장소에서 조사', 720), ('일요일 밤에 연 대화', 600), ('메일 없는 저장소', 360)], t['talks'])
+    ok('W17', '제목이 없는 대화는 내가 처음 시킨 말의 첫 줄로(가린 것), 친 말도 없으면 뺌', [(x['t'], x['act']) for x in t['talks'] if x['ask']] == [('경쟁사 비교를 한 장으로 줄여 줘', 900)] and 'example.com' not in json.dumps(t['talks']), t['talks'])
+    ok('W18', '커밋이 있는 저장소에서도 커밋하지 않은 대화는 후보로(저장소 이름과 함께), 커밋한 대화는 아님', [(x['t'], x['repo'], x['act']) for x in t['talks'] if x['repo']] == [('워크트리에서', 'shop', 1200), ('결제 방식 비교', 'shop', 780)] and not any('커밋한' in x['t'] for x in t['talks']), t['talks'])
+    ok('W09', '주의 경계를 넘은 대화는 시간을 나눔', [(x['t'], x['act']) for x in l['talks'] if not x['repo']] == [('일요일 밤에 연 대화', 3600)], l['talks'])
     ok('W10', '내가 누구인지 모르는 저장소는 이름을 알림(빠진 까닭)', t['no_me'] == ['nomail'], t['no_me'])
     ok('W11', '저장소 설정에 적힌 프로그램을 띄우지 않음', not os.path.exists(evil))
     state = lambda: g(shop, 'for-each-ref') + g(shop, '-c', 'core.fsmonitor=false', 'status', '--porcelain')

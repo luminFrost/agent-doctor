@@ -28,6 +28,16 @@ if mode == 'junk':
     print(json.dumps({'result': '죄송합니다'})); sys.exit(0)
 rows = [json.loads(l) for l in t.split('\\n말:\\n', 1)[1].splitlines()]
 known = json.loads(re.search(r'이미 있는 묶음: (.*)', t).group(1))
+if mode == 'like':       # 시험이 정한 대로: 규칙 글의 앞부분 → 그 규칙의 번호
+    want = json.load(open(os.path.join(d, 'like.json')))
+    m = re.search(r'\\n규칙:\\n(.*?)\\n\\n말:\\n', t, re.S)
+    rules = [json.loads(l) for l in m.group(1).splitlines()] if m else []
+    out = []
+    for w in want:
+        g = dict(w, ids=[r['id'] for r in rows if w['has'] in r['text']])
+        g['like'] = next((r['id'] for r in rules if r['text'].startswith(w['like'])), w['like'])
+        out.append(g)
+    print(json.dumps({'result': json.dumps({'groups': out}, ensure_ascii=False)})); sys.exit(0)
 en = [r['id'] for r in rows if '영어' in r['text']]
 g = [{'key': known[0]['key'] if known else '', 'title': '영어로 답함', 'rule': '사람에게 보이는 답은 모두 한국어로 쓴다', 'scope': 'account', 'ids': en + ['nope']}]
 if not known:
@@ -35,6 +45,91 @@ if not known:
           {'key': '', 'title': '겹침', 'rule': '이미 다른 묶음에 든 말', 'scope': 'account', 'ids': en}, '이상한 값', {'ids': '글'}]
 print(json.dumps({'result': '답입니다 ' + json.dumps({'groups': g}, ensure_ascii=False)}))
 '''
+
+
+def rules_case(ok):
+    """규칙이 있는데 또 말한 것: 규칙 줄만 골라 보내기·빼고 보내기·보낸 규칙만 인정·줄이 옮겨지거나 바뀐 뒤"""
+    root = os.path.realpath(tempfile.mkdtemp(prefix='ad-rules-'))
+    cfg, bind, shop, api, sec = (os.path.join(root, x) for x in ('cfg', 'bin', 'w/shop', 'w/api', 'w/secret-app'))
+    for d in (bind, os.path.join(cfg, 'rules'), shop + '/.claude/rules', api, sec):
+        os.makedirs(d)
+    exe = os.path.join(bind, 'claude')
+    open(exe, 'w', encoding='utf8').write(FAKE)
+    os.chmod(exe, 0o755)
+    open(os.path.join(bind, 'mode'), 'w').write('like')
+
+    def put(f, t):
+        open(f, 'w', encoding='utf8').write(t)
+    acc, md = os.path.join(cfg, 'CLAUDE.md'), os.path.join(shop, 'CLAUDE.md')
+    put(acc, '# 내 규칙\n설명하는 문단은 보내지 않는다 가나다\n- 답은 한국어로 쓴다\n- 질문은 kim@example.com 이나 %s 로 한다\n' % ('/Users/' + 'kimuser/ask'))
+    put(md, '# 규칙\n- 문서는 결론부터 쓴다\n```\n- 코드 안의 줄은 보내지 않는다\n```\n<!-- \n- 주석 안의 줄은 보내지 않는다\n-->\n- `src/app/only-path.js`\n- [ ] 아직 안 한 할 일 목록 줄\n1. 커밋 전에 시험을 모두 돌린다\n- 답은 **한국어로** 쓴다.\n')
+    put(shop + '/.claude/rules/ui.md', '---\npaths:\n  - src/front/matter/*.tsx\n  - "*.component.tsx"\n---\n- 단추 글은 동사로 끝낸다\n')
+    put(os.path.join(api, 'CLAUDE.md'), '- 오류는 숨기지 않고 까닭을 적는다\n')
+    put(os.path.join(sec, 'CLAUDE.md'), '- 비밀 프로젝트만의 규칙 한 줄이다\n')
+    n = [0]
+
+    def say(cwd, *texts):
+        d = os.path.join(cfg, 'projects', os.path.basename(cwd))
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, 'a.jsonl'), 'a', encoding='utf8') as fh:
+            for t in texts:
+                n[0] += 1
+                fh.write(json.dumps(dict(type='user', timestamp='2026-12-10T01:%02d:00Z' % n[0], cwd=cwd, origin=dict(kind='human'), message=dict(role='user', content=t)), ensure_ascii=False) + '\n')
+    say(shop, '결론부터 말해 줘', '또 결론부터 안 썼네', '시험을 안 돌렸잖아', '또 시험을 빼먹었네')
+    say(api, '설명이 어려워', '계속 설명이 어렵네')
+    say(sec, '비밀 쪽에서 한 말')
+    store = os.path.join(root, 's.json')
+
+    def run(*a):
+        p = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'repeats.py'), '--config', cfg, '--store', store, '--until', UNTIL] + list(a), capture_output=True, text=True, env=dict(os.environ, AD_CLAUDE=exe))
+        return p.returncode, (json.loads(p.stdout.strip().splitlines()[-1]) if p.returncode == 0 else None), p.stderr
+    ex = ('--exclude', 'secret-app')
+    _, p, e = run('--plan-json', *ex)
+    t = (p or {}).get('text', '')
+    ok('R22', '규칙 줄만 보냄: 계정과 보낼 말이 든 프로젝트의 목록 줄. 설명 글·코드·주석·머리말의 경로·경로만 적은 줄·할 일 목록은 안 보냄', p and all(x in t for x in ('답은 한국어로 쓴다', '문서는 결론부터 쓴다', '커밋 전에 시험을 모두', '단추 글은 동사로', '오류는 숨기지'))
+       and not any(x in t for x in ('설명하는 문단', '코드 안의', '주석 안의', 'only-path', 'front/matter', 'component', '아직 안 한')) and p['rules'] == 6, (e, p and p.get('rules'), t[-900:]))
+    ok('R23', '뺀 프로젝트의 규칙은 안 보내고, 프로젝트 이름·파일 이름·이메일·홈 이름도 없음, 같은 줄은 한 번', p and not any(x in t for x in ('비밀 프로젝트만', 'secret-app', 'shop', 'CLAUDE.md"', 'ui.md', 'example.com', 'kimuser', root)) and t.count('한국어로') - t.split('\n규칙:\n')[0].count('한국어로') == 1, t[-900:])
+    _, q, _ = run('--plan-json', '--no-rules', *ex)
+    c, _, _ = run('--run', '--yes', '--expect', q['digest'], *ex) if q else (0, 0, 0)
+    ok('R24', '"규칙은 빼고 보내기": 규칙이 하나도 없고 규칙 수는 알려 주며 지문이 다름. 빼기로 동의한 것에 규칙을 얹어 보내지 못함', q and '\n규칙:\n' not in q['text'] and '결론부터 쓴다' not in q['text'] and q['rules'] == 0 and q['rules_found'] == 6 and q['digest'] != p['digest'] and c == 3 and not os.path.exists(os.path.join(bind, 'calls.txt')), q)
+    G = lambda has, like, rule: dict(key='', title=has, rule=rule, scope='account', has=has, like=like)
+    put(os.path.join(bind, 'like.json'), json.dumps([G('결론부터', '문서는 결론부터', '첫 줄에 결론 한 문장을 쓴다'), G('시험을', 'r99', '커밋 전에 npm test를 돌린다'), G('설명이', '문서는 결론부터', '쉬운 말로 쓴다')], ensure_ascii=False))
+    _, v, e = run('--run', '--yes', '--expect', p['digest'], *ex)
+    by = {g['title']: g for g in (v or {}).get('groups', [])}
+    a = by.get('결론부터') or {}
+    ok('R25', '비슷한 규칙이 있으면 파일·줄·원문과 바꿀 문장', a.get('like') == dict(file=md, line=2, text='문서는 결론부터 쓴다', project='shop', gone=False) and a.get('rule') == '첫 줄에 결론 한 문장을 쓴다' and a.get('added') is None, (e, a))
+    ok('R26', '보내지 않은 규칙 번호와, 그 말을 하지 않은 프로젝트의 규칙은 인정하지 않음. 견줬다는 것은 앎', len(by) == 3 and by['시험을']['like'] is None and by['설명이']['like'] is None and all(g['compared'] for g in by.values()), by)
+    put(md, '# 규칙\n\n머리글\n- 문서는 결론부터 쓴다\n')
+    b = next(g for g in run()[1]['groups'] if g['title'] == '결론부터')['like']
+    put(md, '# 규칙\n- 문서는 요약부터 쓴다\n')
+    c = next(g for g in run()[1]['groups'] if g['title'] == '결론부터')['like']
+    ok('R27', '줄이 옮겨지면 새 줄 번호, 그 줄이 바뀌면 없어졌다고 알림', b['line'] == 4 and not b['gone'] and c['gone'] is True, (b, c))
+    put(md, '# 규칙\n- 첫 줄에 결론 한 문장을 쓴다\n')
+    c = next(g for g in run()[1]['groups'] if g['title'] == '결론부터')
+    ok('R28', '제안한 문장으로 바꾸면 넣은 것으로 알아보고 그 뒤를 셈', c['added'] and c['file'] == md, c)
+    put(md, '- 문서는 결론부터 쓴다\n')
+    x = next(g for g in run('--unlike', a.get('key', ''))[1]['groups'] if g['title'] == '결론부터')
+    y = next(g for g in run('--like', a.get('key', ''))[1]['groups'] if g['title'] == '결론부터')
+    ok('R29', '"이 규칙이 아님"과 되돌리기', x['like'] is None and x['unliked'] is True and y['like']['line'] == 1 and y['unliked'] is False, (x, y))
+    s = json.load(open(store, encoding='utf8'))
+    for g in s['groups']:
+        for k in ('like', 'compared', 'unliked'):
+            g.pop(k, None)
+    json.dump(s, open(store, 'w', encoding='utf8'))
+    v = run()[1]
+    ok('R30', '예전 버전이 저장한 묶음도 그대로 보임(견준 적 없음)', all(g['like'] is None and g['compared'] is False for g in v['groups']) and len(v['groups']) == 3, v['groups'])
+    say(shop, '또 결론부터 안 말하네')
+    put(os.path.join(bind, 'like.json'), json.dumps([dict(G('결론부터', '문서는 결론부터', '결론을 맨 앞 한 문장으로 쓴다'), key=a.get('key', ''))], ensure_ascii=False))
+    p = run('--plan-json', *ex)[1]
+    g = next(g for g in run('--run', '--yes', '--expect', p['digest'], *ex)[1]['groups'] if g['title'] == '결론부터')
+    ok('R31', '전에 묶은 것도 다시 말하면 비슷한 규칙을 찾아 붙이고 바꿀 문장으로 고침', g['n'] == 3 and g['like'] and g['like']['line'] == 1 and g['rule'] == '결론을 맨 앞 한 문장으로 쓴다', g)
+    say(shop, '또 결론부터가 아니야')
+    put(md, ''.join('- %d번째 규칙은 이렇게 길게 적어 둔다 %s\n' % (i, '가' * 120) for i in range(400)))
+    p = run('--plan-json', *ex)[1]
+    ok('R32', '규칙이 너무 많으면 정한 양까지만 담고 못 보낸 수를 알림', 0 < p['rules'] < p['rules_found'] and len(p['text']) < R.RULES_MAX + 6000, (p['rules'], p['rules_found'], len(p['text'])))
+    v = run('--run', '--yes', '--expect', p['digest'], *ex)[1]
+    ok('R33', '다 견주지 못했으면 견줬다고 하지 않음', next(g for g in v['groups'] if g['title'] == '결론부터')['compared'] is False, v['groups'])
+    shutil.rmtree(root)
 
 
 def main():
@@ -149,6 +244,7 @@ def main():
     ok('R21', '너무 많으면 새 말부터 담고 나머지 수를 알림', s[-1]['id'] == '199' and len(s) + later == 200 and later > 0 and sum(len(x['text']) for x in s) <= R.SEND_MAX, (len(s), later))
 
     shutil.rmtree(root)
+    rules_case(ok)
     bad = [x for x in cases if not x[2]]
     for i, name, good, got in cases:
         print('%s %s %s%s' % ('✓' if good else '✗', i, name, '' if good else '\n    나온 것: %s' % (got,)))

@@ -895,13 +895,14 @@ $('#gn-changes').addEventListener('click', (e) => { const b = e.target.closest('
 const WK_FEW = 8;             // 이보다 많으면 접어 둔다
 let wkId = 'this';
 const WKM = window.week;
-// 주마다 사람이 뺀 일과 고친 글: { 그 주 첫날: { out: 뺀 일, text: 고친 글(안 고쳤으면 null), seen: 고칠 때 있던 일, head } }
+// 주마다 사람이 뺀 일과 고친 글: { 그 주 첫날: { out: 뺀 일, on: 고른 커밋 없는 일, text: 고친 글(안 고쳤으면 null), seen: 고칠 때 있던 일, head } }
 const WK_KEEP = 4;            // 지난 주 것은 이만큼만 남긴다
 const wkAll = (() => { const v = keepGet('wkReport', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; })();
 function wkSt(w) {   // 같은 주는 늘 같은 것을 돌려준다(고친 것이 옛 사본에 남지 않게)
   const x = wkAll[w.first] && typeof wkAll[w.first] === 'object' ? wkAll[w.first] : (wkAll[w.first] = {});
   if (!Array.isArray(x.out)) x.out = [];
   if (!Array.isArray(x.seen)) x.seen = [];
+  if (!Array.isArray(x.on)) x.on = [];
   if (typeof x.text !== 'string') x.text = null;
   if (typeof x.head !== 'string') x.head = '';
   return x;
@@ -916,19 +917,21 @@ const wkHead = (w) => { const s = wkSum(w); return [s.done ? `끝낸 일 ${nf(s.
 function renderHomeWork() {
   const f = wkFresh();
   const w = f ? [wkWeek('this'), wkWeek('last')].find((x) => x && wkHead(x)) : null;   // 월요일 아침처럼 아직 없으면 지난주 것
-  $('#h-wk').hidden = !w;
-  $('#h-wk').innerHTML = w ? lineHtml('✓', 'ok', { t: `${w.id === 'this' ? '이번 주' : '지난주'} ${wkHead(w)}`, why: `${w.projects.filter((p) => p.done.length || p.rel.length).map((p) => p.name).slice(0, 3).join(', ')} · 주간 보고에 붙여 넣을 글로 만들어 두었습니다` }, `<button class="btn g" data-wk="${w.id}">글 보기</button>`) : '';
+  const tk = !w && f ? [wkWeek('this'), wkWeek('last')].find((x) => x && x.talks.length) : null;   // 커밋 없이 일하는 사람에게도 길을 알린다
+  $('#h-wk').hidden = !w && !tk;
+  $('#h-wk').innerHTML = w ? lineHtml('✓', 'ok', { t: `${w.id === 'this' ? '이번 주' : '지난주'} ${wkHead(w)}`, why: `${w.projects.filter((p) => p.done.length || p.rel.length).map((p) => p.name).slice(0, 3).join(', ')} · 주간 보고에 붙여 넣을 글로 만들어 두었습니다` }, `<button class="btn g" data-wk="${w.id}">글 보기</button>`)
+    : tk ? lineHtml('✓', '', { t: `${tk.id === 'this' ? '이번 주' : '지난주'} 커밋 없이 한 일 ${nf(tk.talks.length)}건`, why: '끝낸 것을 고르면 주간 보고에 붙여 넣을 글이 됩니다' }, `<button class="btn g" data-wk="${tk.id}">고르기</button>`) : '';
 }
 $('#h-wk').addEventListener('click', (e) => { const b = e.target.closest('[data-wk]'); if (b) { wkId = b.dataset.wk; renderWork(); go('work'); } });
 const wkTitle = (w) => `${wkSpan(w)} 한 일`;
 function wkText(w) {   // 고친 글이 있으면 그 글, 없으면 고른 일로 새로 만든 글
   const st = wkSt(w);
-  if (st.text === null) return WKM.build(wkTitle(w), WKM.items(w).filter((x) => !st.out.includes(x.id)));
+  if (st.text === null) return WKM.build(wkTitle(w), WKM.items(w).filter((x) => WKM.on(st, x)));
   if (st.head && st.head !== wkTitle(w) && st.text.startsWith(`${st.head}\n`)) st.text = wkTitle(w) + st.text.slice(st.head.length);   // 하루가 지나면 날짜만 바꾼다
   st.head = wkTitle(w);
   return st.text;
 }
-const wkNew = (w) => { const st = wkSt(w); return st.text === null ? [] : WKM.items(w).filter((x) => !st.seen.includes(x.id) && !st.out.includes(x.id)); };
+const wkNew = (w) => { const st = wkSt(w); return st.text === null ? [] : WKM.items(w).filter((x) => !x.opt && !st.seen.includes(x.id) && !st.out.includes(x.id)); };
 function wkDraw(w) {   // 글과 그 위 안내만(고친 글은 그대로)
   $('#wk-text').value = wkText(w);
   const n = wkNew(w).length;
@@ -940,7 +943,8 @@ function wkPick(ids, on) {   // 일을 넣고 뺀다. 고친 글이면 그 줄�
   const w = wkWeek();
   const st = wkSt(w);
   let left = 0;
-  for (const x of WKM.items(w).filter((y) => ids.includes(y.id) && st.out.includes(y.id) === on)) {
+  for (const x of WKM.items(w).filter((y) => ids.includes(y.id) && WKM.on(st, y) !== on)) {
+    st.on = on && x.opt ? st.on.concat(x.id) : st.on.filter((k) => k !== x.id);
     st.out = on ? st.out.filter((k) => k !== x.id) : st.out.concat(x.id);
     if (st.text === null) continue;
     if (on) st.text = WKM.put(st.text, x);
@@ -951,8 +955,8 @@ function wkPick(ids, on) {   // 일을 넣고 뺀다. 고친 글이면 그 줄�
   wkSave(); renderWork();
 }
 const wkUl = (xs, name) => { const li = (a) => `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`; return li(xs.slice(0, WK_FEW)) + (xs.length > WK_FEW ? `<details><summary>${name} ${nf(xs.length - WK_FEW)}건 더 보기</summary>${li(xs.slice(WK_FEW))}</details>` : ''); };
-const wkBox = (key, xs, out) => `<label><input type="checkbox" data-key="${esc(key)}"${xs.some((x) => out.includes(x.id)) ? '' : ' checked'}> 모두 넣기</label>`;
-const wkPicks = (xs, out, more) => { const li = (a) => `<ul class="pick">${a.map((x) => `<li><label><input type="checkbox" data-id="${esc(x.id)}"${out.includes(x.id) ? '' : ' checked'}> <span>${esc(x.line.slice(2))}${esc(more(x))}</span></label></li>`).join('')}</ul>`; return li(xs.slice(0, WK_FEW)) + (xs.length > WK_FEW ? `<details><summary>${nf(xs.length - WK_FEW)}건 더 보기</summary>${li(xs.slice(WK_FEW))}</details>` : ''); };
+const wkBox = (key, xs, st) => `<label><input type="checkbox" data-key="${esc(key)}"${xs.every((x) => WKM.on(st, x)) ? ' checked' : ''}> 모두 넣기</label>`;
+const wkPicks = (xs, st, more) => { const li = (a) => `<ul class="pick">${a.map((x) => `<li><label><input type="checkbox" data-id="${esc(x.id)}"${WKM.on(st, x) ? ' checked' : ''}> <span>${x.ask ? `“${esc(x.line.slice(2))}”` : esc(x.line.slice(2))}${esc(more(x))}</span></label></li>`).join('')}</ul>`; return li(xs.slice(0, WK_FEW)) + (xs.length > WK_FEW ? `<details><summary>${nf(xs.length - WK_FEW)}건 더 보기</summary>${li(xs.slice(WK_FEW))}</details>` : ''); };
 function renderWork() {
   const w = wkWeek();
   $$('#wk-tabs button').forEach((b) => { const on = b.dataset.w === wkId; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -963,15 +967,15 @@ function renderWork() {
     return;
   }
   const none = !w.projects.length && !w.talks.length;
-  const all = WKM.items(w), out = wkSt(w).out;
-  const etc = w.act - w.projects.reduce((a, p) => a + p.act, 0) - w.talks.reduce((a, x) => a + x.act, 0);   // 어느 칸에도 안 들어간 시간
-  $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}${etc >= GN_NONE && etc < w.act ? `(그중 ${gnMin(etc)}은 끝낸 일이 없는 곳이나 제목이 없는 대화라 아래에 나오지 않습니다)` : ''}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “다시 모으기”를 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
+  const all = WKM.items(w), st = wkSt(w);
+  const etc = w.act - w.projects.reduce((a, p) => a + p.act, 0) - w.talks.reduce((a, x) => a + x.act - (x.dup || 0), 0);   // 어느 칸에도 안 들어간 시간
+  $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}${etc >= GN_NONE && etc < w.act ? `(그중 ${gnMin(etc)}은 5분이 안 되는 대화이거나 끝낸 일이 없는 곳이라 아래에 나오지 않습니다)` : ''}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “다시 모으기”를 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
   $('#wk-list').innerHTML = w.projects.map((p) => `<article class="rp wk"><h3>${esc(p.name)}<span class="muted">${p.done.length ? `끝낸 일 ${nf(p.done.length)}건` : '끝낸 일 없음'}${p.act >= GN_NONE ? ` · ${gnMin(p.act)}` : ''}</span></h3>`
-    + (p.done.length ? wkPicks(all.filter((x) => x.key === p.key && x.rel === undefined), out, (x) => ` · ${gnDay(x.day)}`) : '')
+    + (p.done.length ? wkPicks(all.filter((x) => x.key === p.key && x.rel === undefined), st, (x) => ` · ${gnDay(x.day)}`) : '')
     + (p.rel.length ? `<div class="st">내보낸 버전: ${esc(p.rel.slice().reverse().join(', '))}</div>` : '')
     + (p.doing.length ? `<details><summary>기본 브랜치에 없는 커밋 ${nf(p.doing.length)}개</summary><p class="muted">하는 중이거나, 다른 커밋으로 합쳤거나, 쓰지 않기로 한 것입니다. 보고 글에는 넣지 않습니다.</p>${wkUl(p.doing.map((x) => x.t), '커밋')}</details>` : '')
-    + (p.done.length || p.rel.length ? wkBox(p.key, all.filter((x) => x.key === p.key), out) : '') + '</article>').join('')
-    + (w.talks.length ? `<article class="rp wk"><h3>그 밖에 한 일<span class="muted">커밋이 없는 대화</span></h3>${wkPicks(all.filter((x) => x.key === 'talks'), out, (x) => ` · ${gnMin(x.act)}`)}${wkBox('talks', all.filter((x) => x.key === 'talks'), out)}</article>` : '');
+    + (p.done.length || p.rel.length ? wkBox(p.key, all.filter((x) => x.key === p.key), st) : '') + '</article>').join('')
+    + (w.talks.length ? `<article class="rp wk"><h3>커밋 없이 한 일<span class="muted">끝냈는지 확인하세요</span></h3><p class="muted small">끝낸 일인지는 앱이 알 수 없어 고르신 것만 글에 넣습니다. “ ”로 묶은 것은 제목이 없는 대화에서 처음 시키신 말입니다.</p>${wkPicks(all.filter((x) => x.opt), st, (x) => `${x.repo ? ` · ${x.repo}` : ''} · ${gnMin(x.act)}`)}${wkBox('talks', all.filter((x) => x.opt), st)}</article>` : '');
   wkDraw(w);
   $('#wk-out').hidden = none;
 }
@@ -983,7 +987,7 @@ $('#wk-list').addEventListener('change', (e) => {
 $('#wk-text').addEventListener('input', () => {
   const w = wkWeek();
   const st = wkSt(w);
-  if (st.text === null) st.seen = WKM.items(w).map((x) => x.id);
+  if (st.text === null) st.seen = WKM.items(w).filter((x) => WKM.on(st, x)).map((x) => x.id);
   st.text = $('#wk-text').value;
   st.head = wkTitle(w);
   wkSave();
@@ -1007,11 +1011,21 @@ $('#wk-copy').onclick = async () => { const ok = await window.api.copy($('#wk-te
 let rpOk = false;      // 지금 보이는 계획으로 보낼 수 있나
 let rpBusy = false;
 let rpExclude = keepNames('rpExclude');    // 사람이 뺀 프로젝트: 창을 닫거나 앱을 다시 열어도 뺀 채(모르고 보내지 않게)
+let rpNoRules = keepGet('rpNoRules', false) === true;   // 규칙은 빼고 보내기: 이것도 다음에 열어도 그대로
 const rpShown = () => (RP ? RP.groups.filter((g) => !g.hidden) : []);
 const rpOpen = () => rpShown().filter((g) => !g.added || g.after);   // 아직 할 일이 남은 묶음
 const rpWhere = (g) => (g.scope === 'project' ? '그 프로젝트의 CLAUDE.md' : '~/.claude/CLAUDE.md');
-const rpAsk = (g) => `${rpWhere(g)}에 다음 규칙 한 줄을 넣어 줘. 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n- ${g.rule}`;
-const rpState = (g) => (!g.added ? ['', `이 문장은 규칙 파일에서 찾지 못했습니다. 뜻이 비슷한 규칙이 이미 있는지는 앱이 알지 못해, 맡길 말에 먼저 확인해 달라고 적어 두었습니다. 넣을 곳: ${rpWhere(g)}`]
+const rpLike = (g) => (g.like && !g.like.gone && !g.added ? g.like : null);   // 이미 있는 비슷한 규칙(지금도 그 줄에 있는 것만)
+const rpBase = (f) => f.split('/').pop();
+const rpSpot = (k) => `${k.project || '모든 프로젝트'} · ${rpBase(k.file)} ${nf(k.line)}번째 줄`;
+const rpSwap = (g) => `${g.like.file} 파일 ${g.like.line}번째 줄의 규칙이 잘 지켜지지 않아 더 분명하게 바꾸려고 해. 새로 넣지 말고 그 줄을 아래 "바꿀 글"로 바꿔 줘. 두 글의 뜻이 다르거나 빠지는 내용이 있으면 바꾸지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n지금 글: ${g.like.text}\n바꿀 글: ${g.rule}`;
+const rpAsk = (g) => rpLike(g) ? rpSwap(g) : `${rpWhere(g)}에 다음 규칙 한 줄을 넣어 줘. 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n- ${g.rule}`;
+const rpNoLike = (g) => (g.like && g.like.gone ? '비슷하던 규칙 줄이 바뀌었거나 없어졌습니다. 이 문장은 아직 규칙 파일에 없습니다.'
+  : g.unliked ? '비슷한 규칙이 아니라고 하신 것입니다.'
+    : g.compared ? '이미 있는 규칙과 견줘 보았지만 비슷한 규칙을 찾지 못했습니다.'
+      : '이 문장은 규칙 파일에서 찾지 못했습니다. 뜻이 비슷한 규칙이 이미 있는지는 앱이 알지 못해, 맡길 말에 먼저 확인해 달라고 적어 두었습니다.');
+const rpState = (g) => (rpLike(g) ? ['', '또 넣기보다 지금 줄을 이 문장으로 바꾸는 편이 낫습니다. 규칙을 넣기 전에 한 말뿐이라면 그대로 두셔도 됩니다.']
+  : !g.added ? ['', `${rpNoLike(g)} 넣을 곳: ${rpWhere(g)}`]
   : g.after ? ['bad', `규칙을 넣은 뒤에도 ${nf(g.after)}번 다시 말했습니다. 규칙을 더 분명하게 고치거나 훅으로 막는 것을 생각해 보세요.`]
     : g.checked ? ['good', `규칙을 넣은 뒤 친 말 ${nf(g.checked)}개에서는 다시 나오지 않았습니다.`]
       : ['', '규칙을 넣었습니다. 며칠 쓴 뒤 새로 친 말을 묶어 보면 지켜지는지 알 수 있습니다.']);
@@ -1040,11 +1054,13 @@ function renderRepeats() {
   top.innerHTML = oldNote(RP && RP.made) + top.innerHTML;
   $('#rp-list').innerHTML = gs.map((g) => {
     const [cls, txt] = rpState(g);
+    const k = rpLike(g);
     const said = g.said.slice().reverse();
     return `<article class="rp" data-key="${esc(g.key)}"><h3>${esc(g.title)}<span class="muted">${nf(g.n)}번</span></h3>${said.slice(0, 2).map(rpQuote).join('')}`
       + (said.length > 2 ? `<details><summary>나머지 ${nf(said.length - 2)}개 보기</summary>${said.slice(2).map(rpQuote).join('')}</details>` : '')
+      + (k ? `<div class="like"><b>비슷한 규칙이 이미 있습니다</b> <span class="muted small">${esc(rpSpot(k))}</span><blockquote>${esc(k.text)}</blockquote></div><p class="small">이렇게 더 분명하게 바꿔 보세요</p>` : '')
       + `<div class="rule">${esc(g.rule)}</div><div class="st ${cls}">${esc(txt)}</div>`
-      + `<div class="row">${g.added && !g.after ? '' : '<button class="btn" data-op="ask">Claude에게 맡길 말 복사</button>'}<button class="btn g" data-op="rule">규칙만 복사</button>${g.file ? '<button class="btn g" data-op="file">규칙 파일 열기</button>' : ''}<button class="btn g" data-op="hide">숨기기</button></div></article>`;
+      + `<div class="row">${g.added && !g.after ? '' : `<button class="btn" data-op="ask">${k ? '바꿔 달라는 말 복사' : 'Claude에게 맡길 말 복사'}</button>`}<button class="btn g" data-op="rule">규칙만 복사</button>${g.file || k ? '<button class="btn g" data-op="file">규칙 파일 열기</button>' : ''}${k ? '<button class="btn g" data-op="unlike">이 규칙이 아님</button>' : g.unliked && !g.added ? '<button class="btn g" data-op="like">비슷한 규칙 다시 보기</button>' : ''}<button class="btn g" data-op="hide">숨기기</button></div></article>`;
   }).join('');
   const hid = RP ? RP.groups.filter((g) => g.hidden) : [];
   $('#rp-hidden').hidden = !hid.length;
@@ -1061,19 +1077,22 @@ const rpFail = (r) => (r.busy ? '검사나 진단이 실행 중입니다. 끝난
 function rpTake(r) { if (r && r.ok && r.view) RP = r.view; renderRepeats(); renderGains(); renderHome(); drawNav(); }
 async function rpPlan(note) {
   $('#rp-sheet').hidden = true;
-  const p = await rpCall('plan', rpExclude, '보낼 것을 세는 중…');
+  const p = await rpCall('plan', { exclude: rpExclude, rules: !rpNoRules }, '보낼 것을 세는 중…');
   $('#rp-msg').textContent = p.ok ? '' : rpFail(p);
   if (!p.ok) return;
   rpOk = !!p.canRun;
   const why = !p.n ? '보낼 말이 없습니다. 프로젝트를 하나 이상 체크하세요.' : !p.claude ? `${p.claude_error} 그래서 지금은 보낼 수 없습니다.` : note || (p.projects.some((x) => rpExclude.includes(x.name)) ? '체크를 끈 프로젝트는 다음에 열어도 뺀 채로 둡니다. 보내려면 체크를 켜세요.' : '');
   $('#rp-note').hidden = !why;
   $('#rp-note').textContent = why;
-  $('#rp-rows').innerHTML = [['보내는 것', `내가 Claude Code에 친 말 ${nf(p.n)}개(설명을 더해 약 ${nf(p.chars)}자). Claude Code를 쓸 때와 같은 길로 Claude(Anthropic)에 갑니다`],
-    ['안 보내는 것', 'Claude의 답, 파일 내용, 붙여 넣은 글, 프로젝트 이름(친 말 속에 적은 것은 남습니다). 키·비밀번호·이메일·전화번호처럼 보이는 글자는 가리지만 다 막지는 못하니 아래에서 확인하세요'],
+  $('#rp-rows').innerHTML = [['보내는 것', `내가 Claude Code에 친 말 ${nf(p.n)}개${p.rules ? `와 내 규칙 파일의 규칙 ${nf(p.rules)}줄(이미 있는 규칙과 견주려고)` : ''}. 설명을 더해 약 ${nf(p.chars)}자입니다. Claude Code를 쓸 때와 같은 길로 Claude(Anthropic)에 갑니다`],
+    ['안 보내는 것', `Claude의 답, ${p.rules ? '규칙 줄 말고 다른 ' : ''}파일 내용, 붙여 넣은 글, 프로젝트 이름(${p.rules ? '친 말과 규칙 줄' : '친 말'} 속에 적은 것은 남습니다). 키·비밀번호·이메일·전화번호처럼 보이는 글자는 가리지만 다 막지는 못하니 아래에서 확인하세요`],
     ['사용량', `${fmtTok(p.est_tokens)}(어림). Claude를 한 번 부릅니다`], ['받는 것', '되풀이한 말의 묶음과 규칙 한 줄. 파일은 바꾸지 않습니다'],
-    ...(p.later ? [['다음에', `너무 많아 오래된 말 ${nf(p.later)}개는 이번에 보내지 않습니다`]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+    ...(p.later ? [['다음에', `너무 많아 오래된 말 ${nf(p.later)}개는 이번에 보내지 않습니다`]] : []),
+    ...(p.rules && p.rules < p.rules_found ? [['못 견주는 규칙', `너무 많아 규칙 ${nf(p.rules_found - p.rules)}줄은 보내지 않습니다`]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
   $('#rp-projects').innerHTML = p.projects.map((x) => `<li><label><input type="checkbox" data-p="${esc(x.name)}"${rpExclude.includes(x.name) ? '' : ' checked'}> ${esc(x.name)} <span class="muted small">${nf(x.n)}개</span></label></li>`).join('');
   $$('#rp-projects input').forEach((c) => (c.onchange = () => { const here = p.projects.map((x) => x.name); rpExclude = rpExclude.filter((x) => !here.includes(x)).concat($$('#rp-projects input').filter((x) => !x.checked).map((x) => x.dataset.p)); keepSet('rpExclude', rpExclude); rpPlan(); }));
+  $('#rp-norules-l').hidden = !p.rules_found;
+  $('#rp-norules').checked = rpNoRules;
   $('#rp-text').textContent = p.text;
   drawLock();
   $('#rp-sheet').hidden = false;
@@ -1082,11 +1101,12 @@ async function rpRun() {
   $('#rp-sheet').hidden = true;
   rpOk = false;
   const r = await rpCall('run', null, 'Claude가 뜻이 같은 말을 묶는 중입니다. 몇 분 걸릴 수 있습니다…');
-  if (r.planChanged) { await rpPlan('그사이 새로 친 말이 있어 보내지 않았습니다. 바뀐 내용을 다시 확인하세요.'); return; }
+  if (r.planChanged) { await rpPlan('그사이 보낼 글이 바뀌어 보내지 않았습니다. 바뀐 내용을 다시 확인하세요.'); return; }
   $('#rp-msg').textContent = r.ok ? '묶었습니다.' : `묶지 못했습니다: ${rpFail(r)}`;
   if (r.ok) rpTake(r);
 }
 $('#rp-plan').onclick = () => rpPlan();
+$('#rp-norules').onchange = (e) => { rpNoRules = e.target.checked; keepSet('rpNoRules', rpNoRules); rpPlan(); };
 $('#rp-yes').onclick = rpRun;
 $('#rp-no').onclick = closePlan;
 $('#rp-cancel').onclick = () => window.api.diagCancel();
@@ -1097,9 +1117,10 @@ $('#rp-list').addEventListener('click', async (e) => {
   const g = RP.groups.find((x) => x.key === b.closest('.rp').dataset.key);
   const op = b.dataset.op;
   if (op === 'hide') { const r = await rpCall('hide', g.key); $('#rp-msg').textContent = r.ok ? '숨겼습니다. 아래 "숨긴 것"에서 되돌릴 수 있습니다.' : rpFail(r); rpTake(r); return; }
-  if (op === 'file') { const x = await window.api.openPath(g.file); if (!x.ok) $('#rp-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); return; }
+  if (op === 'unlike' || op === 'like') { const r = await rpCall(op, g.key); $('#rp-msg').textContent = !r.ok ? rpFail(r) : op === 'unlike' ? '비슷한 규칙에서 뺐습니다.' : '되돌렸습니다.'; rpTake(r); return; }
+  if (op === 'file') { const x = await window.api.openPath(g.file || g.like.file); if (!x.ok) $('#rp-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); return; }
   const ok = await window.api.copy(op === 'ask' ? rpAsk(g) : `- ${g.rule}`).catch(() => false);
-  $('#rp-msg').textContent = !ok ? COPY_FAIL : op === 'ask' ? '복사했습니다. Claude Code에 붙여 넣으세요. 넣은 뒤 다시 검사하면 지켜지는지 세기 시작합니다.' : `복사했습니다. ${rpWhere(g)}에 붙여 넣으세요.`;
+  $('#rp-msg').textContent = !ok ? COPY_FAIL : op === 'ask' ? '복사했습니다. Claude Code에 붙여 넣으세요. 넣거나 바꾼 뒤 다시 검사하면 지켜지는지 세기 시작합니다.' : rpLike(g) ? `복사했습니다. ${rpSpot(g.like)}을 이 글로 바꾸세요.` : `복사했습니다. ${rpWhere(g)}에 붙여 넣으세요.`;
 });
 $('#rp-hidden-list').addEventListener('click', async (e) => { const b = e.target.closest('[data-key]'); if (b) rpTake(await rpCall('show', b.dataset.key)); });
 
