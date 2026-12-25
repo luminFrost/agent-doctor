@@ -641,9 +641,32 @@ def main():
     hk_ = [r for r in prow0 if r.get('kind') == 'hook']
     results.append(('U69', '안내', 'metric', '없는 훅 스크립트: 확인 명령이 그 스크립트 자리를 보고, 맡길 문장은 "실행해"로 끝나지 않으며 바꾸기 전에 보여 달라고 함',
                     bool(hk_) and all('실행해.' not in r['prompt'] and '먼저 보여' in r['prompt'] and any(c_['cmd'].startswith('test -e ') and re.search(r'\.(js|mjs|sh|py|cjs|ts)', c_['cmd']) for c_ in r['checks']) for r in hk_), [(r['prompt'], r['checks'][0]['cmd']) for r in hk_][:1]))
+    # ---- 실사용 후기 2회차(0.8.2)
+    ww = {k.split('/project/')[-1]: v for k, v in (plan_b.get('unread_why') or {}).items()}
+    broken = os.path.join(WORK, 'broken.json')
+    open(broken, 'w', encoding='utf8').write('{\n "hooks": {},\n "비밀값" "x"\n}\n')
+    why = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import agent_doctor as a; print(a._why_unread(sys.argv[2])); print(a._plain_project("(계정)"), a._plain_project("결제 (v2)"))', ROOT, broken], capture_output=True, text=True).stdout
+    results.append(('U77', '다른 PC', 'metric', '읽지 못한 설정 파일마다 어디가 왜 깨졌는지 남기고 파일 내용은 담지 않음, 괄호로 끝나는 폴더 이름은 그대로',
+                    'hooks 칸' in ww.get('beta/.claude/settings.local.json', '') and '{ }' in ww.get('gamma/.claude/settings.local.json', '') and '3번째 줄' in why and '비밀값' not in why and '계정 결제 (v2)' in why, f'{ww} {why}'))
     for p in planted:  # 가짜 PC 되돌리기
         os.chmod(p, 0o644)
         os.remove(p)
+    dupf = [os.path.join(H, 'project', q_, '.claude', 'rules', 'zz-short-%s.md' % q_) for q_ in ('beta', 'gamma')]
+    for q_ in dupf:
+        put(q_, '# 짧은 규칙\n- 커밋 전에 시험을 꼭 돌린다\n- 짧다\n')
+    outd = os.path.join(WORK, 'out-short')
+    run(outd, H)
+    plan_d = json.load(open(os.path.join(outd, 'plan.json'), encoding='utf8'))
+    sd = [r for r in plan_d['rows'] if r['kind'] == 'dup' and '커밋 전에 시험' in json.dumps(r, ensure_ascii=False)]
+    ignp = os.path.join(WORK, 'ign-short.json')
+    json.dump({'ids': [sd[0]['id']] if sd else []}, open(ignp, 'w', encoding='utf8'))
+    outd2 = os.path.join(WORK, 'out-short-ign')
+    run(outd2, H, ignore=ignp)
+    plan_d2 = json.load(open(os.path.join(outd2, 'plan.json'), encoding='utf8'))
+    results.append(('U78', '중복', 'metric', '두 파일에 똑같이 적힌 짧은 규칙(10~24자)도 진단서처럼 한 묶음으로 잡고, 더 짧은 줄은 빼며, 숨긴 번호를 결과에 남김(되돌린 것을 새 문제로 세지 않게)',
+                    len(sd) == 1 and not any('"짧다' in (r.get('todo') or '') for r in plan_d['rows']) and len(plan_d['rows']) == len(prow0) + 1 and plan_d2.get('ignored_ids') == [sd[0]['id']] and plan_d.get('ignored_ids') == [], f"{len(sd)} {len(plan_d['rows'])} vs {len(prow0)} {plan_d2.get('ignored_ids')}"))
+    for q_ in dupf:
+        os.remove(q_); planted.remove(q_)
     # ---- 남의 파일 이름·내용이 화면·확인 명령에 들어갈 때: 태그는 글자로, 이상한 파일 이름이 든 명령을 돌려도 심은 명령이 실행되지 않음
     wf = os.path.join(H, 'project', 'beta', '.claude', 'rules', "we ird '한글' $(touch PWNED).md")
     put(wf, '# 이상한 규칙\n- 진입점: `src/none-weird.ts` 를 본다 <script>alert(1)</script>\n')

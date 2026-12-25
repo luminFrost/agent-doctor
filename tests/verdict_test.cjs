@@ -45,5 +45,30 @@ ok('C09', '플러그인을 새로 켠 것도 말함(나아진 것은 아님)', /
 const d11 = d(plan([row(1, 0, 'missing', 'same')]), plan([row(7, 0, 'missing', 'same')]));
 ok('C11', '한 파일에서 일부만 고쳐 번호가 바뀐 것은 "새로"가 아니라 "일부만 고침"', /일부만 고침 1건/.test(d11.text) && !/새로/.test(d11.text), d11);
 ok('C10', '비교할 검사가 없으면 null', d(null, plan([])) === null, 0);
+// ---- 0.8.2(실사용 후기 2회차)
+const dup = (id, o = {}) => ({ ...row(id, 3, 'dup'), ...o });
+const e1 = d(plan([dup(1), dup(2)]), plan([dup(2)]));
+ok('C12', '겹친 줄을 모으면 "변화 없음"이 아니라 겹친 줄 전후 묶음 수, 나아짐', /겹친 줄 2묶음 → 1묶음/.test(e1.text) && !/변화 없음/.test(e1.text) && e1.better, e1);
+const e2 = d(plan([], { unread: ['~/a.json'] }), plan([], { unread: [] }));
+ok('C13', '읽지 못한 설정 파일을 고치면 그 수를 말하고 나아짐', /읽지 못한 설정 파일 1개 → 0개/.test(e2.text) && e2.better, e2);
+const e2b = d(plan([], { unread: ['~/a.json'] }), plan([row(1, 0)], { unread: [] }));
+ok('C14', '깨진 파일을 고친 뒤 처음 읽혀 나온 문제는 나빠진 것이 아니라 이제 읽은 파일의 것일 수 있다고 말함', /이제 읽은 파일/.test(e2b.text) && !/이제 읽은 파일/.test(d(plan([]), plan([row(1, 0)])).text), e2b);
+const e3 = d(plan([row(2, 0)], { ignored_ids: [1] }), plan([row(1, 0), row(2, 0)], { ignored_ids: [] }));
+ok('C15', '예외에서 되돌린 것은 "새로"가 아니라 "예외에서 되돌림"이고 건수도 늘지 않음', /예외에서 되돌림 1건/.test(e3.text) && !/새로|→/.test(e3.text) && !e3.better, e3);
+const e4 = d(plan([dup(1)]), plan([dup(1), dup(2)]));
+ok('C16', '겹친 줄이 늘면 나아졌다고 하지 않음, 지난 기록끼리 겹친 것은 세지 않음', /1묶음 → 2묶음/.test(e4.text) && !e4.better && d(plan([dup(1, { rec: true })]), plan([])).text === '변화 없음', e4);
+const e5 = d(plan([dup(1)]), plan([]), [1]);
+ok('C17', '겹친 줄을 숨긴 것은 고친 것이 아님', !e5.better && !/묶음 →/.test(e5.text), e5);
+const p2 = v(plan([row(1, 1), row(2, 1, 'plugin')]), diag({ badge: '정리 권장', todo: ['a 끄기'] }));
+ok('V14', '확인 권장 수는 아래 카드와 같게 플러그인까지 세고, 할 일에 플러그인 몫을 밝힘', p2.yellow === 2 && p2.todo.some((t) => /확인 권장 2건/.test(t.t) && /플러그인 1개 포함/.test(t.t)), p2);
+ok('V15', '플러그인만 있으면 진단서의 할 일과 겹치는 "확인 권장" 할 일은 넣지 않음', !v(plan([row(2, 1, 'plugin')]), diag({ badge: '정리 권장', todo: ['a 끄기'] })).todo.some((t) => /확인 권장/.test(t.t)), 0);
+ok('V16', '켠 플러그인이 0개인 것을 알면 "확인하지 못했다"고 하지 않음(목록을 못 읽었으면 말함)', !/확인하지 못/.test(v(plan([], { plugins: [] }), diag({ unknown: true })).text) && /확인하지 못/.test(v(plan([], { plugins: null }), diag({ unknown: true })).text), 0);
+const w = v(plan([], { unread: ['~/a.json', '~/b.json'], unread_why: { '~/a.json': '3번째 줄 근처가 깨짐' } }), diag());
+ok('V17', '읽지 못한 파일마다 어디가 왜 깨졌는지와 열 파일을 줌', w.todo.length === 2 && /a\.json — 3번째 줄 근처가 깨짐/.test(w.todo[0].t) && w.todo[0].open === '~/a.json' && w.todo[1].open === '~/b.json', w);
+const at = (days) => V.nextCheck({ now: '2026-12-01T09:00' }, new Date(2026, 11, 1 + days, 9, 0).getTime());
+ok('N01', '다시 열 때를 말하고, 한 달이 지나면 지난 날수와 함께 다시 검사하라고 말함', /플러그인을 새로/.test(at(3).text) && !at(3).due && at(31).due && /31일/.test(at(31).text), [at(3), at(31)]);
+const one = V.reportLine({ now: '2026-12-25T10:00' }, { badge: '고칠 곳이 없습니다' }, { text: 'mega 끔 · 고칠 곳 3건 → 1건' }, { eff: [{ k: '끈 효과', v: '첫 답 전에 읽는 양 −41%', src: '실측' }] });
+ok('N02', '보고용 한 줄: 날짜·결론·지난 검사와 견준 말·효과(출처 포함), 없는 것은 뺌', one === 'Claude Code 점검(2026-12-25): 고칠 곳이 없습니다 / 지난 검사보다: mega 끔 · 고칠 곳 3건 → 1건 / 첫 답 전에 읽는 양 −41%(실측)' && V.reportLine({ now: '2026-12-25T10:00' }, { badge: '끝' }, null, null) === 'Claude Code 점검(2026-12-25): 끝'
+  && !/몫/.test(V.reportLine({ now: '2026-12-25T10:00' }, { badge: '끝' }, null, { eff: [{ k: '사용량', v: '몫 98%', src: '계산' }] })), one);
 console.log(`${n - bad}/${n} 통과`);
 process.exit(bad ? 1 : 0);

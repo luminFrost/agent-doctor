@@ -80,6 +80,7 @@ function renderHome() {
   $('#h-oldver').textContent = `이 결과는 ${p.version ? `예전 버전(${p.version})` : '예전 버전'}에서 만든 것입니다. 지금 버전(${S.version}) 기준으로 보려면 "지금 검사"를 누르세요.`;
   const c = counts(shown(p.rows));
   $('#t-red').textContent = c.red; $('#t-yel').textContent = c.yellow; $('#t-gray').textContent = c.gray;
+  $('#t-red').className = c.red ? 'n red' : 'n gray'; $('#t-yel').className = c.yellow ? 'n yel' : 'n gray';   // 0건은 빨강·노랑으로 놀라게 하지 않는다
   const ovr = S.diag && p.rows.some((r) => r.kind === 'plugin') ? ' · 안 쓰는 플러그인은 진단서에서 다룸' : '';
   $('#t-yel-sub').textContent = (c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 최대 ${fmtTok(c.save)}을 줄일 수 있다고 계산됩니다(실제는 더 작을 수 있음)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙') + ovr;
   sh.hidden = true;                                   // 검사한 뒤의 판정은 맨 위 "오늘의 결론" 한 곳에서만(두 카드가 다른 말을 하지 않게)
@@ -342,9 +343,11 @@ async function scan() {
   $('#s-done').hidden = true;
   try { await scanSteps(); } finally { lockBtns(false); }  // 오류가 나도 단추가 잠긴 채 남지 않게
 }
+const DIAG_STOP = '고칠 곳 검사는 끝났고, 진단서 만들기는 멈췄습니다.';   // 홈과 검사 화면이 같은 말을 하게
 async function scanSteps() {
   go('scan');
   $('#prog-bar').style.width = '2%';
+  $('#dg-msg').textContent = '';   // 지난 실행의 "멈췄습니다"가 새 결과 옆에 남지 않게
   $('#s-msg').textContent = '검사를 시작했습니다…';
   $$('#scan tr[data-st]').forEach((tr) => (tr.lastElementChild.textContent = '대기'));
   $('#s-err').hidden = true;
@@ -352,7 +355,7 @@ async function scanSteps() {
   let r;
   try { r = await window.api.scan(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
   if (!r.ok && r.busy) { $('#s-msg').textContent = '다른 검사나 진단이 실행 중입니다. 끝난 뒤 "지금 검사"를 다시 누르세요.'; return; }
-  if (!r.ok && r.cancelled) { $('#s-msg').textContent = '검사를 멈췄습니다. 다시 하려면 "지금 검사"를 누르세요.'; return; }
+  if (!r.ok && r.cancelled) { $('#s-msg').textContent = $('#dg-msg').textContent = '검사를 멈췄습니다. 보이는 결과는 그 전 검사의 것입니다. 다시 하려면 검사 버튼을 누르세요.'; return; }
   if (!r.ok) {
     $('#s-msg').textContent = '검사하지 못했습니다: ' + r.error;
     if (r.errFile) { $('#s-err-path').textContent = r.errFile; $('#s-err').hidden = false; $('#s-err-open').onclick = () => window.api.showInFolder(r.errFile); }
@@ -365,12 +368,12 @@ async function scanSteps() {
   let d;
   try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
   row.lastElementChild.textContent = d && d.ok ? '✓ 끝남' : '못 함';
-  if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? '진단서는 멈췄습니다.' : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
+  if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? DIAG_STOP : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
   current = null;   // 열려 있던 해결 방법도 새 결과로 다시 그린다(옛 줄 수가 남지 않게)
   await load();
   setFilter('all');
   $('#prog-bar').style.width = '100%';
-  $('#s-msg').textContent = `검사를 마쳤습니다(${S.plan ? fmtNow(S.plan.now) : ''}).${d && d.ok ? '' : ' 진단서는 만들지 못했습니다 — 까닭은 홈에 있습니다.'}`;
+  $('#s-msg').textContent = `검사를 마쳤습니다(${S.plan ? fmtNow(S.plan.now) : ''}).${d && d.ok ? '' : d && d.cancelled ? ` ${DIAG_STOP}` : ' 진단서는 만들지 못했습니다 — 까닭은 홈에 있습니다.'}`;
   $('#s-done').hidden = false;
   if ($('#scan').classList.contains('on')) go('result');   // 그사이 다른 화면을 보고 있으면 끌고 가지 않는다
   else toast2('검사가 끝났습니다');
@@ -389,9 +392,9 @@ function renderDiag() {
   $('#diag').hidden = !d && !(S && S.plan);   // 검사 전에는 숨김(홈은 "지금 검사" 하나)
   $('#dg-one').textContent = sm.one || '';
   const v = verdictNow();   // 배지·할 일은 검사 결과와 진단서를 합친 결론 하나
-  const bcls = v ? { red: 'warn', yel: 'warn', rev: 'rev', ok: 'ok', none: 'rev' }[v.level] : '';
+  const bcls = v ? { red: 'warn', yel: 'mid', rev: 'rev', ok: 'ok', none: 'rev' }[v.level] : '';
   $('#dg-badge').className = 'badge ' + bcls;
-  $('#dg-badge').textContent = v ? ({ warn: '! ', rev: '? ', ok: '✓ ' }[bcls] || '') + v.badge : '';
+  $('#dg-badge').textContent = v ? ({ warn: '! ', mid: '! ', rev: '? ', ok: '✓ ' }[bcls] || '') + v.badge : '';
   $('#dg-badge').hidden = !v;
   $('#h-text').textContent = v ? v.text : '';
   $('#h-change').hidden = !(v && S.change);
@@ -400,9 +403,13 @@ function renderDiag() {
   $('#dg-one-t').hidden = !sm.one;
   $('#dg-eff').innerHTML = (sm.eff || []).map((e) => `<div class="er"><b>${esc(e.k)}</b><span>${esc(e.v)}</span><span class="src">${esc(e.src || '')}</span>${e.d ? `<div class="muted small">${esc(e.d)}</div>` : ''}</div>`).join('');
   const todo = v ? v.todo : (sm.todo || []).map((t) => ({ t }));
-  $('#dg-todo').innerHTML = todo.map((x) => `<li>${esc(x.t)}${x.go ? ` <button class="lnk" data-f="${x.go}">목록 보기 ›</button>` : ''}</li>`).join('');
-  $$('#dg-todo .lnk').forEach((b) => (b.onclick = () => { setFilter(b.dataset.f); go('result'); }));
+  $('#dg-todo').innerHTML = todo.map((x) => `<li>${esc(x.t)}${x.go ? ` <button class="lnk" data-f="${x.go}">목록 보기 ›</button>` : ''}${x.open ? ` <button class="lnk" data-open="${esc(x.open)}">파일 열기 ›</button>` : ''}</li>`).join('');
+  $$('#dg-todo [data-open]').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.open); if (!x.ok) $('#dg-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); }));
+  $$('#dg-todo [data-f]').forEach((b) => (b.onclick = () => { setFilter(b.dataset.f); go('result'); }));
   $('#dg-none').hidden = todo.length > 0;
+  $('#h-line').hidden = !v || !S.plan;
+  $('#h-line').textContent = '보고용 한 줄 복사';
+  $('#h-next').textContent = S.plan ? window.Verdict.nextCheck(S.plan, Date.now()).text : '';
   $('#dg-open').hidden = !d;
   $('#h-share').hidden = !d;
   $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${sm.days || d.days || 30}일 기록` : '아직 만들지 않았습니다.';
@@ -414,7 +421,12 @@ function renderDiag() {
   $('#dg-r-at').textContent = d && d.review_at ? `내용 분석: ${at(d.review_at)}${d.review_error ? ` — 받지 못함(${d.review_error})` : ` — 제안 ${nf(d.review_n)}개`}${stale}${lastTry(d.review_last_try)}` : '';
 }
 const localStamp = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`; };
+$('#h-line').onclick = async () => {
+  const ok = await window.api.copy(window.Verdict.reportLine(S.plan, verdictNow(), S.change, S.diag && S.diag.summary)).catch(() => false);
+  $('#h-line').textContent = ok ? '복사했습니다' : '복사 다시';
+};
 function dgBusy(on, msg) {
+  $('#s-lock').hidden = !on;
   lockBtns(on);
   $('#dg-cancel').hidden = !on;
   clearInterval(dgTimer);
@@ -462,17 +474,19 @@ async function diagPlan(kind, note) {
   dgBusy(true, '계획을 세우는 중…');
   let p;
   try { p = await window.api.diagPlan(kind, { exclude: planExclude }); } catch (e) { p = { ok: false, error: String((e && e.message) || e) }; } finally { dgBusy(false); }
-  $('#dg-msg').textContent = note || '';
+  $('#dg-msg').textContent = '';
+  $('#dg-plan-note').textContent = note || '';   // 까닭은 창 안에(창 뒤에 가리지 않게)
+  $('#dg-plan-note').hidden = !note;
   if (p.busy) { $('#dg-msg').textContent = '이미 검사나 진단이 실행 중입니다.'; return; }
   if (p.cancelled) return;
-  if (!p.ok) { $('#dg-msg').textContent = '계획을 세우지 못했습니다: ' + p.error; return; }
+  if (!p.ok) { $('#dg-msg').textContent = `${note ? note.replace(/ 아래.*$/, '') + ' ' : ''}계획을 세우지 못했습니다: ${p.error}`; return; }
   let t = p.text.replace(/ 동의하면 --yes를 붙여 다시 실행하세요\.?/, '');
   if (p.empty) t = kind === 'measure' ? '잴 대상이 없습니다 — 켜 둔 플러그인 중 세션마다 기능 목록을 싣는 것이 없습니다.' : planExclude.length ? '보낼 문서를 모두 뺐습니다 — 보낼 문서를 하나 이상 체크하세요.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
   else if (!p.claude) t = `${p.claude_error || 'claude 명령을 찾지 못했습니다'} — 그래서 지금은 실행할 수 없습니다.`;
   $('#dg-plan-h').textContent = kind === 'measure' ? '끈 효과 실측 — 계획' : '내 문서 내용 분석 — 계획';
   $('#dg-plan-rows').innerHTML = p.empty ? '' : planRows(kind, p);
   $('#dg-plan-t').textContent = t;
-  const docs = kind === 'review' ? (p.doc_list || []).concat((p.excluded || []).map((x) => ({ path: x.path, label: x.label, chars: null, off: true }))) : [];
+  const docs = kind === 'review' ? (p.doc_list || []).concat((p.excluded || []).map((x) => ({ path: x.path, label: x.label, chars: null, off: true }))).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) : [];   // 체크를 꺼도 줄 자리가 바뀌지 않게
   $('#dg-plan-docs').hidden = !docs.length;
   $('#dg-plan-list').innerHTML = docs.map((d) => `<li><label><input type="checkbox" data-path="${esc(d.path)}"${d.off ? '' : ' checked'}> <code>${esc(d.label)}</code> <span class="muted small">${d.chars == null ? '보내지 않음' : nf(d.chars) + '자'}</span></label></li>`).join('');
   $$('#dg-plan-list input').forEach((c) => (c.onchange = () => {

@@ -265,12 +265,16 @@ def main():
     kinds = {r.get('source'): r['kind'] for r in rx if r.get('source')}
     notes = lambda s: ' '.join(rxs.get(('idle', s), {}).get('notes', []))
     facts = lambda s: ' '.join(rxs.get(('idle', s), {}).get('facts', []))
+    offd = os.path.join(tempfile.mkdtemp(prefix='ad-offx-'), 'offx')
+    w(os.path.join(offd, 'hooks', 'gate.js'), "console.log('꺼진 표식 글')")
+    OFFP = {'offx': dict(enabled=False, paths=[offd]), 'onx': dict(enabled=True, paths=[offd])}
     cases = [
         # 막힘
         ('B01', '한 줄의 동시 막힘을 모두 셈(Gate Keeper: 동시 2 + 무인 작업 1 + 하위 에이전트 1)', by_title.get('Gate Keeper') == 4),
         ('B02', '명령 출력·Claude 글·사람 글 속 hook 글, 실행 뒤(PostToolUse) 알림은 막힘 아님', len(B) == 20 and 'Lint Note' not in by_title),
         ('B03', 'API 요청 사본·같은 호출 id의 재기록·시각 없는 줄·이어 연 세션 복사본은 다시 세지 않음', sum(1 for b in B if b[4] == 'Gate Keeper' and b[1] == '-u-alpha') == 2),
         ('B04', '등록된 hook 목록·글이 든 파일: 꺼진 플러그인·tests 폴더는 넣지 않음', 'plugin:offp' not in blk['Gate Keeper']['registered'] and not any('offp' in p or '/tests/' in p for p in blk['Gate Keeper']['found_in'])),
+        ('B31', '켜 둔 곳에는 없고 꺼 둔 플러그인 파일에만 있는 막힘 글은 그 플러그인 이름을 따로 남김(켜 둔 곳에도 있으면 남기지 않음)', D.off_plugins_with('꺼진 표식 글', '꺼진 표식 글', OFFP, {}) == ['offx'] and blk['Gate Keeper']['off_in'] == [] and all('off_in' in r for r in rx if r['kind'] == 'block')),
         ('B05', '막을 때 나온 글이 든 파일을 보여 줌(도구가 달라도 제목별 항목 하나)', [p.split('/')[-1] for p in blk['Gate Keeper']['found_in']] == ['gate.js'] and sum(1 for r in rx if r.get('title') == 'Gate Keeper') == 1 and dict(blk['Gate Keeper']['by_tool']).get('Write') == 3),
         ('B06', '흔한 제목([Hook]·Blocked by hook)은 파일을 찾지 않음(아무 데나 걸림)', blk['Hook']['found_in'] == [] and blk['Blocked by hook']['found_in'] == [] and 'plugin:gp' not in blk['Hook']['registered']),
         ('B07', '"[명령]: 글" 꼴은 그 명령이 적힌 설정 파일을 보여 줌', any(p.endswith(os.path.join('.claude', 'settings.json')) for p in blk['main으로 push 금지']['found_in'])),

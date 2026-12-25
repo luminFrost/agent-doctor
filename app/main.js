@@ -289,7 +289,7 @@ ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
   const st = state();   // 진단서가 홈과 같은 결론을 내도록 마지막 검사의 건수와 전후 한 줄을 건넨다(플러그인 이름과 건수만 — 공유용에도 쓰이므로 파일 이름·경로·프로젝트 이름은 넣지 않음)
   if (st.plan && st.plan.rows && st.plan.format === Verdict.PLAN_FORMAT) {   // 예전 버전 결과의 건수는 넘기지 않음
     const v = Verdict.verdict(st.plan, null, st.ignore.ids);
-    writeJSON(path.join(dir, 'app.json'), { red: v.red, yellow: v.yellow, unread: v.unread, change: st.change ? st.change.text : '', change_from: st.change ? st.change.from : '', better: !!(st.change && st.change.better) });
+    writeJSON(path.join(dir, 'app.json'), { red: v.red, yellow: v.yellow, idle: v.idle, unread: v.unread, change: st.change ? st.change.text : '', change_from: st.change ? st.change.from : '', better: !!(st.change && st.change.better) });
   }
   const r2 = await runPy([DIAG_REPORT, res, html], env);
   if (r2.code !== 0 || diagCancelled) return fail(r2);
@@ -566,7 +566,8 @@ function openExternal(url) {  // 바깥 주소는 https만, 기본 브라우저�
   lastExternal = url;
   if (!IS_TEST) shell.openExternal(url);
 }
-ipcMain.handle('open-path', async (_e, p) => {
+ipcMain.handle('open-path', async (_e, p0) => {
+  const p = String(p0 || '').replace(/^~(?=\/)/, process.env.CA_ENGINE_HOME || app.getPath('home'));   // 결과 파일은 홈을 ~로 줄여 적는다
   if (!p || !fs.existsSync(p)) return { ok: false, error: '파일이 없습니다' };
   if (!allowedPath(p)) return { ok: false, error: '점검 대상·결과 폴더 밖의 파일은 열 수 없습니다' };
   if (IS_TEST) return { ok: true, test: true };
@@ -1292,7 +1293,7 @@ async function selftest(outFile) {
     if (qfile && fs.existsSync(qfile)) fs.appendFileSync(qfile, '\n- 계획을 본 뒤 덧붙인 줄입니다. 이 줄 때문에 보낼 글이 길어집니다.\n');
     const c16 = calls().length;
     await js('document.querySelector("#dg-yes").click()');
-    const changed = await wait('document.querySelector("#dg-msg").textContent.includes("바뀌어") && !document.querySelector("#dg-plan").hidden', 60000);
+    const changed = await wait('document.querySelector("#dg-plan-note").textContent.includes("바뀌어") && !document.querySelector("#dg-plan-note").hidden && !document.querySelector("#dg-plan").hidden', 60000);
     const planB = await js('document.querySelector("#dg-plan-t").textContent');
     const kept16 = await js(`(() => { const c = [...document.querySelectorAll("#dg-plan-list input")].find((x) => x.dataset.path === ${JSON.stringify(off16)}); return c ? !c.checked : null; })()`);
     const shown16 = JSON.stringify((planShown.review || {}).exclude || []);

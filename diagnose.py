@@ -1531,6 +1531,16 @@ def text_found_in(text, plugins, hooks, cache):
     return look(t)
 
 
+def off_plugins_with(text, title, plugins, cache):
+    """지금은 꺼 둔 플러그인 가운데 그 막힘 글이 든 것의 이름. 끄기 전 기록의 막힘을 "지금 상태"에서 빼는 데 쓴다(실사용 후기 2회차)"""
+    out = []
+    for name, P in sorted(plugins.items()):
+        one = {name: dict(P, enabled=True)}
+        if not P['enabled'] and (text_found_in(text, one, [], cache) or text_found_prefix(title, one, [], cache)[1]):
+            out.append(name)
+    return out
+
+
 def text_found_prefix(text, plugins, hooks, cache):
     """글 전체가 없을 때(코드가 조각을 이어 붙여 만든 글): 앞 두세 낱말(12자 이상)이 든 파일"""
     words = (text or '').split()
@@ -1586,6 +1596,7 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
                        by_project=sorted(Counter(b[1] for b in bs).items(), key=lambda x: (-x[1], x[0])),
                        recent=[list(b[:4]) for b in bs[-3:]],
                        found_in=found, found_prefix=pre, found_prefix_in=pfound,
+                       off_in=[] if (found or pfound) else off_plugins_with(cmd or title, title, plugins, cache),   # 켜 둔 곳에 없을 때만
                        found_note=None if (found or pfound) else '이 글이 든 파일을 찾지 못함(코드가 조각을 이어 만든 글이거나, 읽지 못한 곳에 있을 수 있음)',
                        registered=sorted(cands), registered_note=None if cands else '이 때·도구에 걸리게 등록된 hook을 찾지 못함',
                        unread_settings=unread, limits=HOOK_LIMITS,
