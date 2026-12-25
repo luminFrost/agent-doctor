@@ -18,6 +18,8 @@ const DIAG_REPORT = path.join(path.dirname(ENGINE), 'report.py');
 const GN_ENGINE = path.join(path.dirname(ENGINE), 'gains.py');
 const GN_STORE = path.join(DATA, 'gains.json');         // 잃은 시간: 날짜별 초와 횟수(대화 내용 없음, 이 PC에만)
 const GN_VIEW = path.join(DATA, 'gains-view.json');
+const WK_ENGINE = path.join(path.dirname(ENGINE), 'worklog.py');
+const WK_VIEW = path.join(DATA, 'work-view.json');     // 이번 주 한 일: PR·커밋·대화 제목(이 PC에만, 모을 때마다 덮어씀)
 const RP_ENGINE = path.join(path.dirname(ENGINE), 'repeats.py');
 const RP_STORE = path.join(DATA, 'repeats.json');       // 다시 말한 것: 모은 말과 묶음(이 PC에만)
 const RP_VIEW = path.join(DATA, 'repeats-view.json');   // 화면에 보일 마지막 결과(앱을 켤 때 프로젝트 폴더를 다시 읽지 않게)
@@ -397,6 +399,23 @@ ipcMain.handle('gains', withLock(async (_e, op, arg) => {
   try { fs.chmodSync(GN_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
   return { ok: true, view: v };
 }));
+// ---------- 이번 주 한 일: 대화 기록과 git 저장소를 읽기만 한다. 밖으로 보내는 것 없음
+ipcMain.handle('work-view', () => readJSON(WK_VIEW, null));
+ipcMain.handle('work', withLock(async () => {
+  if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
+  diagCancelled = false;
+  fs.mkdirSync(DATA, { recursive: true });
+  const env = await engineEnv();
+  if (diagCancelled) return { ok: false, cancelled: true };
+  const r = await runPy([WK_ENGINE, '--watch-stdin', ...untilArgs()], env);
+  if (diagCancelled) return { ok: false, cancelled: true };
+  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  let v;
+  try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  writeJSON(WK_VIEW, v);
+  try { fs.chmodSync(WK_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
+  return { ok: true, view: v };
+}));
 ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; delete planShown.repeats; return true; });  // 계획 창에서 취소하면 동의도 지운다
 ipcMain.handle('diag-open', (_e, anchor) => {
   const d = lastDiag();
@@ -756,12 +775,13 @@ async function selftest(outFile) {
   const ok = (id, desc, pass, note = '') => steps.push({ id, desc, ok: !!pass, note: String(note).slice(0, 200) });
   const keepClip = await clipboard.readText();  // 시험이 클립보드를 쓰므로, 끝나면 사람이 복사해 둔 글자로 되돌린다
   try {
-    await wait('!!document.querySelector("#home.on")', 10000);
+    const first = await js('document.querySelector("#h-more-diag").hidden && document.querySelector("#h-gain").hidden');   // 결과를 읽기 전의 첫 화면
+    await wait('!!document.querySelector("#home.on") && !!S', 10000);
     ok('A01', '홈: 처음엔 "Claude Code 설정을 점검해 드립니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("점검해 드립니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
     const pre13 = await js(`(() => { const vis = (x) => { const e = document.querySelector(x); return !!e && e.offsetParent !== null; };
       return { more: document.querySelector('#h-more').open, diag: vis('#dg-open'), rep: vis('#h-rep'), nums: vis('#h-nums'), scan: vis('#scan-btn'), steps: document.querySelectorAll('#h-steps li').length, menu: vis('.side a[data-s=scan]'), priv: !!document.querySelector('#h-more #h-privacy'), extra: !document.querySelector('#h-more-diag').hidden }; })()`);
     ok('B13', '검사 전 홈: "지금 검사"와 세 걸음 안내만, 진단서·보고·숫자 칸과 "검사 중" 메뉴는 숨김, 긴 개인정보 글은 "더 보기" 안(접힘)',
-      pre13.scan && !pre13.diag && !pre13.rep && !pre13.nums && pre13.steps === 3 && !pre13.menu && !pre13.more && pre13.priv && !pre13.extra, JSON.stringify(pre13));
+      pre13.scan && !pre13.diag && !pre13.rep && !pre13.nums && pre13.steps === 3 && !pre13.menu && !pre13.more && first && pre13.priv && !pre13.extra, JSON.stringify(pre13));
     await js('document.querySelector("#scan-btn").click()');
     ok('A02', '"지금 검사"를 누르면 검사 화면과 진행 막대', await wait('!!document.querySelector("#scan.on") && !!document.querySelector("#prog")', 5000));
     const menu02 = await js('!document.querySelector(".side a[data-s=scan]").hidden');
@@ -1621,6 +1641,20 @@ async function selftest(outFile) {
     const badG = await js('window.api.gains("mark", "block|없는 원인")');
     ok('E06', '"바꿨습니다"를 누르면 "고친 뒤 좋아졌나"에 나타나되 아직 줄었다고 하지 않음, 모르는 원인·요청은 거절', markG && !(await js('document.querySelector("#gn-changes").textContent')).includes('줄었습니다') && badG.ok === false && !badG.busy && (await js('window.api.gains("rm")')).ok === false, `${await js('document.querySelector("#gn-changes").textContent')} ${JSON.stringify(badG)}`);
     fs.rmSync(path.dirname(logG), { recursive: true, force: true });
+    // 이번 주 한 일: 가짜 저장소에 커밋 하나, 대화는 다른 폴더에서 열고 cd로 들어감
+    const cW = calls().length;
+    const repoW = path.join(homeRP, 'work-test');
+    const logW = path.join(homeRP, '.claude', 'projects', '-work-test', 'w.jsonl');
+    const nowW = process.env.CA_UNTIL ? Date.parse(process.env.CA_UNTIL) : Date.now();
+    const gitW = (...a) => spawnSync('git', ['-C', repoW, '-c', 'user.name=t', ...a], { env: { ...process.env, GIT_AUTHOR_DATE: new Date(nowW - 60000).toISOString(), GIT_COMMITTER_DATE: new Date(nowW - 60000).toISOString() }, encoding: 'utf8' });
+    fs.mkdirSync(repoW, { recursive: true }); fs.mkdirSync(path.dirname(logW), { recursive: true });
+    gitW('init', '-q', '-b', 'main'); gitW('config', 'user.email', 'me@example.com'); gitW('commit', '-q', '--allow-empty', '-m', '시험용으로 끝낸 일');
+    fs.writeFileSync(logW, [0, 60, 120].map((s) => JSON.stringify({ type: 'assistant', uuid: `w${s}`, sessionId: 'w', timestamp: new Date(nowW - 180000 + s * 1000).toISOString(), cwd: homeRP, message: { role: 'assistant', content: [{ type: 'tool_use', id: `w${s}`, name: 'Bash', input: { command: `cd ${repoW} && ls` } }] } })).join('\n') + '\n');
+    const refW = await js('window.api.work()');
+    await js('load().then(() => go("work"))');
+    const txtW = await js('[document.querySelector("#wk-list").textContent, document.querySelector("#wk-text").value, document.querySelector("#h-wk").textContent].join("|")');
+    ok('E07', '이번 주 한 일: claude를 부르지 않고 저장소에서 끝낸 일을 찾아 화면·보고 글·홈에 보이며, 저장 파일은 나만 읽고 홈 경로가 없음', refW.ok && calls().length === cW && txtW.split('|').length === 3 && txtW.split('|').slice(0, 2).every((x) => x.includes('시험용으로 끝낸 일')) && /끝낸 일 1건/.test(txtW) && (fs.statSync(WK_VIEW).mode & 0o777) === 0o600 && !fs.readFileSync(WK_VIEW, 'utf8').includes(homeRP), `${txtW} ${JSON.stringify(refW).slice(0, 300)}`);
+    fs.rmSync(repoW, { recursive: true, force: true }); fs.rmSync(path.dirname(logW), { recursive: true, force: true });
     ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
