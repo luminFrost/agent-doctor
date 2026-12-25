@@ -10,7 +10,7 @@
   python3 agent_doctor.py                         # 결과: ./agent-doctor-report/
   python3 agent_doctor.py --out DIR --samples     # 사람 메시지 발췌 포함(개인정보, 기본 끔)
 """
-import argparse, csv, fnmatch, glob, hashlib, html, json, os, re, shlex, statistics, subprocess, sys, urllib.parse
+import argparse, csv, difflib, fnmatch, glob, hashlib, html, json, os, re, shlex, statistics, subprocess, sys, time, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import structure  # 구조 보기
 from collections import Counter, defaultdict
@@ -668,6 +668,16 @@ def collect(G, cfg):
             m1, m2 = re.search(r'^name:\s*(.*)$', head_, re.M), re.search(r'^description:\s*(.*)$', head_, re.M)
             listing += len(f"- {name}:{m1.group(1) if m1 else ''}: {m2.group(1) if m2 else ''}\n")  # 실제로 실리는 줄 모양 그대로(진단서가 기록에서 센 글자 수와 같게)
         plugins.append(dict(name=name, id=pid, path=ip, skills=len(skills), agents=len(agents), hooks=len(hk), used=used, listing=listing))
+    G['plugtable'] = []
+    for pid, arr in sorted(inst.items()):
+        if not isinstance(arr, list) or not arr or not isinstance(arr[0], dict):
+            continue
+        P = next((p for p in plugins if p['id'] == pid), None)
+        try:
+            what = json.load(open(os.path.join(arr[0].get('installPath') or '', '.claude-plugin', 'plugin.json'), encoding='utf8')).get('description')
+        except Exception:
+            what = ''
+        G['plugtable'].append(dict(id=pid, name=pid.split('@')[0], on=bool(P), what=what if isinstance(what, str) else '', **({k: P[k] for k in ('skills', 'agents', 'hooks', 'used', 'listing')} if P else {})))
     if bad_inst:
         skip_set(os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))
     norm = lambda u: re.sub(r'(\.git)?/*$', '', re.sub(r'^(https?://|ssh://|git@)?(www\.)?(github\.com[/:])?', '', u or '')).lower()
@@ -914,8 +924,8 @@ def check(files, hooks, plugins, G, langs, cfg):
         if key2 not in seen:
             seen.add(key2)
             find('duplicate', v[0], v[1], v[2], f"{u[0]['path'].replace(HOME, '~')}:{u[1]} 와 거의 같음({j:.0%})")
-    pkg = {}
-    suffix_idx = {}
+    pkg = G['proj_scripts'] = {}
+    suffix_idx = G['proj_files'] = {}
     names_idx = {}
     for f in rulish + active_docs:
         if f['scope'] != '프로젝트':
@@ -1152,6 +1162,116 @@ DOCS = {'memory': ('https://code.claude.com/docs/en/memory', 'Claude Code 공식
         'settings': ('https://code.claude.com/docs/en/settings', 'Claude Code 공식 문서 — 설정')}
 
 
+HINT_SECS = 10        # 옮겨진 파일을 찾는 데 쓰는 시간의 상한(검사 한 번 전체)
+HINT_HOPS = 4         # 이름이 여러 번 바뀐 것을 따라가는 횟수
+COMMON_NAMES = {'readme', 'claude', 'agents', 'skill', 'index', 'main', 'package', 'settings', 'config', 'test', 'types', 'utils', '__init__'}   # 어디에나 있는 이름은 같아도 같은 파일이라 볼 수 없다
+NAME_LIKE = 0.8       # 비슷한 이름으로 볼 기준
+
+
+def git_read(where, *args):
+    """읽기만 하는 git 한 번. 저장소 설정이 다른 프로그램을 띄우거나 원격에서 받아 오지 않게 한다"""
+    try:
+        p = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', '-c', 'core.quotepath=false', '-C', where, *args], capture_output=True, text=True, errors='replace', timeout=5,
+                           env=dict(os.environ, GIT_OPTIONAL_LOCKS='0', GIT_TERMINAL_PROMPT='0', GIT_NO_LAZY_FETCH='1'))
+        return p.stdout if p.returncode == 0 else ''
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def went(top, rel):
+    """git 기록에서 없어진 파일의 행방: ('moved', 지금 자리, 날) | ('gone', None, 날) | None(기록에 없음)"""
+    day = ''
+    for _ in range(HINT_HOPS):
+        c = git_read(top, 'log', '-1', '--no-renames', '--diff-filter=D', '--format=%H %cs', '--', ':(top,literal)' + rel).split()
+        if len(c) != 2:
+            return None
+        day = c[1]
+        to = [x.split('\t')[2] for x in git_read(top, 'show', '-M', '--diff-filter=R', '--name-status', '--format=', c[0]).splitlines() if x.count('\t') == 2 and x.split('\t')[1] == rel]
+        if not to:
+            return ('gone', None, day)
+        rel = to[0]
+        if os.path.exists(os.path.join(top, rel)):
+            return ('moved', rel, day)
+    return None
+
+
+def find_hints(gx, G):
+    """없는 이름마다 지금 무엇인지: git에서 옮긴 곳·지운 날 → 같은 이름의 다른 자리 → 비슷한 이름. 하나로 정해지지 않으면 말하지 않는다"""
+    root, src, out = gx.get('root'), os.path.dirname(gx['path']), []
+    if not root:
+        return out
+    until = G.setdefault('hint_until', time.monotonic() + HINT_SECS)
+    tops = G.setdefault('hint_tops', {})
+    if root not in tops:
+        tops[root] = git_read(root, 'rev-parse', '--show-toplevel').strip()
+    top, files, scripts = tops[root], G.get('proj_files', {}).get(root) or set(), G.get('proj_scripts', {}).get(root) or set()
+    try:
+        body = open(gx['path'], encoding='utf8', errors='ignore').read().split('\n')
+    except OSError:
+        return out
+    seen = set()
+    for ln, names, whys in gx['items']:
+        text = body[ln - 1] if 0 < ln <= len(body) else ''
+        for m in names:
+            if m in seen or m not in text or time.monotonic() > until:
+                continue
+            seen.add(m)
+            if any('스크립트가 없음' in w and f'"{m}"' in w for w in whys):
+                near = difflib.get_close_matches(m, sorted(scripts), 2, NAME_LIKE)
+                if len(near) == 1:
+                    out.append(dict(name='npm run ' + m, to='npm run ' + near[0], why='package.json에 있는 비슷한 이름입니다', ln=ln))
+                continue
+            link = f']({m}' in text
+            t = urllib.parse.unquote(m)
+            bases = [src] if link or t.startswith(('./', '../')) else [root, src]
+            hit = None
+            for b in bases if top else []:
+                rel = os.path.relpath(os.path.realpath(os.path.normpath(os.path.join(b, t))), os.path.realpath(top))
+                w = None if rel.startswith('..') else went(top, rel)
+                if w:
+                    hit = (w[0], os.path.join(os.path.realpath(top), w[1]) if w[1] else None, f"git 기록: {w[2]}에 " + ('여기로 옮겨졌습니다' if w[1] else '없어졌습니다'), b)
+                    break
+            if not hit:
+                stem, ext = os.path.splitext(os.path.basename(t))
+                same = [q for q in files if os.path.basename(q) == stem + ext]
+                here = os.path.relpath(os.path.normpath(os.path.join(bases[0], os.path.dirname(t))), root)
+                near = difflib.get_close_matches(stem, sorted(os.path.splitext(os.path.basename(q))[0] for q in files if os.path.splitext(q)[1] == ext and (os.path.dirname(q) or '.') == here), 2, NAME_LIKE)
+                if len(same) == 1 and stem.lower().split('.')[0] not in COMMON_NAMES:
+                    hit = ('same', os.path.join(root, same[0]), '이름이 같은 파일이 이 프로젝트에 하나 있습니다', bases[0])
+                elif not same and len(near) == 1:
+                    hit = ('near', os.path.join(root, here, near[0] + ext), '같은 폴더에 있는 비슷한 이름입니다', bases[0])
+            if not hit:
+                continue
+            new = None
+            if hit[1]:
+                new = os.path.relpath(os.path.realpath(hit[1]), os.path.realpath(hit[3]))
+                new = './' + new if t.startswith('./') and not new.startswith('.') else new
+                new = urllib.parse.quote(new, safe='/.-_~()') if link and ' ' in new else new
+            out.append(dict(name=m, to=new, why=hit[2], ln=ln))
+    lines = {}
+    for x in out:                    # 한 줄에 틀린 이름이 여럿이면 한 번에 고친 줄로
+        if x['to']:
+            lines[x['ln']] = _swap(lines.get(x['ln'], body[x['ln'] - 1].strip()), x['name'], x['to'])
+    for x in out:
+        x['line'] = lines.pop(x['ln'], None) if x['to'] else None
+    return out
+
+
+def _swap(text, a, b):
+    """이름 a를 b로. 더 긴 이름의 한 부분은 건드리지 않는다"""
+    return re.sub(r'(?<![\w./-])' + re.escape(a) + r'(?![\w/:-]|\.\w)', lambda m: b, text)
+
+
+def hints_html(hs):
+    h = '<div class="gsec"><h3>' + ('혹시 이것인가요?' if any(x['to'] for x in hs) else '언제 없어졌나요?') + '</h3>'
+    for x in hs:
+        h += f'<p><code>{E(x["name"])}</code>' + (f' → <code>{E(x["to"])}</code>' if x['to'] else '') + f'<br><span class="gnote">{E(x["why"])}' + ('' if x['to'] else '. 없앤 것이면 그 안내를 지우세요') + '</span></p>'
+    for x in hs:
+        if x['line']:
+            h += f'<p class="gnote">{x["ln"]}번째 줄을 이렇게 바꿉니다.</p><div class="gcmd"><code class="wrap">{E(x["line"])}</code><button class="gcopy" data-copy="{E(x["line"])}">바꿀 줄 복사</button></div>'
+    return h + '</div>'
+
+
 def make_guide(r, gx, days, S):
     """r(해결 계획 한 줄)에 고객용 안내 칸을 채운다"""
     kind = gx.get('kind')
@@ -1179,6 +1299,7 @@ def make_guide(r, gx, days, S):
                  '앞으로 만들 것이라면 — 먼저 만들거나, 만들기 전까지 문장을 지웁니다.']
         if shown:
             ba = (shown[0], (f"npm run (지금 있는 명령 이름)" if shown[0].startswith('npm run') else '(지금 있는 이름·경로)') + ' — 또는 그 문장을 지움')
+        r['hints'] = gx.get('hints') or []
         r['prompt'] = f"{loc}의 {', '.join(str(n) for n in lines[:4])}번째 줄에 있는 {', '.join(shown[:4])}이(가) 프로젝트에 없어. 이름이 바뀐 거면 고치고, 없어진 거면 그 안내를 지워 줘. 고치기 전에 그 줄을 먼저 보여 줘."
         keep = '지난 일을 적어 둔 문장이라 지금 따를 안내가 아니라면 그대로 두세요.'
         r['doc'] = DOCS['memory']
@@ -1328,6 +1449,10 @@ def make_guide(r, gx, days, S):
 SEV_NAME = {0: ('r', '조치 필요'), 1: ('y', '확인 권장'), 2: ('y', '확인 권장'), 3: ('g', '참고'), 4: ('g', '참고')}
 
 
+def hint_line(x):
+    return f"- {'지금 이름일 수 있는 것' if x['to'] else '없어진 때'}: {x['name']}" + (f" → {x['to']}" if x['to'] else '') + f" ({x['why']})"
+
+
 ASK_LINES = 12        # 맡길 말에 담는 '지금 내용'의 줄 수
 
 
@@ -1340,6 +1465,7 @@ def ask_text(r):
     now_ = [x for x in _html_text(r.get('where_html') or '').split('\n') if x.strip()]
     if now_:
         L += ['- 지금 내용:'] + ['  ' + x for x in now_[:ASK_LINES]] + (['  …'] if len(now_) > ASK_LINES else [])
+    L += [hint_line(x) for x in r.get('hints') or []]
     L += [f"- 끄기: {r['cmds'][0]['cmd']}", f"- 되돌리기: {r['cmds'][1]['cmd']}"] if r.get('cmds') else []
     if r.get('keep'):
         L.append(f"- 그대로 둬도 되는 경우: {r['keep']}")
@@ -1352,6 +1478,8 @@ def guide_html(r):
     h += f'<div class="gsec"><h3>무엇이 문제인가요?</h3><p>{E(r["problem"])}</p></div>'
     if r['where_html']:
         h += f'<div class="gsec"><h3>어디에 있나요?</h3><div class="gcode">{r["where_html"]}</div>' + ('<p class="gnote">노란 부분이 문제인 곳입니다.</p>' if '<mark>' in r["where_html"] else '') + '</div>'
+    if r.get('hints'):
+        h += hints_html(r['hints'])
     if r['checks']:
         h += '<div class="gsec"><h3>직접 확인하기</h3><p class="gnote">터미널에 붙여 넣어 실행하면 내용을 볼 수 있습니다. 파일은 바뀌지 않습니다.</p>' + ''.join(
             f'<div class="gcmd"><code>{E(x["cmd"])}</code><button class="gcopy" data-copy="{E(x["cmd"])}">복사</button></div><p class="gnote">↑ {E(x["desc"])}</p>' for x in r['checks'])
@@ -1480,6 +1608,7 @@ def ai_report_md(meta, rows, scope='act', big=None):
         if r.get('checks'):
             L += ['- 확인:', _fence('\n'.join(c['cmd'] for c in r['checks']), 'sh')]
         L += ['- 고치는 방법:'] + [f'  {k}. {s}' for k, s in enumerate(r.get('steps') or [], 1)]
+        L += [hint_line(x) for x in r.get('hints') or []]
         for x in r.get('cmds') or []:
             L.append(f"- 명령: `{x['cmd']}` ({x['desc']})")
         if r.get('keep'):
@@ -1554,6 +1683,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         else:
             items = [(ln_, sorted({m for x in xs if x['line'] == ln_ for m in quoted(x['why'])}), ws_) for ln_, ws_ in sorted(per.items())]
             gx = dict(kind='missing', path=os.path.expanduser(k), items=items, npm=any('스크립트가 없음' in x['why'] for x in xs), root=f['root'] if f else None, rule=bool(f and f['kind'] in ('규칙', 'skill', '에이전트')))
+            gx['hints'] = find_hints(gx, G)
         nfail = 0
         if not hook and gx['npm']:
             nfail = sum(n_ for c_, n_ in G['cmd_fail'].items() if any(re.search(r'npm run ' + re.escape(re.sub(r'^npm run ', '', m)) + r'(?![\w:-])', c_) for it in items for m in it[1]))
@@ -1907,8 +2037,8 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     render_fixplan(out, prow, S, groups, cpt, now, page, days)
     write_guides(out, prow)
     keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec', 'apart', 'fails',
-              'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'cmds', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), watch=watch_list(files, G), counts={c: by_cat.get(c, 0) for c in CATS},
+              'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'hints', 'cmds', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
+    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), watch=watch_list(files, G), plugtable=G.get('plugtable', []), counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1990,7 +2120,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.13.0'
+VERSION = '0.14.0'
 
 
 def fail(msg, code=2):

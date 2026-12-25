@@ -227,6 +227,18 @@ def main():
     st = dict(format=1, days={'2026-12-05': dict(act=1, lost=1, first=[], on=[], causes={'hook|plugin:gate': dict(s=1, x=1, n=1)})}, info={'hook|plugin:gate': dict(kind='hook', owner='plugin:gate')}, changes=[], keep=[])
     ids = [G.view(st, datetime(2026, 12, 6, tzinfo=timezone.utc), 30, p, [])['causes'][0]['id'] for p in (P(), P(user_on=False), P(ids=['gate@a', 'gate@b']), {})]
     ok('G29', '끄기 명령에 쓸 이름은 계정에서 켠 플러그인이 하나로 정해질 때만', ids == ['gate@team', None, None, None], ids)
+    dy = lambda st_, act=11000, lost=600, ch=0: dict(act=act, lost=lost, first=st_, on=[], causes={})
+    T = lambda days, ch=(): G.trend(dict(days=days, changes=list(ch)))
+    t = T({'2026-11-02': dy([50000, 40000]), '2026-11-08': dy([60000]), '2026-11-09': dy([30000] * 3, 5000), '2026-11-16': dy([1], 20000)}, [dict(kind='off', name='big', day='2026-11-10')])
+    ok('G31', '추이: 월요일부터 한 주로 묶고, 대화 3개·3시간이 안 되는 주는 값을 내지 않으며, 바꾼 것은 그 주에', t['by'] == 'week' and [(x['at'], x['start'], x['lost']) for x in t['rows']] == [('2026-11-02', 50000, 32.7), ('2026-11-09', 30000, None), ('2026-11-16', None, 18.0)] and t['word'] == 'less' and [len(x['changes']) for x in t['rows']] == [0, 1, 0], t)
+    t = T({'2026-05-04': dy([5] * 3), '2026-05-30': dy([7] * 3), '2026-11-08': dy([9] * 3)})
+    ok('G32', '추이: 길면 달로 묶고, 기록이 없으면 없음', t['by'] == 'month' and [(x['at'], x['start']) for x in t['rows']] == [('2026-05-01', 6), ('2026-11-01', 9)] and T({}) is None, t)
+
+    def f(L):
+        L.listing(0, 'big', 'big', 'small'); L.human(1); L.say(5); L.listing(50, 'big', 'late'); L.say(60)
+    x = run_one(f)[1]
+    one = len('- big:x: 설명') + 1
+    ok('G33', '실린 목록의 글자: 플러그인마다 처음 실린 것만, 전체는 따로, 목록에 뜬 이름에 전체 표시가 섞이지 않음', x['list']['big'] == 2 * one and x['list']['late'] == one + 1 and x['list']['*'] == 2 * one + one + 2 and x['on'] == ['big', 'late', 'small'], x)
     shutil.rmtree(root)
     print('%d/%d' % (sum(res), len(res)))
     sys.exit(0 if all(res) else 1)

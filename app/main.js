@@ -1662,6 +1662,9 @@ async function selftest(outFile) {
     if (wS) fs.writeFileSync(wS.path, rawS);
     const backS = await js('window.api.since()');
     ok('E08', '검사 뒤 규칙 파일을 고치면 홈이 그 파일이 바뀌었다고 알리고, 되돌리면 그 파일은 빠짐', !!wS && sinceS.includes(wS.name) && !backS.some((x) => x.t === 'edit' && x.name === wS.name), `${wS && wS.name} | ${sinceS} | ${JSON.stringify(backS)}`);
+    // 플러그인 화면: 검사 결과의 것이 모두 나옴. 추이: 잰 것이 있으면 오류 없이 그려짐
+    const pE9 = await js(`(() => { go('plugs'); const c = [...document.querySelectorAll('#pl-list .pg h3')].map((e) => e.textContent); const t = document.querySelector('#pl-list').textContent; go('history'); const r = { c, n: (S.plan.plugtable || []).length, bad: /undefined|NaN|null/.test(t + document.querySelector('#tr').textContent), tr: document.querySelector('#tr').hidden }; go('home'); return r; })()`);
+    ok('E09', '플러그인 화면에 깔아 둔 것이 모두 나오고, 추이와 함께 빈 값(undefined·NaN)이 보이지 않음', pE9.n > 0 && pE9.c.length === pE9.n && !pE9.bad, JSON.stringify(pE9));
     // 이번 주 한 일: 가짜 저장소에 커밋 하나, 대화는 다른 폴더에서 열고 cd로 들어감
     const cW = calls().length;
     const repoW = path.join(homeRP, 'work-test');

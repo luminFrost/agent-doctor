@@ -83,7 +83,7 @@ async function load() {
   $('#nopy').hidden = !!S.python;
   drawLock();
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
-  renderHome(); renderRows(); renderHistory(); renderIgnore(); renderSettings(); renderRepeats(); renderGains(); renderWork(); drawNav();
+  renderHome(); renderRows(); renderHistory(); renderTrend(); renderPlugs(); renderIgnore(); renderSettings(); renderRepeats(); renderGains(); renderWork(); drawNav();
 }
 
 // ---------- 낱말 풀이: 홈 "더 보기"의 목록 하나가 원본이고, 점선 낱말을 누르면 그 자리에서 보인다
@@ -374,6 +374,57 @@ function renderHistory() {
     return `<tr class="h"><td>${esc(fmtNow(h.now))}</td><td class="red">${h.red}</td><td class="yel">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 숨긴 항목 ${h.ignored}` : ''}</td><td></td></tr>`;
   }).join('') || '<tr><td colspan="6" class="muted">아직 기록이 없습니다.</td></tr>';
 }
+
+// 처음부터 지금까지: 주(길면 달)마다 열 때 읽는 양과 잃은 시간. 견줄 것이 둘은 있어야 보인다
+const TR_H = 90;
+function trChart(rows, key, by, txt) {
+  const max = Math.max(...rows.map((x) => x[key] || 0), 1);
+  return `<div class="trc">${rows.map((x) => { const v = x[key]; const d = x.at.split('-'); return `<div class="${v === null ? 'no' : ''}">${v === null ? '–' : esc(txt(v))}<i style="height:${v === null ? 2 : Math.max(2, Math.round((v / max) * TR_H))}px"></i>${by === 'month' ? `${+d[1]}월` : `${+d[1]}/${+d[2]}`}</div>`; }).join('')}</div>`;
+}
+function renderTrend() {
+  const t = GN && GN.trend;
+  const blocks = !t ? [] : [['start', '세션을 열 때 읽는 양', (v) => `${(v / 1e4).toFixed(1)}만`], ['lost', '10시간 일할 때 잃은 시간', (v) => `${nf(Math.round(v))}분`]].map(([k, name, txt]) => {
+    const has = t.rows.filter((x) => x[k] !== null);
+    if (has.length < 2) return '';
+    const [a, b] = [has[0][k], has[has.length - 1][k]];
+    const pc = a ? Math.round((Math.abs(b - a) / a) * 100) : 0;
+    const say = pc <= 10 ? '처음과 비슷합니다' : `처음보다 ${pc}% ${b < a ? '줄었습니다' : '늘었습니다'}`;
+    return `<div class="trb"><p><b>${name}: ${say}</b></p>${trChart(t.rows, k, t.by, txt)}</div>`;
+  }).filter(Boolean);
+  $('#tr').hidden = !blocks.length;
+  const ev = blocks.length ? t.rows.flatMap((x) => x.changes.map((c) => `<li>${esc(gnDay(x.at))}${t.by === 'month' ? '부터 한 달' : ' 주'}: ${esc(gnChange(c))}</li>`)) : [];
+  $('#tr-body').innerHTML = blocks.join('') + (ev.length ? `<p class="muted">그사이 바꾼 것</p><ul>${ev.join('')}</ul>` : '') + (blocks.length ? `<p class="muted small">${t.by === 'month' ? '달' : '주'}마다 묶은 값입니다. “–”는 기록이 적어 값을 내지 않은 때입니다. 어떤 프로젝트에서 일했는지에 따라서도 달라집니다.</p>` : '');
+}
+
+// 플러그인 한눈에 보기
+const plNorm = (s) => String(s).replace(/[^a-zA-Z0-9_-]/g, '_');
+function plRows() {
+  const L = (GN && GN.listing) || {};
+  return ((S.plan && S.plan.plugtable) || []).map((p) => {
+    const w = GN ? GN.causes.find((c) => c.kind === 'hook' && plNorm(String(c.owner).replace(/^plugin:/, '')) === plNorm(p.name) && String(c.owner).startsWith('plugin:')) : null;
+    return { ...p, chars: L[p.name] || 0, share: L['*'] ? (L[p.name] || 0) / L['*'] : null, wait: w ? w.s : 0 };
+  });
+}
+function renderPlugs() {
+  const has = S.plan && Array.isArray(S.plan.plugtable);
+  const rs = plRows();
+  const on = rs.filter((p) => p.on).sort((a, b) => a.used - b.used || (b.share || 0) - (a.share || 0) || b.wait - a.wait);
+  const off = rs.filter((p) => !p.on);
+  const idle = on.filter((p) => !p.used);
+  $('#pl-top').innerHTML = `<div class="note">${!has ? '아직 볼 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 나옵니다.' : !rs.length ? '깔아 둔 플러그인이 없습니다.' : !on.length ? '켜 둔 플러그인이 없습니다.' : `<b>켜 둔 ${nf(on.length)}개 중 ${idle.length ? `${nf(idle.length)}개는 최근 ${nf(S.plan.days)}일 동안 부른 기록이 없습니다.</b> 안 부른 것부터 보여 줍니다. 저절로 도는 훅으로 일하는 플러그인도 있으니, 하는 일을 보고 정하세요.` : `안 쓰는 것이 없습니다.</b> 모두 최근 ${nf(S.plan.days)}일 안에 불렀습니다.`}`}</div>`;
+  const card = (p) => `<article class="pg" data-id="${esc(p.id)}"><h3>${esc(p.name)}</h3><p class="muted">${esc(p.what || '만든 곳의 설명이 없습니다')}</p>`
+    + (p.on ? `<div class="num"><span>부른 횟수<b>${nf(p.used)}번</b></span><span>목록에서 차지하는 몫<b>${p.share === null ? '확인 못 함' : p.share > 0 && p.share < 0.01 ? '1% 미만' : `${Math.round(p.share * 100)}%`}</b></span><span>저절로 도는 훅<b>${p.hooks ? `${nf(p.hooks)}개` : '없음'}</b></span><span>훅을 기다린 시간<b>${!p.hooks ? '없음' : !GN ? '확인 못 함' : p.wait < 60 ? '1분 미만' : gnMin(p.wait)}</b></span></div>` : '')
+    + `<button class="btn g" data-on="${p.on ? 0 : 1}">${p.on ? '끄기' : '켜기'} 명령 복사</button>${p.on ? ' <button class="btn g" data-on="1">되돌리기 명령 복사</button>' : ''}</article>`;
+  $('#pl-list').innerHTML = on.map(card).join('') + (off.length ? `<h3>꺼 둔 것</h3>${off.map(card).join('')}` : '');
+  $('#pl-how').hidden = !on.length;
+}
+$('#pl-list').onclick = async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const on = +b.dataset.on;
+  const done = await window.api.copy(gnCmd({ id: b.closest('[data-id]').dataset.id }, on)).catch(() => false);
+  $('#pl-msg').textContent = done ? `복사했습니다. 터미널에 붙여 넣으세요. ${on ? '' : '함께 들어 있는 skill과 훅도 꺼집니다. '}새로 여는 대화부터 바뀝니다.` : COPY_FAIL;
+};
 
 function renderIgnore() {
   const it = (S.ignore && S.ignore.items) || [];

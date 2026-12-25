@@ -129,7 +129,7 @@ def build(root):
     w(f'{CL}/plugins/known_marketplaces.json', json.dumps({'m': {'source': {'source': 'github', 'repo': 'me/plugsrc'}, 'installLocation': f'{CL}/plugins/marketplaces/m'}}))
     w(f'{CL}/skills/synced/pack-1/synced-one/SKILL.md', '---\nname: synced-one\ndescription: 동기화 skill\n---\nUse appropriate tools when needed\n')
     w(f'{CL}/plugins/installed_plugins.json', json.dumps({'version': 2, 'plugins': {
-        f'{n}@m': [{'installPath': f'{CL}/plugins/cache/m/{n}/1.0.0'}] for n in ('plug-mcp', 'plug-dead', 'plug-hook')}}))
+        f'{n}@m': [{'installPath': f'{CL}/plugins/cache/m/{n}/1.0.0'}] for n in ('plug-mcp', 'plug-dead', 'plug-hook', 'plug-off')}}))      # plug-off: 깔았지만 켜지 않음
     w(f'{CL}/plugins/cache/m/plug-hook/1.0.0/hooks/hooks.json', json.dumps({'hooks': {'PreToolUse': [{'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': 'node ${CLAUDE_PLUGIN_ROOT}/hooks/guard.js'}]}]}}))
     w(f'{CL}/plugins/cache/m/plug-hook/1.0.0/hooks/guard.js', '// guard\n')
     enc = lambda p: re.sub(r'[^A-Za-z0-9]', '-', p)  # Claude Code가 쓰는 이름 규칙
