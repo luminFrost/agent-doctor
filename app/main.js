@@ -6,12 +6,14 @@ const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
 const Since = require('./since.js');
 const Tidy = require('./tidy.js');
+const AiResult = require('./airesult.js');
 const Verdict = require('./renderer/verdict.js');  // 결론·전후 비교는 화면과 같은 것을 쓴다
 
 if (process.env.CA_DATA_DIR) app.setPath('userData', process.env.CA_DATA_DIR);  // 시험: 사람이 쓰는 앱과 자물쇠(앱 하나만)·저장소를 나누어
 const DATA = process.env.CA_DATA_DIR || path.join(app.getPath('userData'));
 const REPORTS = path.join(DATA, 'reports');
 const IGNORE = path.join(DATA, 'ignore.json');
+const AI_BOOK = path.join(DATA, 'ai-reports.json');   // 만든 지시서와 거기 든 항목
 const CONFIG = path.join(DATA, 'config.json');
 const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agent_doctor.py') : path.join(__dirname, '..', 'agent_doctor.py');
 const DIAGS = path.join(DATA, 'diagnoses');  // 진단서: 폴더마다 result.json(엔진 결과)·index.html(진단서)·meta.json(화면에 보일 요약)
@@ -620,6 +622,13 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   scanOut = out;
   fs.mkdirSync(REPORTS, { recursive: true });
   if (!fs.existsSync(CONFIG)) writeJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] });
+  try {   // AI가 지시서에 적은 결과를 먼저 받는다: 그대로 두기로 한 것은 이번 검사부터 빠진다
+    const book = readJSON(AI_BOOK, []);
+    const ig = { ids: [], items: [], ...readJSON(IGNORE, {}) };
+    const n = AiResult.collect(book, ig, (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } }, new Date().toISOString().slice(0, 10));
+    if (n) writeJSON(IGNORE, ig);
+    if (book.length) writeJSON(AI_BOOK, book);
+  } catch { /* 못 읽으면 지금까지처럼 모두 보인다 */ }
   const args = ['-B', ENGINE, '--out', out, '--progress-json', '--config', CONFIG, '--ignore', IGNORE];  // -B: 묶은 앱 안에 캐시 파일(__pycache__)을 쓰지 않게
   const prev = listReports();
   if (prev.length) args.push('--compare', path.join(REPORTS, prev[prev.length - 1].dir));
@@ -644,6 +653,8 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   child.on('close', (code) => {
     child = null;
     if (code === 0) {
+      const back = (readJSON(path.join(out, 'plan.json'), {}) || {}).back_ids || [];
+      if (back.length) writeJSON(IGNORE, AiResult.release({ ids: [], items: [], ...readJSON(IGNORE, {}) }, back));
       try { writeJSON(path.join(out, 'since.json'), Since.snap((readJSON(path.join(out, 'plan.json'), {}) || {}).watch || [], homeDir())); } catch { /* 못 남기면 "바뀐 것"만 안 보인다 */ }
       return resolve({ ok: true, dir: out });
     }
@@ -735,6 +746,7 @@ ipcMain.handle('ai-report-saveas', async (_e, src) => {  // 만든 지시서를 
   }
   try { fs.copyFileSync(src, dst); } catch (e) { return { ok: false, error: `저장하지 못했습니다: ${e.code || e.message}` }; }
   savedReports.add(realOr(dst));
+  try { writeJSON(AI_BOOK, AiResult.alsoAt(readJSON(AI_BOOK, []), src, dst)); } catch { /* 처음 만든 자리의 것은 읽는다 */ }
   return { ok: true, path: dst };
 });
 ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
@@ -764,6 +776,8 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
     try { out = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
     try { fs.copyFileSync(tmp, dst); } catch (e) { return { ok: false, error: `저장하지 못했습니다: ${e.code || e.message}` }; }
     savedReports.add(realOr(dst));
+    const inside = fs.readFileSync(dst, 'utf8');
+    try { writeJSON(AI_BOOK, AiResult.remember(readJSON(AI_BOOK, []), dst, ((planOf(dir) || {}).rows || []).filter((x) => inside.includes(`| \`${x.id}\` |`)), new Date().toISOString())); } catch { /* 기억하지 못하면 "그대로 둠"만 못 받는다 */ }
     return { ok: true, scope, ...out, path: dst };
   } finally { try { fs.unlinkSync(tmp); } catch { /* 없으면 그만 */ } }
 });
@@ -900,7 +914,7 @@ async function selftest(outFile) {
     };
     const a1 = await aiRun('red');
     ok('A15', '"조치 필요" 묶음에서 "AI에게 넘길 지시서 만들기" → 조치 필요 항목만 담은 지시서 파일(숨긴 항목은 빠짐), 오른쪽에 넘기는 법', !!a1.text && JSON.stringify(ids(a1.text)) === JSON.stringify(want((g) => g === 0)) && want((g) => g === 0).length > 0
-      && a1.text.includes('## 이 보고서를 받은 AI에게') && (await js('document.querySelector("#detail").innerText')).includes('Cursor'), `${a1.p} ${ids(a1.text).length}개`);
+      && a1.text.includes('## 이 지시서를 받은 AI에게') && (await js('document.querySelector("#detail").innerText')).includes('Cursor'), `${a1.p} ${ids(a1.text).length}개`);
     // 단추 이름이 실제 동작(지시서 파일을 만들어 다운로드 폴더에 둠)과 같고, 저장 창 없이 바로 넘기는 법을 보임
     const aiLabel = await js('document.querySelector("#ai-btn").textContent');
     const dl = process.env.CA_DOWNLOADS_DIR;
@@ -917,10 +931,15 @@ async function selftest(outFile) {
     await js('(document.querySelector("#detail .aihelp .gcopy.p")||{click(){}}).click()');
     await new Promise((r) => setTimeout(r, 300));
     const clipAi = await clipboard.readText();
-    ok('A16', 'AI에게 넘길 문장의 "복사" → 지금 보이는 지시서 파일 경로가 든 문장이 클립보드에', !!curAi && clipAi.includes(curAi) && clipAi.includes('하나씩'), clipAi.slice(0, 120));
+    ok('A16', 'AI에게 넘길 문장의 "복사" → 지금 보이는 지시서 파일 경로가 든 문장이 클립보드에', !!curAi && clipAi.includes(curAi) && clipAi.includes('한 번에 모아'), clipAi.slice(0, 120));
     const a2 = await aiRun('all');
     ok('A37', 'AI 보고서는 엔진(python)이 앱 데이터 폴더에 쓰고 앱이 저장 자리로 옮김(다운로드 폴더 권한 창이 python 몫으로 뜨지 않게), 임시 파일은 남지 않음', !!lastReportOut && lastReportOut.startsWith(DATA + path.sep) && !fs.existsSync(lastReportOut) && !!a1.p && fs.existsSync(a1.p), `${lastReportOut} | ${a1.p}`);
     ok('A17', '"전체" 묶음에서 누르면 조치 필요·확인 권장만(참고는 빠짐) 담고 다른 파일 이름', !!a2.text && a2.p !== a1.p && JSON.stringify(ids(a2.text)) === JSON.stringify(want((g) => g <= 2)), `${ids(a2.text).length} vs ${want((g) => g <= 2).length}`);
+    // AI가 지시서의 표에 "그대로 둠"을 적고 저장한 것처럼(다시 검사할 때 받는지는 A08 뒤에서 본다)
+    const keptRow = ((state().plan || {}).rows || []).find((r) => r.g === 2 && r.id !== hookId) || {};
+    const kl = a2.text.split('\n');
+    const kn = kl.findIndex((l) => l.startsWith(`| \`${keptRow.id}\` |`));
+    if (kn >= 0) { kl[kn] = kl[kn].replace(/\|  \|  \|$/, '| 그대로 둠 | 지금 쓰는 규칙이라 둠 |'); fs.writeFileSync(a2.p, kl.join('\n')); }
     const nowStamp = String((state().plan || {}).now || '').replace(/^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d).*/, '$1-$2$3');
     ok('A46', 'AI 보고서 파일 이름의 날짜·시각은 검사 시각(이 PC 시각, 예: 2026-12-21-0808)과 같음 — 세계 표준시로 하루 전 날짜가 찍히지 않음', /^\d{4}-\d\d-\d\d-\d{4}$/.test(nowStamp) && path.basename(a1.p || '').startsWith(`agent-doctor-ai-report-${nowStamp}-`), `${nowStamp} | ${path.basename(a1.p || '')}`);
     await js('document.querySelector(".tabs button[data-f=all]").click()');
@@ -946,17 +965,21 @@ async function selftest(outFile) {
     const done2 = await wait('!!document.querySelector("#home.on") && !document.querySelector("#scan-btn").disabled && document.querySelectorAll("#rows .item").length > 0');
     ok('A08', '다시 검사: 숨긴 항목은 안 나옴', done2 && !(await js(`!!document.querySelector('#rows .item[data-id="${hookId}"]')`)));
     await js('document.querySelector(".side a[data-s=history]").click()');
-    ok('A09', '기록 화면에 검사 2번과 "숨긴 항목 1", 메뉴와 탭 아래에도 숨긴 건수', await js('document.querySelectorAll("#hist tr.h").length === 2 && document.querySelector("#hist").innerText.includes("숨긴 항목 1") && document.querySelector("#nav-ig").textContent === "1" && /숨긴 항목 1건은 빼고/.test(document.querySelector("#r-ign").textContent)'));
-    const chg = state().change;   // 전제: 바로 앞에서 항목 하나를 숨기고 다시 검사함
+    ok('A09', '기록 화면에 검사 2번과 "숨긴 항목 2"(사람이 숨긴 것 1, AI가 그대로 두기로 한 것 1), 메뉴와 탭 아래에도 숨긴 건수', await js('document.querySelectorAll("#hist tr.h").length === 2 && document.querySelector("#hist").innerText.includes("숨긴 항목 2") && document.querySelector("#nav-ig").textContent === "2" && /숨긴 항목 2건은 빼고 셌습니다\\(AI가 확인하고 그대로 두기로 한 1건 포함\\)/.test(document.querySelector("#r-ign").textContent)'));
+    const chg = state().change;   // 전제: 바로 앞에서 항목 하나를 숨기고, AI가 하나를 그대로 두기로 하고 다시 검사함
     const app9 = readJSON(path.join((state().diag || {}).dir || '', 'app.json'), {});
     const doc9 = fs.readFileSync(path.join((state().diag || {}).dir || '', 'index.html'), 'utf8');
-    ok('B16', '지난 검사와 견준 말이 지난 검사·홈·진단서에 같게 나오고, 숨긴 것은 고친 것으로 세지 않음', !!chg && /숨김 1건/.test(chg.text) && !chg.better && app9.change === chg.text && doc9.includes(chg.text)
+    ok('B16', '지난 검사와 견준 말이 지난 검사·홈·진단서에 같게 나오고, 숨긴 것은 고친 것으로 세지 않음', !!chg && /숨김 2건/.test(chg.text) && !chg.better && app9.change === chg.text && doc9.includes(chg.text)
       && (await js('document.querySelector("#hist tr.h").innerText')).includes(chg.text) && (await js('document.querySelector("#h-change").textContent')).includes(chg.text), JSON.stringify({ chg, app9 }));
     await js('document.querySelector(".side a[data-s=ignore]").click()');
     const n1 = await js('document.querySelectorAll("#ign tr.i").length');
+    const kept47 = readJSON(IGNORE, { items: [] }).items.find((x) => x.id === keptRow.id) || {};
+    ok('A47', 'AI가 지시서에 "그대로 둠"이라고 적은 것은 다시 검사하면 목록에서 빠지고, 숨긴 항목에 이유와 함께 보임', !!keptRow.id && kn >= 0 && kept47.by === 'ai' && !(await js(`!!document.querySelector('#rows .item[data-id="${keptRow.id}"]')`)) && (await js('document.querySelector("#ign").innerText')).includes('AI가 확인하고 그대로 둠: 지금 쓰는 규칙이라 둠'), JSON.stringify(kept47));
     await js('document.querySelector("#ign tr.i button").click()');
     await new Promise((r) => setTimeout(r, 400));
-    ok('A10', '숨긴 항목 화면에서 되돌리기 → 목록 파일에서 빠짐', n1 === 1 && readJSON(IGNORE, { ids: [1] }).ids.length === 0, `${n1}`);
+    await js('(document.querySelector("#ign tr.i button") || { click() {} }).click()');
+    await new Promise((r) => setTimeout(r, 400));
+    ok('A10', '숨긴 항목 화면에서 되돌리기 → 목록 파일에서 빠짐', n1 === 2 && readJSON(IGNORE, { ids: [1] }).ids.length === 0, `${n1}`);
     await js('document.querySelector(".side a[data-s=settings]").click()');
     await new Promise((r) => setTimeout(r, 200));
     const setLay = await js(`(function(){var s=document.querySelector("#settings"),adv=s.querySelector("details#set-adv");if(!adv)return "고급 없음";

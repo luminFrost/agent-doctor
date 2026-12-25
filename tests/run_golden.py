@@ -296,7 +296,7 @@ def main():
     tbl = re.findall(r'^\| `([0-9a-f]{12})` \|', am, re.M)
     heads = re.findall(r'^### \d+\. \[[^\]]+\] .*\n- 번호: `([0-9a-f]{12})`', am, re.M)
     results.append(('U47', 'AI 보고서', 'metric', '검사하면 ai-report.md가 생기고: AI 규칙 절·주의 문구, 조치 필요·확인 권장 항목이 모두(참고는 빠짐, 누가 고치나 묶음 순서, 그 안은 조치 필요 먼저), 처리 결과 표에 같은 번호',
-                    bool(act) and bool(ref) and '## 이 보고서를 받은 AI에게' in am and '회사 밖 서비스' in am and heads == [r['id'] for r in sorted(act, key=lambda r: who(r))] and tbl == heads
+                    bool(act) and bool(ref) and '## 이 지시서를 받은 AI에게' in am and '회사 밖 서비스' in am and heads == [r['id'] for r in sorted(act, key=lambda r: who(r))] and tbl == heads
                     and not any(r['id'] in am for r in ref) and f'담긴 항목: {len(act)}개' in am, f'항목 {len(heads)} / 기대 {len(act)}'))
     results.append(('U48', 'AI 보고서', 'metric', 'AI 보고서는 HTML 태그 없이 글로: 문제 부분은 « », 확인 명령은 sh 칸에 그대로',
                     '«nope»' in am and '<mark>' not in am and '<div' not in am and '&lt;' not in am and '&amp;' not in am
@@ -341,9 +341,9 @@ def main():
     sec_of = {}
     for m in re.finditer(r'^- 번호: `([0-9a-f]{12})`', am, re.M):
         sec_of[m.group(1)] = max(((pos, k) for pos, k in secs if pos < m.start()), default=(0, -1))[1]
-    results.append(('U66', 'AI 보고서', 'metric', 'AI 보고서를 "누가 어디서 고치나"로: A 프로젝트 파일 → B 계정 설정 → C 사람이 정할 것(플러그인 끄기·claude.ai skill — AI는 고치지 않고 선택지만), 규칙에 그 말',
+    results.append(('U66', 'AI 보고서', 'metric', 'AI 보고서를 "누가 어디서 고치나"로: A 프로젝트 파일 → B 계정 설정 → C 사람이 정할 것(플러그인 끄기·claude.ai skill — AI는 허락받은 것만), 규칙에 그 말',
                     bool(secs) and [k for _, k in secs] == sorted({k for _, k in secs}) and all(sec_of.get(r['id']) == who(r) for r in act) and any(who(r) == 2 for r in act) and any(who(r) == 0 for r in act)
-                    and '사람이 정할 것' in am.split('## 항목')[0] and '선택지' in am.split('## 항목')[0],
+                    and '사람이 정할 것' in am.split('## 항목')[0] and '허락받은 것만' in am.split('## 항목')[0],
                     str({r['title'][:12]: (sec_of.get(r['id']), who(r)) for r in act if sec_of.get(r['id']) != who(r)})[:160]))
     # ---- 항목 번호: 안내 문구·판정 등급을 바꿔도 같은 번호(사용자의 "보지 않기"가 업데이트 뒤에도 유지)
     wd = os.path.join(WORK, 'wording')
