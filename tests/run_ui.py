@@ -191,6 +191,57 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U42', '진단서의 선택 할 일은 단추로 진단서의 그 자리를 열고, 확인한 것도 함께 보임', da === 'concl' && vis('#h-checks'), da);
     await show(P([R(1, 1)], { unread: ['~/a', '~/b', '~/c', '~/d'] }), {}); const n43 = document.querySelectorAll('#dg-todo li').length; const b43 = document.querySelector('#h-rest [data-all]'); if (b43) b43.click();
     ok('U43', '목록에 없는 할 일(읽지 못한 파일 등)이 셋을 넘으면 그 자리에서 펼쳐 모두 볼 수 있음', n43 === 3 && document.querySelectorAll('#dg-todo li').length === 5, [n43, tx('#h-rest')]);
+    {   // 다시 말한 것(0.10.0)
+    const said = (t, n) => ({ id: 'a' + n, at: `2026-12-0${n}T01:00:00+00:00`, project: 'shop', text: t });
+    const RV = { at: null, asks: 40, new: 40, hints: [said('왜 영어로 답해? <b>굵게</b>', 1), said('또 영어로 답하는데?', 2), said('무슨 말이야?', 3), said('아니 다시', 4)], groups: [] };
+    const G1 = { key: 'k1', title: '영어로 답함', rule: '사람에게 보이는 답은 한국어로 쓴다', scope: 'account', hidden: false, n: 3, said: [said('왜 영어로 답해?', 1), said('또 영어로', 2), said('계속 영어네', 3)], added: null, file: null, after: 0, checked: 0 };
+    const G2 = { ...G1, key: 'k2', title: '확인을 빠뜨림', rule: 'PR을 올리면 병합되는지 확인한다', n: 2, scope: 'project' };
+    const RPLAN = { ok: true, canRun: true, claude: '/c/claude', n: 40, later: 0, chars: 5000, est_tokens: 28000, text: '보낼 글 <그대로>', projects: [{ name: 'shop', n: 30 }, { name: 'secret', n: 10 }] };
+    let rv = null; const rops = () => calls.filter((c) => c[0] === 'repeats').map((c) => c.slice(1));
+    const $t = (q) => document.querySelector(q).textContent;
+    const vis = (q) => { const e = document.querySelector(q); return !!e && e.checkVisibility(); };
+    over.repeatsView = async () => rv;
+    await load(); go('repeats');
+    ok('U47', '다시 말한 것: 모은 적이 없으면 "지금 검사"를 하라고 하고 보낼 단추·홈 줄·메뉴 수가 없음', /지금 검사/.test($t('#rp-top')) && !vis('#rp-plan') && document.querySelector('#h-rp').hidden && document.querySelector('#nav-rp').hidden, $t('#rp-top'));
+    rv = RV; await load(); go('repeats');
+    ok('U48', '묶기 전: "어림"이라 밝히고 후보를 보이며(셋 뒤는 접음), 친 말 속 태그는 글자로 보임', /4개/.test($t('#rp-top')) && /어림/.test($t('#rp-top')) && document.querySelectorAll('#rp-top > blockquote').length === 3 && !document.querySelector('#rp-top blockquote b') && $t('#rp-top').includes('<b>굵게</b>') && vis('#rp-plan'), $t('#rp-top'));
+    go('home');
+    ok('U49', '홈에 한 줄이 생기고 누르면 그 화면으로', vis('#h-rp') && (document.querySelector('#h-rp [data-rp]').click(), document.querySelector('#repeats').classList.contains('on')), $t('#h-rp'));
+    calls.length = 0; over.repeats = async (op) => (op === 'plan' ? RPLAN : { ok: true, view: rv });
+    document.querySelector('#rp-plan').click(); await tick();
+    const sh = $t('#rp-sheet');
+    ok('U50', '보내기 전 창: 몇 개를 보내는지·안 보내는 것·사용량·보낼 글 그대로가 보이고, 아직 보내지 않음', vis('#rp-sheet') && /40개/.test(sh) && /안 보내는 것/.test(sh) && /약 3만 토큰/.test(sh) && $t('#rp-text') === '보낼 글 <그대로>' && rops().every((c) => c[0] === 'plan') && !dis('#rp-yes'), { sh, r: rops() });
+    document.querySelector('#rp-projects input[data-p=secret]').click(); await tick();
+    ok('U51', '프로젝트 체크를 끄면 뺀 채로 계획을 다시 세우고 체크도 꺼진 채', JSON.stringify(rops().pop()) === '["plan",["secret"]]' && !document.querySelector('#rp-projects input[data-p=secret]').checked && vis('#rp-sheet'), rops());
+    calls.length = 0; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await tick();
+    ok('U52', 'Esc는 닫고 동의를 지우며 보내지 않음', !vis('#rp-sheet') && calls.some((c) => c[0] === 'diagPlanClear') && !rops().length && dis('#rp-yes'), calls);
+    over.repeats = async (op) => (op === 'plan' ? { ...RPLAN, canRun: false, claude: null, claude_error: 'claude 명령을 찾지 못했습니다.' } : { ok: true, view: rv });
+    document.querySelector('#rp-plan').click(); await tick();
+    ok('U53', 'claude가 없으면 까닭을 말하고 보내기를 잠금', /찾지 못했습니다/.test($t('#rp-note')) && dis('#rp-yes')); document.querySelector('#rp-no').click();
+    over.repeats = (op) => (op === 'plan' ? Promise.resolve(RPLAN) : hold('rp'));
+    document.querySelector('#rp-plan').click(); await tick(); calls.length = 0; document.querySelector('#rp-yes').click(); await tick();
+    const mid = [every(true), vis('#rp-cancel'), dis('#rp-plan')];
+    gate.rp.ok({ ok: true, view: { ...RV, at: '2026-12-05T00:00:00+00:00', new: 0, hints: [], groups: [G1, G2] } }); await tick();
+    const cards = [...document.querySelectorAll('.rp')];
+    ok('U54', '동의하면 한 번 보내고, 도는 동안 다른 단추를 잠그고 멈추기를 보이며, 끝나면 묶음마다 횟수·친 말·규칙이 보임', mid.every(Boolean) && rops().length === 1 && rops()[0][0] === 'run' && cards.length === 2 && /3번/.test(cards[0].textContent) && cards[0].querySelector('.rule').textContent === G1.rule && /아직 규칙으로 넣지 않았습니다/.test(cards[0].textContent) && every(false) && !vis('#rp-cancel') && $t('#nav-rp') === '2', { mid, r: rops(), n: cards.length });
+    calls.length = 0; over.copy = async () => true; cards[0].querySelector('[data-op=ask]').click(); cards[1].querySelector('[data-op=rule]').click(); await tick();
+    const cp = calls.filter((c) => c[0] === 'copy').map((c) => c[1]);
+    ok('U55', '복사: 맡길 말에는 넣을 파일·"바꾸기 전에 보여 줘"·규칙이 들고, 규칙만 복사는 그 한 줄', cp.length === 2 && cp[0].includes('~/.claude/CLAUDE.md') && cp[0].includes('바꾸기 전에') && cp[0].includes(G1.rule) && cp[1] === `- ${G2.rule}`, cp);
+    const st = async (x) => { rv = { ...RV, at: '2026-12-05T00:00:00+00:00', groups: [{ ...G1, added: '2026-12-06T00:00:00+00:00', file: '/h/CLAUDE.md', ...x }] }; await load(); return [$t('.rp .st'), document.querySelector('#nav-rp').hidden, !!document.querySelector('.rp [data-op=ask]')]; };
+    const s1 = await st({}), s2 = await st({ checked: 12 }), s3 = await st({ checked: 12, after: 2 });
+    ok('U56', '규칙을 넣은 뒤: 확인 전에는 지켜진다고 하지 않고, 확인한 수와 함께 말하며, 또 말했으면 할 일로 남음', /며칠 쓴 뒤/.test(s1[0]) && !/나오지 않았/.test(s1[0]) && /12개에서는 다시 나오지 않았/.test(s2[0]) && s2[1] && !s2[2] && s3[2] && /2번 다시 말했습니다/.test(s3[0]) && !s3[1], { s1, s2, s3 });
+    over.repeats = async () => ({ ok: false, planChanged: true, error: 'x' });
+    await rpRun(); const noPlan = !vis('#rp-sheet');
+    over.repeats = async (op) => (op === 'plan' ? RPLAN : { ok: false, planChanged: true });
+    await rpRun();
+    ok('U57', '보내려는 사이 말이 바뀌면 까닭과 함께 새 계획을 보임(저절로 보내지 않음)', noPlan && vis('#rp-sheet') && /보내지 않았습니다/.test($t('#rp-note')), $t('#rp-note'));
+    document.querySelector('#rp-no').click();
+    rv = { ...RV, at: '2026-12-05T00:00:00+00:00', new: 0, hints: [], groups: [{ ...G1, hidden: true }] }; await load(); go('repeats');
+    ok('U58', '숨긴 묶음은 목록·메뉴 수·홈에서 빠지고 "숨긴 것"에서 되돌림', !document.querySelector('.rp') && document.querySelector('#nav-rp').hidden && document.querySelector('#h-rp').hidden && !document.querySelector('#rp-hidden').hidden && !!document.querySelector('#rp-hidden-list button'));
+    delete over.repeats; calls.length = 0; over.scan = async () => ({ ok: true }); over.diagRun = async () => ({ ok: true });
+    await scan(); const r1 = rops(); calls.length = 0; over.diagRun = async () => ({ ok: false, cancelled: true }); await scan();
+    ok('U59', '"지금 검사"가 끝나면 모으기만 하고(보내지 않음), 사람이 멈추면 모으지도 않음', JSON.stringify(r1) === '[["refresh"]]' && !rops().length, r1);
+    }
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -219,7 +270,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 40 else 1
+    return 0 if n == len(rs) >= 59 else 1
 
 
 if __name__ == '__main__':

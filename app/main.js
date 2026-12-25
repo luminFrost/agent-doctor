@@ -15,6 +15,9 @@ const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agen
 const DIAGS = path.join(DATA, 'diagnoses');  // 진단서: 폴더마다 result.json(엔진 결과)·index.html(진단서)·meta.json(화면에 보일 요약)
 const DIAG_ENGINE = path.join(path.dirname(ENGINE), 'diagnose.py');
 const DIAG_REPORT = path.join(path.dirname(ENGINE), 'report.py');
+const RP_ENGINE = path.join(path.dirname(ENGINE), 'repeats.py');
+const RP_STORE = path.join(DATA, 'repeats.json');       // 다시 말한 것: 모은 말과 묶음(이 PC에만)
+const RP_VIEW = path.join(DATA, 'repeats-view.json');   // 화면에 보일 마지막 결과(앱을 켤 때 프로젝트 폴더를 다시 읽지 않게)
 let win = null;
 let child = null;
 let spawnCount = 0;  // 앱 시험: 엔진을 몇 번 띄웠는지
@@ -338,7 +341,42 @@ ipcMain.handle('diag-share', withLock(async (_e, op) => {
   if (op !== 'info') return { ok: false, error: '모르는 요청' };
   return s0;
 }));
-ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; return true; });  // 계획 창에서 취소하면 동의도 지운다
+// ---------- 다시 말한 것: refresh(모으기, 밖으로 안 보냄) · plan(무엇을 보낼지) · run(동의한 계획대로 Claude에게 보냄) · hide/show
+ipcMain.handle('repeats-view', () => readJSON(RP_VIEW, null));
+ipcMain.handle('repeats', withLock(async (_e, op, arg) => {
+  if (!['refresh', 'plan', 'run', 'hide', 'show'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
+  diagCancelled = false;
+  const args = [RP_ENGINE, '--watch-stdin', '--store', RP_STORE, ...untilArgs()];
+  let exclude = [];
+  if (op === 'plan') {
+    exclude = Array.isArray(arg) ? arg.filter((x) => typeof x === 'string') : [];
+    args.push('--plan-json', ...exclude.map((x) => `--exclude=${x}`));
+  } else if (op === 'run') {
+    const consent = planShown.repeats;
+    if (!consent) return { ok: false, error: '계획을 먼저 보고 동의해야 합니다' };
+    delete planShown.repeats;   // 동의 한 번에 실행 한 번
+    if (Date.now() - consent.at > CONSENT_MS) return { ok: false, expired: true, error: '계획을 본 지 시간이 지나 보내지 않았습니다. 계획을 다시 보세요' };
+    args.push('--run', '--yes', '--expect', consent.digest, ...consent.exclude.map((x) => `--exclude=${x}`));
+  } else if (op !== 'refresh') args.push(`--${op}=${String(arg)}`);
+  fs.mkdirSync(DATA, { recursive: true });
+  const env = await engineEnv();
+  if (diagCancelled) return { ok: false, cancelled: true };
+  const r = await runPy(args, env);
+  if (diagCancelled) return { ok: false, cancelled: true };
+  if (r.code !== 0) return { ok: false, planChanged: r.code === 3, error: errLine(r.err, r.code) };
+  let v;
+  try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  if (op === 'plan') {
+    const canRun = !!v.claude && v.n > 0;
+    if (canRun) planShown.repeats = { digest: v.digest, at: Date.now(), exclude }; else delete planShown.repeats;
+    return { ok: true, canRun, ...v };
+  }
+  writeJSON(RP_VIEW, v);
+  try { fs.chmodSync(RP_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
+  return { ok: true, view: v };
+}));
+ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; delete planShown.repeats; return true; });  // 계획 창에서 취소하면 동의도 지운다
 ipcMain.handle('diag-open', (_e, anchor) => {
   const d = lastDiag();
   if (!d) return false;
@@ -1517,6 +1555,35 @@ async function selftest(outFile) {
     const newest = path.basename((state().diag || {}).dir || '');
     ok('D30', '진단서 폴더 이름은 밀리초 시각 + 고유 꼬리(같은 초에 다시 만들어도 겹치지 않음)', /^\d{4}-\d\d-\d\d-\d\d-\d\d-\d\d-\d{3}-[A-Za-z0-9]{6}$/.test(newest), newest);
     ok('D24', '진단서는 최근 10개만 남기고 오래된 것부터 지움(방금 만든 것은 남음)', left.length === 10 && left.includes(newest) && !left.includes('1999-01-01-00-00-00-000-old'), `${left.length}개 · ${newest}`);
+    await js('document.querySelector(".side a[data-s=home]").click()');
+    // 다시 말한 것: 검사가 모은 것 → 계획 → 동의 → 묶음 → 규칙을 넣으면 알아봄(가짜 claude)
+    process.env.AD_CLAUDE = path.join(path.dirname(process.env.FAKE_CLAUDE_LOG), 'fakeclaude');
+    const cE = calls().length;
+    const homeRP = process.env.CA_ENGINE_HOME || app.getPath('home');
+    const logE = path.join(homeRP, '.claude', 'projects', '-repeats-test', 'e.jsonl');   // 되풀이한 말 두 마디(이 시험 뒤에 지움)
+    const atE = Date.parse(process.env.CA_UNTIL || new Date().toISOString()) - 3600e3;
+    fs.mkdirSync(path.dirname(logE), { recursive: true });
+    fs.writeFileSync(logE, ['왜 영어로 답해?', '또 영어로 답하는데?'].map((t, i) => JSON.stringify({ type: 'user', timestamp: new Date(atE + i * 1000).toISOString(), cwd: homeRP, origin: { kind: 'human' }, message: { role: 'user', content: t } })).join('\n') + '\n');
+    const rf = await js('window.api.repeats("refresh")');
+    await js('load().then(() => go("repeats"))');
+    const v0 = rf.view || {};
+    ok('E01', '다시 말한 것: 모으기는 claude를 부르지 않고, 모은 말의 수가 화면에 보이며, 저장 파일은 나만 읽음', rf.ok && v0.asks >= 2 && calls().length === cE && (await js('document.querySelector("#rp-top").textContent')).includes(`친 말 ${v0.asks}개`) && [RP_STORE, RP_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600), JSON.stringify(rf).slice(0, 300));
+    const noAsk = await js('window.api.repeats("run")');
+    await js('document.querySelector("#rp-plan").click()');
+    const shE = await wait('!document.querySelector("#rp-sheet").hidden', 60000);
+    const sentE = await js('document.querySelector("#rp-text").textContent');
+    ok('E02', '계획을 보지 않고 보내라는 요청은 거절, 계획 창에는 보낼 글이 그대로 보이고 홈 경로가 없으며 아직 claude를 부르지 않음', noAsk.ok === false && !noAsk.busy && shE && sentE.includes('\n말:\n') && !/\/Users\/\w/.test(sentE) && calls().length === cE, JSON.stringify(noAsk));
+    await js('document.querySelector("#rp-yes").click()');
+    const doneE = await wait('document.querySelectorAll(".rp").length === 1', 60000);
+    const again2 = await js('window.api.repeats("run")');
+    ok('E03', '동의하면 claude를 한 번 부르고 묶음과 규칙이 보임, 같은 동의로 다시 보내지 못함', doneE && calls().length === cE + 1 && (await js('document.querySelector(".rp .rule").textContent')) === '가짜 규칙 한 줄을 지킨다' && again2.ok === false && !again2.busy, `${calls().length - cE} ${await js('document.querySelector("#rp-msg").textContent')}`);
+    const mdE = path.join(homeRP, '.claude', 'CLAUDE.md');
+    const mdWas = fs.existsSync(mdE) ? fs.readFileSync(mdE, 'utf8') : null;
+    fs.writeFileSync(mdE, `${mdWas || ''}\n- 가짜 규칙 한 줄을 지킨다.\n`);
+    const rf2 = await js('window.api.repeats("refresh")');
+    if (mdWas === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdWas);
+    fs.rmSync(path.dirname(logE), { recursive: true, force: true });
+    ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
     ok('D25', '홈 안내: 밖으로 보내지 않음, 인터넷은 업데이트·문제 알리기와 동의한 내용 분석·실측 때만(앞뒤가 어긋나지 않음)', priv.includes('밖으로 보내지 않습니다') && priv.includes('동의할 때') && !priv.includes('누를 때만 인터넷을 씁니다'), priv);

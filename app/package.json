@@ -1,7 +1,7 @@
 {
   "name": "agent-doctor-app",
   "productName": "Agent Doctor",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "AI 설정 진단 — Claude Code 설정·문서 점검 앱",
   "main": "main.js",
   "private": true,
@@ -41,6 +41,10 @@
       {
         "from": "../report.py",
         "to": "engine/report.py"
+      },
+      {
+        "from": "../repeats.py",
+        "to": "engine/repeats.py"
       }
     ],
     "mac": {

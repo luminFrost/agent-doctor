@@ -16,6 +16,7 @@ const fmtNow = (s) => {
 };
 const nf = (n) => Number(n || 0).toLocaleString('ko-KR');
 let S = null;          // 앱 상태(main.js state())
+let RP = null;         // 다시 말한 것(repeats.py view)
 let filter = 'all';
 
 let scanning = false;  // "지금 검사"가 도는 동안(메뉴 "검사 중"은 이때만)
@@ -34,6 +35,9 @@ function drawNav() {
   $('#nav-n').hidden = !n;
   $('#nav-n').textContent = nf(n);
   $('#nav-n').className = v && v.red ? 'c hot' : 'c';
+  const rp = rpOpen().length;
+  $('#nav-rp').hidden = !rp;
+  $('#nav-rp').textContent = nf(rp);
   const h = ignoredIds().length;
   $('#nav-ig').hidden = !h;
   $('#nav-ig').textContent = nf(h);
@@ -65,11 +69,13 @@ function toast(msg) {
 
 async function load() {
   S = await window.api.state();
+  RP = await window.api.repeatsView().catch(() => null);
+  if (!RP || !Array.isArray(RP.groups)) RP = null;
   if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   drawLock();
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
-  renderHome(); renderRows(); renderHistory(); renderIgnore(); renderSettings(); drawNav();
+  renderHome(); renderRows(); renderHistory(); renderIgnore(); renderSettings(); renderRepeats(); drawNav();
 }
 
 // ---------- 낱말 풀이: 홈 "더 보기"의 목록 하나가 원본이고, 점선 낱말을 누르면 그 자리에서 보인다
@@ -162,6 +168,7 @@ function renderHome() {
   const MARK = { '✓': 'ok', '?': 'unk', '!': 'unk', '·': 'inf' };
   $('#h-checks').hidden = !ck.length;
   $('#h-checks').innerHTML = ck.map((x) => lineHtml(x.m, MARK[x.m], x, x.go ? '<button class="btn g" data-gray>참고 보기</button>' : '')).join('');
+  renderHomeRepeats();
   const nx = p ? window.Verdict.nextCheck(p, Date.now()) : null;
   $('#h-next').hidden = !nx || !(nx.due || v.level === 'ok');
   $('#h-next').textContent = nx ? nx.text : '';
@@ -441,12 +448,13 @@ window.api.onProgress((p) => {
 });
 
 // 검사·진단은 한 번에 하나: 도는 동안 아래 단추를 모두 여기서만 잠그고 푼다(사람 결정 2026-12-24)
-const LOCK_BTNS = ['#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share'];
+const LOCK_BTNS = ['#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
 let locked = false;
 let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
 function drawLock() {
   $('#cancel-btn').disabled = !locked;   // 멈추기는 검사나 진단서 만들기가 도는 동안만
-  LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#dg-remake' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk); });
+  LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#dg-remake' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk) || (b === '#rp-yes' && !rpOk); });
+  $('#rp-cancel').hidden = !rpBusy;
 }
 function lockBtns(on) { locked = on; drawLock(); }
 async function scan() {
@@ -481,6 +489,8 @@ async function scanSteps() {
   let d;
   try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
   row.lastElementChild.textContent = d && d.ok ? '✓ 끝남' : '못 함';
+  const stopped = d && d.cancelled;
+  if (!stopped) await window.api.repeats('refresh').catch(() => null);   // 다시 말한 것 모으기(밖으로 안 보냄). 못 해도 검사 결과는 그대로
   if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? DIAG_STOP : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
   allTasks = false;
   current = null;   // 열려 있던 해결 방법도 새 결과로 다시 그린다(옛 줄 수가 남지 않게)
@@ -632,7 +642,106 @@ function renderClaude(c) {
 $('#claude-pick').onclick = async () => renderClaude(await window.api.claudePick());
 $('#claude-auto').onclick = async () => renderClaude(await window.api.claudeAuto());
 $$('.side a[data-s=settings]').forEach((a) => a.addEventListener('click', async () => renderClaude(await window.api.claudeInfo())));
-function closePlan() { $('#dg-plan').hidden = true; planOk = false; drawLock(); window.api.diagPlanClear(); }
+function closePlan() { $('#dg-plan').hidden = true; $('#rp-sheet').hidden = true; planOk = false; rpOk = false; drawLock(); window.api.diagPlanClear(); }
 $('#dg-no').onclick = () => { if (planKind === 'review') planExclude = []; closePlan(); };   // 실측 계획을 취소한 것은 뺀 문서와 상관없음
+
+// ---------- 다시 말한 것: 되풀이한 지적 → 규칙 한 줄 → 넣은 뒤 지켜지는지
+let rpOk = false;      // 지금 보이는 계획으로 보낼 수 있나
+let rpBusy = false;
+let rpExclude = [];    // 사람이 뺀 프로젝트
+const rpShown = () => (RP ? RP.groups.filter((g) => !g.hidden) : []);
+const rpOpen = () => rpShown().filter((g) => !g.added || g.after);   // 아직 할 일이 남은 묶음
+const rpWhere = (g) => (g.scope === 'project' ? '그 프로젝트의 CLAUDE.md' : '~/.claude/CLAUDE.md');
+const rpAsk = (g) => `${rpWhere(g)}에 다음 규칙 한 줄을 넣어 줘. 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n- ${g.rule}`;
+const rpState = (g) => (!g.added ? ['', `아직 규칙으로 넣지 않았습니다. 넣을 곳: ${rpWhere(g)}`]
+  : g.after ? ['bad', `규칙을 넣은 뒤에도 ${nf(g.after)}번 다시 말했습니다. 규칙을 더 분명하게 고치거나 훅으로 막는 것을 생각해 보세요.`]
+    : g.checked ? ['good', `규칙을 넣은 뒤 친 말 ${nf(g.checked)}개에서는 다시 나오지 않았습니다.`]
+      : ['', '규칙을 넣었습니다. 며칠 쓴 뒤 새로 친 말을 묶어 보면 지켜지는지 알 수 있습니다.']);
+const rpDay = (iso) => fmtNow(localStamp(iso)).split(' ').slice(0, 2).join(' ');
+const rpQuote = (a) => `<blockquote>${esc(a.text)} <span class="muted small">${esc(rpDay(a.at))} · ${esc(a.project)}</span></blockquote>`;
+function renderHomeRepeats() {
+  const g = rpOpen();
+  const n = RP && !RP.at ? RP.hints.length : 0;
+  $('#h-rp').hidden = !(g.length || n >= 2);
+  $('#h-rp').innerHTML = g.length
+    ? lineHtml('↻', '', { t: `Claude에게 되풀이해 말한 것 ${nf(g.length)}가지`, why: `“${g[0].title}” ${nf(g[0].n)}번${g.length > 1 ? ' 등' : ''}. 규칙 한 줄로 넣으면 또 말하지 않아도 됩니다` }, '<button class="btn g" data-rp>규칙 보기</button>')
+    : n >= 2 ? lineHtml('↻', '', { t: '같은 말을 되풀이하고 있는지 볼 수 있습니다', why: `다시 시킨 말처럼 보이는 것이 ${nf(n)}개 있습니다(어림)` }, '<button class="btn g" data-rp>보기</button>') : '';
+}
+$('#h-rp').addEventListener('click', (e) => { if (e.target.closest('[data-rp]')) go('repeats'); });
+function renderRepeats() {
+  const gs = rpShown();
+  const top = $('#rp-top');
+  if (!RP) top.innerHTML = '<div class="note">아직 모은 말이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 모읍니다.</div>';
+  else if (!RP.at) {
+    const h = RP.hints;
+    top.innerHTML = `<div class="note"><b>최근 친 말 ${nf(RP.asks)}개 가운데 다시 시킨 말처럼 보이는 것이 ${nf(h.length)}개입니다.</b><br>낱말로 찾은 어림이라 빠지거나 잘못 든 것이 있습니다. 뜻이 같은 것끼리 정확히 묶고 규칙으로 만들려면 친 말을 Claude에게 한 번 보내야 합니다.</div>`
+      + h.slice(0, 3).map(rpQuote).join('') + (h.length > 3 ? `<details><summary>나머지 ${nf(h.length - 3)}개 보기</summary>${h.slice(3).map(rpQuote).join('')}</details>` : '');
+  } else {
+    top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 묶음${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
+  }
+  $('#rp-list').innerHTML = gs.map((g) => {
+    const [cls, txt] = rpState(g);
+    const said = g.said.slice().reverse();
+    return `<article class="rp" data-key="${esc(g.key)}"><h3>${esc(g.title)}<span class="muted">${nf(g.n)}번</span></h3>${said.slice(0, 2).map(rpQuote).join('')}`
+      + (said.length > 2 ? `<details><summary>나머지 ${nf(said.length - 2)}개 보기</summary>${said.slice(2).map(rpQuote).join('')}</details>` : '')
+      + `<div class="rule">${esc(g.rule)}</div><div class="st ${cls}">${esc(txt)}</div>`
+      + `<div class="row">${g.added && !g.after ? '' : '<button class="btn" data-op="ask">Claude에게 맡길 말 복사</button>'}<button class="btn g" data-op="rule">규칙만 복사</button>${g.file ? '<button class="btn g" data-op="file">규칙 파일 열기</button>' : ''}<button class="btn g" data-op="hide">숨기기</button></div></article>`;
+  }).join('');
+  const hid = RP ? RP.groups.filter((g) => g.hidden) : [];
+  $('#rp-hidden').hidden = !hid.length;
+  $('#rp-hidden-list').innerHTML = hid.map((g) => `<li>${esc(g.title)} <button class="btn g" data-key="${esc(g.key)}">되돌리기</button></li>`).join('');
+  $('#rp-plan').hidden = !RP || !RP.new;
+  $('#rp-plan').textContent = RP && RP.at ? '새로 친 말도 묶기(보낼 것 먼저 확인)' : '묶어 보기(보낼 것 먼저 확인)';
+}
+async function rpCall(op, arg, msg) {
+  rpBusy = true; lockBtns(true);
+  if (msg) $('#rp-msg').textContent = msg;
+  try { return await window.api.repeats(op, arg); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } finally { rpBusy = false; lockBtns(false); }
+}
+const rpFail = (r) => (r.busy ? '검사나 진단이 실행 중입니다. 끝난 뒤 다시 누르세요.' : r.cancelled ? '멈췄습니다. 묶음은 바뀌지 않았습니다.' : r.error || '알 수 없는 오류');
+function rpTake(r) { if (r && r.ok && r.view) RP = r.view; renderRepeats(); renderHome(); drawNav(); }
+async function rpPlan(note) {
+  $('#rp-sheet').hidden = true;
+  const p = await rpCall('plan', rpExclude, '보낼 것을 세는 중…');
+  $('#rp-msg').textContent = p.ok ? '' : rpFail(p);
+  if (!p.ok) return;
+  rpOk = !!p.canRun;
+  const why = !p.n ? '보낼 말이 없습니다. 프로젝트를 하나 이상 체크하세요.' : !p.claude ? `${p.claude_error} 그래서 지금은 보낼 수 없습니다.` : note || '';
+  $('#rp-note').hidden = !why;
+  $('#rp-note').textContent = why;
+  $('#rp-rows').innerHTML = [['보내는 것', `내가 Claude Code에 친 말 ${nf(p.n)}개(설명을 더해 약 ${nf(p.chars)}자). Claude Code를 쓸 때와 같은 길로 Claude(Anthropic)에 갑니다`],
+    ['안 보내는 것', 'Claude의 답, 파일 내용, 붙여 넣은 글, 프로젝트 이름(친 말 속에 적은 것은 남습니다). 키·비밀번호·이메일·전화번호처럼 보이는 글자는 가리지만 다 막지는 못하니 아래에서 확인하세요'],
+    ['사용량', `${fmtTok(p.est_tokens)}(어림). Claude를 한 번 부릅니다`], ['받는 것', '되풀이한 말의 묶음과 규칙 한 줄. 파일은 바꾸지 않습니다'],
+    ...(p.later ? [['다음에', `너무 많아 오래된 말 ${nf(p.later)}개는 이번에 보내지 않습니다`]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+  $('#rp-projects').innerHTML = p.projects.map((x) => `<li><label><input type="checkbox" data-p="${esc(x.name)}"${rpExclude.includes(x.name) ? '' : ' checked'}> ${esc(x.name)} <span class="muted small">${nf(x.n)}개</span></label></li>`).join('');
+  $$('#rp-projects input').forEach((c) => (c.onchange = () => { rpExclude = $$('#rp-projects input').filter((x) => !x.checked).map((x) => x.dataset.p); rpPlan(); }));
+  $('#rp-text').textContent = p.text;
+  drawLock();
+  $('#rp-sheet').hidden = false;
+}
+async function rpRun() {
+  $('#rp-sheet').hidden = true;
+  rpOk = false;
+  const r = await rpCall('run', null, 'Claude가 뜻이 같은 말을 묶는 중입니다. 몇 분 걸릴 수 있습니다…');
+  if (r.planChanged) { await rpPlan('그사이 새로 친 말이 있어 보내지 않았습니다. 바뀐 내용을 다시 확인하세요.'); return; }
+  $('#rp-msg').textContent = r.ok ? '묶었습니다.' : `묶지 못했습니다: ${rpFail(r)}`;
+  if (r.ok) { rpExclude = []; rpTake(r); }
+}
+$('#rp-plan').onclick = () => rpPlan();
+$('#rp-yes').onclick = rpRun;
+$('#rp-no').onclick = () => { rpExclude = []; closePlan(); };
+$('#rp-cancel').onclick = () => window.api.diagCancel();
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#rp-sheet').hidden) $('#rp-no').click(); });
+$('#rp-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-op]');
+  if (!b) return;
+  const g = RP.groups.find((x) => x.key === b.closest('.rp').dataset.key);
+  const op = b.dataset.op;
+  if (op === 'hide') { const r = await rpCall('hide', g.key); $('#rp-msg').textContent = r.ok ? '숨겼습니다. 아래 "숨긴 것"에서 되돌릴 수 있습니다.' : rpFail(r); rpTake(r); return; }
+  if (op === 'file') { const x = await window.api.openPath(g.file); if (!x.ok) $('#rp-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); return; }
+  const ok = await window.api.copy(op === 'ask' ? rpAsk(g) : `- ${g.rule}`).catch(() => false);
+  $('#rp-msg').textContent = !ok ? COPY_FAIL : op === 'ask' ? '복사했습니다. Claude Code에 붙여 넣으세요. 넣은 뒤 다시 검사하면 지켜지는지 세기 시작합니다.' : `복사했습니다. ${rpWhere(g)}에 붙여 넣으세요.`;
+});
+$('#rp-hidden-list').addEventListener('click', async (e) => { const b = e.target.closest('[data-key]'); if (b) rpTake(await rpCall('show', b.dataset.key)); });
 
 load();
