@@ -23,7 +23,7 @@ jobs:
       - name: 정답 시험 (최신 파이썬)
         run: python3 tests/run_golden.py
       - name: 다시 말한 것 시험
-        run: /usr/bin/python3 tests/run_repeats.py && /usr/bin/python3 tests/run_gains.py
+        run: /usr/bin/python3 tests/run_repeats.py && /usr/bin/python3 tests/run_gains.py && /usr/bin/python3 tests/run_worklog.py
       - name: 결론·전후 비교 시험
         run: node tests/verdict_test.cjs
       - name: 설치판 시험

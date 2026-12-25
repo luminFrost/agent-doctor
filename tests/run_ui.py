@@ -274,11 +274,39 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U69', '규칙으로 넣은 말도 "고친 뒤"에 함께 보임', /규칙 넣음: 영어로 답함/.test($t('#gn-changes')) && /12개에서는 다시 나오지 않았/.test($t('#gn-changes')), $t('#gn-changes'));
     gv = { ...GV, act: 0, lost: 0, causes: [] }; await load(); const z1 = $t('#gn-top'); gv = { ...GV, lost: 20, causes: [] }; await load();
     ok('U70', '일한 기록이 없으면 0%라 하지 않고, 거의 없으면 없다고 함', /잴 것이 없습니다/.test(z1) && !/NaN|%/.test(z1) && /거의 없습니다/.test($t('#gn-top')) && /1% 미만/.test($t('#gn-top')) && document.querySelector('#h-gn').hidden, { z1, z: $t('#gn-top') });
-    delete over.gains; gv = null;
+    delete over.gains; gv = null; rv = null;
+    // 이번 주 한 일
+    let kv = null; over.workView = async () => kv; await load(); go('work');
+    ok('U72', '이번 주 한 일: 모은 적이 없으면 모으라고 하고 보고 글·홈 줄·"내가 얻는 것" 칸이 없음', /아직 모은 것이 없습니다/.test($t('#wk-top')) && !vis('#wk-out') && document.querySelector('#h-gain').hidden && $t('#wk-again') === '모으기', $t('#wk-top'));
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
+    const off = (new Date().getDay() + 6) % 7, D1 = (t, n) => ({ t, n, day: ago(0) });
+    const PJ = (o) => ({ key: 'k1', name: 'shop', act: 7200, me: true, done: [], doing: [], rel: [], ...o });
+    const WT = { id: 'this', first: ago(off), last: ago(0), act: 9000, no_me: ['nomail'], projects: [PJ({ done: [D1('나중 <b>일</b>', 12), D1('먼저 한 일', null)], rel: ['v2', 'v1'], doing: [{ t: '남은 커밋', day: ago(0) }] }), PJ({ key: 'k2', name: 'secret', done: [D1('비밀 일', 3)] })], talks: [{ t: '기획서 정리', act: 1800 }] };
+    const WL = { id: 'last', first: ago(off + 7), last: ago(off + 1), act: 0, no_me: [], projects: [PJ({ done: [D1('지난주 일', 1)] })], talks: [] };
+    const KV = { at: new Date().toISOString(), weeks: [WT, WL] }; kv = KV; await load(); go('work');
+    const txt = () => document.querySelector('#wk-text').value;
+    ok('U73', '끝낸 일·내보낸 버전·시간을 보이고, 글은 먼저 한 것부터, 일한 시간·기본 브랜치에 없는 커밋은 글에 넣지 않으며 태그는 글자로', /끝낸 일 3건, 내보낸 버전 2개/.test($t('#wk-top')) && /2시간 30분/.test($t('#wk-top')) && /nomail/.test($t('#wk-top')) && txt().includes('[shop]\n- 먼저 한 일\n- 나중 <b>일</b> (#12)\n- 내보낸 버전: v1, v2') && txt().includes('- 기획서 정리') && !/시간|남은 커밋/.test(txt()) && !document.querySelector('#wk-list li b') && /남은 커밋/.test($t('#wk-list')), txt());
+    const cb = document.querySelector('#wk-list input[data-key=k2]'); cb.checked = false; cb.dispatchEvent(new Event('change', { bubbles: true }));
+    const t74 = txt(); document.querySelector('#wk-tabs [data-w=last]').click(); const l74 = txt(); document.querySelector('#wk-tabs [data-w=this]').click();
+    ok('U74', '뺀 저장소는 글에서 빠지고 주를 바꿔도 빠진 채, 지난주를 고르면 지난주 글', !/secret|비밀/.test(t74) && /먼저 한 일/.test(t74) && /지난주 일/.test(l74) && !/먼저 한 일/.test(l74) && !/secret/.test(txt()), { t74, l74 });
+    calls.length = 0; document.querySelector('#wk-text').value = '고친 글'; over.copy = async () => true; document.querySelector('#wk-copy').click(); await tick(); const c75 = (calls.find((c) => c[0] === 'copy') || [])[1], m75 = $t('#wk-msg'); over.copy = async () => false; document.querySelector('#wk-copy').click(); await tick();
+    ok('U75', '사람이 고친 글 그대로 복사하고, 실패하면 실패라고 함', c75 === '고친 글' && /복사했습니다/.test(m75) && /복사하지 못했습니다/.test($t('#wk-msg')), [c75, m75, $t('#wk-msg')]);
+    const pos = () => document.querySelector('#h-gain').compareDocumentPosition(document.querySelector('#h-title')) & Node.DOCUMENT_POSITION_FOLLOWING ? '위' : '아래';
+    const st76 = base.state; await show(P([R(1, 1)]), {}); const o76 = [pos(), vis('#h-gain'), $t('#h-wk')]; await show(P([R(1, 0)]), {}); const r76 = [pos(), vis('#h-gain')]; await show(P([R(1, 1)]), {}); const b76 = pos();
+    ok('U76', '홈: "내가 얻는 것"이 점검 결과보다 먼저, 급한 문제가 있을 때만 그 아래로, 다시 위로', o76[0] === '위' && o76[1] && /이번 주 끝낸 일 3건, 내보낸 버전 2개/.test(o76[2]) && r76[0] === '아래' && r76[1] && b76 === '위', { o76, r76, b76 }); base.state = st76;
+    kv = { ...KV, weeks: [{ ...WT, projects: [], talks: [] }, WL] }; await load(); const a77 = $t('#h-wk'); document.querySelector('#h-wk [data-wk]').click(); const g77 = [txt(), document.querySelector('#work').classList.contains('on')];
+    kv = { ...KV, weeks: [{ ...WT, first: ago(off + 7), last: ago(off + 3) }, WL] }; await load(); document.querySelector('#wk-tabs [data-w=this]').click();
+    ok('U77', '이번 주에 아직 없으면 홈은 지난주 것을 지난주라고 말하고 그 글을 엶, 지난주에 모은 것을 "이번 주"라고 하지 않음', /지난주 끝낸 일 1건/.test(a77) && /지난주 일/.test(g77[0]) && g77[1] && document.querySelector('#h-wk').hidden && /다시 모으기/.test($t('#wk-top')), { a77, g77, t: $t('#wk-top') });
+    over.work = () => hold('wk'); document.querySelector('#wk-again').click(); await tick(); const k78 = every(true) && dis('#wk-again'); gate.wk.ok({ ok: false, error: '까닭' }); await tick();
+    ok('U78', '모으는 동안 단추를 잠그고, 실패하면 까닭을 말하며 앞의 결과는 남김', k78 && every(false) && !dis('#wk-again') && /까닭/.test($t('#wk-msg')) && /먼저 한 일/.test(txt()), $t('#wk-msg'));
+    delete over.work; kv = null;
+    calls.length = 0; const st80 = base.state; base.state = () => hold('st'); const p80 = load(); await tick(); const c80 = calls.map((c) => c[0]); base.state = st80; gate.st.ok(await st80()); await p80;
+    ok('U80', '첫 화면이 늦지 않게 저장된 결과를 한꺼번에 읽음(하나를 기다리는 동안 나머지도 읽기 시작)', ['state', 'repeatsView', 'gainsView', 'workView'].every((k) => c80.includes(k)), c80);
     delete over.repeats; calls.length = 0; over.scan = async () => ({ ok: true }); over.diagRun = async () => ({ ok: true });
-    await scan(); const r1 = rops(), r0 = gops(); calls.length = 0; over.diagRun = async () => ({ ok: false, cancelled: true }); await scan();
+    await scan(); const r1 = rops(), r0 = gops(), w1 = calls.filter((c) => c[0] === 'work').length; calls.length = 0; over.diagRun = async () => ({ ok: false, cancelled: true }); await scan();
     ok('U59', '"지금 검사"가 끝나면 모으기만 하고(보내지 않음), 사람이 멈추면 모으지도 않음', JSON.stringify(r1) === '[["refresh"]]' && !rops().length, r1);
     ok('U71', '잃은 시간도 "지금 검사"가 끝날 때만 재고, 멈추면 재지 않음', JSON.stringify(r0) === '[["refresh"]]' && !gops().length, r0);
+    ok('U79', '이번 주 한 일도 "지금 검사"가 끝날 때만 모으고, 멈추면 모으지 않음', w1 === 1 && !calls.some((c) => c[0] === 'work'), w1);
     }
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
@@ -308,7 +336,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 71 else 1
+    return 0 if n == len(rs) >= 80 else 1
 
 
 if __name__ == '__main__':

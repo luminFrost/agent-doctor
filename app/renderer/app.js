@@ -18,6 +18,7 @@ const nf = (n) => Number(n || 0).toLocaleString('ko-KR');
 let S = null;          // 앱 상태(main.js state())
 let GN = null;         // 잃은 시간(gains.py view)
 let RP = null;         // 다시 말한 것(repeats.py view)
+let WK = null;         // 이번 주 한 일(worklog.py report)
 let filter = 'all';
 
 let scanning = false;  // "지금 검사"가 도는 동안(메뉴 "검사 중"은 이때만)
@@ -72,16 +73,15 @@ function toast(msg) {
 }
 
 async function load() {
-  S = await window.api.state();
-  RP = await window.api.repeatsView().catch(() => null);
+  [S, RP, GN, WK] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
   if (!RP || !Array.isArray(RP.groups)) RP = null;
-  GN = await window.api.gainsView().catch(() => null);
   if (!GN || !Array.isArray(GN.causes) || !Array.isArray(GN.changes)) GN = null;
+  if (!WK || !Array.isArray(WK.weeks) || !WK.weeks.every((w) => Array.isArray(w.projects) && Array.isArray(w.talks) && Array.isArray(w.no_me))) WK = null;
   if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   drawLock();
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
-  renderHome(); renderRows(); renderHistory(); renderIgnore(); renderSettings(); renderRepeats(); renderGains(); drawNav();
+  renderHome(); renderRows(); renderHistory(); renderIgnore(); renderSettings(); renderRepeats(); renderGains(); renderWork(); drawNav();
 }
 
 // ---------- 낱말 풀이: 홈 "더 보기"의 목록 하나가 원본이고, 점선 낱말을 누르면 그 자리에서 보인다
@@ -174,8 +174,14 @@ function renderHome() {
   const MARK = { '✓': 'ok', '?': 'unk', '!': 'unk', '·': 'inf' };
   $('#h-checks').hidden = !ck.length;
   $('#h-checks').innerHTML = ck.map((x) => lineHtml(x.m, MARK[x.m], x, x.go ? '<button class="btn g" data-gray>참고 보기</button>' : '')).join('');
+  renderHomeWork();
   renderHomeGains();
   renderHomeRepeats();
+  // 얻는 것이 먼저, 급한 문제가 있을 때만 점검 결과가 먼저(읽는 순서도 같게 자리를 옮긴다)
+  const urgent = !!v && v.level === 'red';
+  $('#h-gain').hidden = ['#h-wk', '#h-gn', '#h-rp'].every((q) => $(q).hidden);
+  $('#h-gain').classList.toggle('low', urgent);
+  if (urgent) $('#h-rest').after($('#h-gain')); else $('#h-title').before($('#h-gain'));
   const nx = p ? window.Verdict.nextCheck(p, Date.now()) : null;
   $('#h-next').hidden = !nx || !(nx.due || v.level === 'ok');
   $('#h-next').textContent = nx ? nx.text : '';
@@ -455,7 +461,7 @@ window.api.onProgress((p) => {
 });
 
 // 검사·진단은 한 번에 하나: 도는 동안 아래 단추를 모두 여기서만 잠그고 푼다(사람 결정 2026-12-24)
-const LOCK_BTNS = ['#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
+const LOCK_BTNS = ['#wk-again', '#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
 let locked = false;
 let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
 function drawLock() {
@@ -497,6 +503,7 @@ async function scanSteps() {
   try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
   row.lastElementChild.textContent = d && d.ok ? '✓ 끝남' : '못 함';
   const stopped = d && d.cancelled;
+  if (!stopped) await window.api.work().catch(() => null);               // 이번 주 한 일 모으기(이 PC 안에서만)
   if (!stopped) await window.api.gains('refresh').catch(() => null);     // 잃은 시간 재기(이 PC 안에서만)
   if (!stopped) await window.api.repeats('refresh').catch(() => null);   // 다시 말한 것 모으기(밖으로 안 보냄). 못 해도 검사 결과는 그대로
   if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? DIAG_STOP : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
@@ -745,6 +752,69 @@ $('#gn-list').addEventListener('click', async (e) => {
 });
 $('#gn-keep-list').addEventListener('click', (e) => { const b = e.target.closest('[data-key]'); if (b) gnCall('unkeep', b.dataset.key, '되돌렸습니다.'); });
 $('#gn-changes').addEventListener('click', (e) => { const b = e.target.closest('[data-op=unmark]'); if (b) gnCall('unmark', b.closest('.rp').dataset.id, '표시를 지웠습니다.'); });
+
+// ---------- 이번 주 한 일: 끝낸 것(PR·커밋) → 고쳐서 붙여 넣을 보고 글
+const WK_FEW = 8;             // 이보다 많으면 접어 둔다
+let wkId = 'this';
+const wkOut = new Set();      // 보고 글에서 뺀 저장소("talks" = 대화로 한 일)
+const wkWeek = (id) => (WK ? WK.weeks.find((w) => w.id === (id || wkId)) : null);
+const wkMonday = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const wkFresh = () => { const w = wkWeek('this'); return !!w && w.first === wkMonday(); };   // 지난주에 모은 것을 "이번 주"라고 하지 않는다
+const wkSpan = (w) => (w.first === w.last ? gnDay(w.first) : `${gnDay(w.first)}~${gnDay(w.last)}`);
+const wkSum = (w) => { const n = (k) => w.projects.reduce((a, p) => a + p[k].length, 0); return { done: n('done'), rel: n('rel'), doing: n('doing') }; };
+const wkHead = (w) => { const s = wkSum(w); return [s.done ? `끝낸 일 ${nf(s.done)}건` : '', s.rel ? `내보낸 버전 ${nf(s.rel)}개` : ''].filter(Boolean).join(', '); };
+const wkItem = (x) => `${x.t}${x.n ? ` (#${x.n})` : ''}`;
+function renderHomeWork() {
+  const f = wkFresh();
+  const w = f ? [wkWeek('this'), wkWeek('last')].find((x) => x && wkHead(x)) : null;   // 월요일 아침처럼 아직 없으면 지난주 것
+  $('#h-wk').hidden = !w;
+  $('#h-wk').innerHTML = w ? lineHtml('✓', 'ok', { t: `${w.id === 'this' ? '이번 주' : '지난주'} ${wkHead(w)}`, why: `${w.projects.filter((p) => p.done.length || p.rel.length).map((p) => p.name).slice(0, 3).join(', ')} · 주간 보고에 붙여 넣을 글로 만들어 두었습니다` }, `<button class="btn g" data-wk="${w.id}">글 보기</button>`) : '';
+}
+$('#h-wk').addEventListener('click', (e) => { const b = e.target.closest('[data-wk]'); if (b) { wkId = b.dataset.wk; renderWork(); go('work'); } });
+function wkText(w) {
+  const out = [`${wkSpan(w)} 한 일`];
+  for (const p of w.projects) {
+    if (wkOut.has(p.key) || !(p.done.length || p.rel.length)) continue;
+    out.push('', `[${p.name}]`, ...p.done.slice().reverse().map((x) => `- ${wkItem(x)}`));
+    if (p.rel.length) out.push(`- 내보낸 버전: ${p.rel.slice().reverse().join(', ')}`);
+  }
+  if (w.talks.length && !wkOut.has('talks')) out.push('', '[그 밖에 한 일]', ...w.talks.map((x) => `- ${x.t}`));
+  return out.length > 1 ? out.join('\n') : '';
+}
+const wkUl = (xs, name) => { const li = (a) => `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`; return li(xs.slice(0, WK_FEW)) + (xs.length > WK_FEW ? `<details><summary>${name} ${nf(xs.length - WK_FEW)}건 더 보기</summary>${li(xs.slice(WK_FEW))}</details>` : ''); };
+const wkBox = (key) => `<label><input type="checkbox" data-key="${esc(key)}"${wkOut.has(key) ? '' : ' checked'}> 보고 글에 넣기</label>`;
+function renderWork() {
+  const w = wkWeek();
+  $$('#wk-tabs button').forEach((b) => { const on = b.dataset.w === wkId; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  $('#wk-again').textContent = WK ? '다시 모으기' : '모으기';
+  if (!w) {
+    $('#wk-top').innerHTML = '<div class="note">아직 모은 것이 없습니다. <b>모으기</b>를 누르면 이 PC 안에서 모읍니다.</div>';
+    $('#wk-list').innerHTML = ''; $('#wk-out').hidden = true;
+    return;
+  }
+  const none = !w.projects.length && !w.talks.length;
+  $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “다시 모으기”를 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
+  $('#wk-list').innerHTML = w.projects.map((p) => `<article class="rp wk"><h3>${esc(p.name)}<span class="muted">${p.done.length ? `끝낸 일 ${nf(p.done.length)}건` : '끝낸 일 없음'}${p.act >= GN_NONE ? ` · ${gnMin(p.act)}` : ''}</span></h3>`
+    + (p.done.length ? wkUl(p.done.map((x) => `${wkItem(x)} · ${gnDay(x.day)}`), '끝낸 일') : '')
+    + (p.rel.length ? `<div class="st">내보낸 버전: ${esc(p.rel.join(', '))}</div>` : '')
+    + (p.doing.length ? `<details><summary>기본 브랜치에 없는 커밋 ${nf(p.doing.length)}개</summary><p class="muted">하는 중이거나, 다른 커밋으로 합쳤거나, 쓰지 않기로 한 것입니다. 보고 글에는 넣지 않습니다.</p>${wkUl(p.doing.map((x) => x.t), '커밋')}</details>` : '')
+    + (p.done.length || p.rel.length ? wkBox(p.key) : '') + '</article>').join('')
+    + (w.talks.length ? `<article class="rp wk"><h3>그 밖에 한 일<span class="muted">커밋이 없는 대화</span></h3>${wkUl(w.talks.map((x) => `${x.t} · ${gnMin(x.act)}`), '대화')}${wkBox('talks')}</article>` : '');
+  $('#wk-text').value = wkText(w);
+  $('#wk-out').hidden = none;
+}
+$('#wk-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (b) { wkId = b.dataset.w; $('#wk-msg').textContent = ''; renderWork(); } });
+$('#wk-list').addEventListener('change', (e) => { const k = e.target.dataset.key; if (!k) return; if (e.target.checked) wkOut.delete(k); else wkOut.add(k); $('#wk-text').value = wkText(wkWeek()); });
+$('#wk-again').onclick = async () => {
+  lockBtns(true);
+  $('#wk-msg').textContent = '모으는 중…';
+  let r;
+  try { r = await window.api.work(); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; } finally { lockBtns(false); }
+  if (r && r.ok && r.view) WK = r.view;
+  $('#wk-msg').textContent = r && r.ok ? '모았습니다.' : rpFail(r || {});
+  renderWork(); renderHome();
+};
+$('#wk-copy').onclick = async () => { const ok = await window.api.copy($('#wk-text').value).catch(() => false); $('#wk-msg').textContent = ok ? '복사했습니다. 보고할 곳에 붙여 넣으세요.' : COPY_FAIL; $('#wk-copy').textContent = ok ? '복사했습니다' : '글 복사'; setTimeout(() => { $('#wk-copy').textContent = '글 복사'; }, 3000); };
 
 // ---------- 다시 말한 것: 되풀이한 지적 → 규칙 한 줄 → 넣은 뒤 지켜지는지
 let rpOk = false;      // 지금 보이는 계획으로 보낼 수 있나
