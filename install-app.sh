@@ -3,7 +3,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/luminFrost/agent-doctor/main/install-app.sh | bash
 # 하는 일: GitHub 최신 Release의 Apple Silicon dmg를 받아 → Release에 적힌 sha256 지문과 대조 → 응용 프로그램 폴더에 넣고 → 연다.
 # 터미널로 받은 파일에는 "인터넷에서 받음" 표시가 붙지 않아, 브라우저로 받을 때의 "열지 않음" 창 없이 열린다.
-# 같은 명령을 다시 돌리면 새 버전으로 바뀐다(검사 기록·예외 목록·설정은 그대로).
+# 같은 명령을 다시 돌리면 새 버전으로 바뀐다(검사 기록·숨긴 항목·설정은 그대로).
 # 시험용 환경 변수: AD_API AD_APPS_DIR AD_ARCH AD_OSVER AD_NO_OPEN AD_NO_QUIT AD_XCODE_SELECT AD_PY_EXTRA
 set -euo pipefail
 

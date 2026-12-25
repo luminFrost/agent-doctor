@@ -727,7 +727,7 @@ def main():
     report.render(copy.deepcopy(R51b), out)
     sm111 = dict(getattr(report.render, 'summary', {}) or {})
     eff111 = sm111.get('eff') or []
-    cases.append(('R111', '앱 홈 "오늘의 결론"에 넘길 것: 배지·결론·효과 줄(이름·값·출처, 진단서 첫 화면과 같은 줄)·할 일',
+    cases.append(('R111', '앱 홈에 넘길 것: 배지·결론·효과 줄(이름·값·출처, 진단서 첫 화면과 같은 줄)·할 일',
                   sm111.get('badge') in ('정리 권장', '검토할 것', '크게 정리할 플러그인 없음') and bool(sm111.get('one')) and [x.get('k') for x in eff111][:1] == ['사용량']
                   and eff111[-1].get('k') == '잃는 것' and all(x.get('v') for x in eff111) and any('−30%' in x.get('v', '') and x.get('src') == '실측' for x in eff111) and len(sm111.get('todo') or []) >= 1 and not any('바꾸는 법' in t or '찾지 못함' in t for t in sm111['todo'])))
     # ---- 3단계 검증 뒤 고침(사람 승인 기준표 2026-12-24)
@@ -1098,7 +1098,7 @@ def main():
     draw = lambda q, **k: (report.render(copy.deepcopy(q), out, **k), dict(report.render.summary))
     R3['scan']['coverage']['listings'] = 3
     empty_h, empty_s = draw(R3)
-    cases.append(('R150', '고칠 것이 없으면 할 일도 없음(설명을 번호 붙은 할 일로 넣지 않음), 결론은 쉬운 말로 시작', empty_s['todo'] == [] and '지금 할 일이 없습니다' in first(empty_h) and empty_s['one'].startswith('Claude가 시작할 때 쓸데없이 읽는 것이'), ))
+    cases.append(('R150', '개선할 것이 없으면 할 일도 없음(설명을 번호 붙은 할 일로 넣지 않음), 결론은 쉬운 말로 시작', empty_s['todo'] == [] and '지금 할 일이 없습니다' in first(empty_h) and empty_s['one'].startswith('Claude가 시작할 때 쓸데없이 읽는 것이'), ))
     small_h, small_s = draw(used('tiny', 400, 9))
     cases.append(('R151', '잘 쓰는 작은 플러그인(목록 2,000자 미만)은 "가장 많이 차지"·검토 대상으로 올리지 않고, 크면(3,000자) 올림', small_s['badge'] == '크게 정리할 플러그인 없음' and 'tiny' not in small_s['one'] and draw(used('tiny', 3000, 9))[1]['badge'] == '검토할 것'))
     offq = used('mega', 17000, 0, on=False, base=used('git', 3000, 9))
@@ -1121,7 +1121,16 @@ def main():
     cases.append(('R155', '기록이 16일치면 "16일"로 말하고 16일로 나눔(16번 = 하루 1번), 맨 위 글에 30일이 없음', '16일 동안' in s5['one'] and '30일' not in f5 and '하루 약 1번' in f5 and s5['days'] == 16))
     q5['scan']['coverage'].update(window_covered=True, earliest_log='2026-10-01T00:00:00+00:00')
     cases.append(('R156', '기록이 기간을 다 덮으면 그대로 30일', draw(q5)[1]['days'] == 30))
-    app = dict(change='mega 끔 · 고칠 곳 3건 → 1건', change_from='2026-12-24T23:05', better=True, red=2, yellow=1, unread=1)
+    q9 = copy.deepcopy(R)
+    q9['scan']['start_median'] = 23456
+    h9, s9 = draw(q9)
+    idle9 = [x['source'].replace('plugin:', '', 1) for x in q9['rx'] if x['kind'] == 'idle']
+    q9['scan']['start_median'] = None
+    s9n = draw(q9)[1]
+    cases.append(('R165', '앱 홈의 숫자(열 때 읽는 양과 판정·막힌 횟수)와 안 부른 것 이름을 요약에 넘기고 진단서 첫 화면과 같음, 기록에 없으면 비움(0이 아님)',
+                  s9['start'] == 23456 and s9['start_word'] == '보통' and '2.3만' in first(h9) and isinstance(s9['blocks'], int) and (not s9['blocks'] or format(s9['blocks'], ',') in first(h9))
+                  and len(idle9) > 0 and set(s9['idle_names']) <= set(idle9) and len(s9['idle_names']) >= len(idle9) - 1 and s9n['start'] is None and s9n['start_word'] is None))
+    app = dict(change='mega 끔 · 개선할 점 3건 → 1건', change_from='2026-12-24T23:05', better=True, red=2, yellow=1, unread=1)
     ha, sa = draw(dict(copy.deepcopy(R3), app=app))
     fa = re.sub(r'<[^>]+>', ' ', first(ha))
     cases.append(('R157', '앱 검사 결과를 받으면 진단서도 같은 결론: 전후 한 줄이 맨 위, 조치 필요 2건·읽지 못한 설정 파일이 할 일에, 초록 배지 없음',

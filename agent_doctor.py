@@ -1136,7 +1136,7 @@ DOCS = {'memory': ('https://code.claude.com/docs/en/memory', 'Claude Code 공식
 
 
 def make_guide(r, gx, days, S):
-    """r(고칠 계획 한 줄)에 고객용 안내 칸을 채운다"""
+    """r(해결 계획 한 줄)에 고객용 안내 칸을 채운다"""
     kind = gx.get('kind')
     where, checks, steps, ba, keep = '', [], [], None, ''
     loc = r['k'].replace(HOME, '~')
@@ -1416,7 +1416,7 @@ def diag_advice(r, big):
 def ai_report_md(meta, rows, scope='act', big=None):
     """AI(Claude Code·Cursor·Codex·Gemini 등)에게 넘길 보고서. 어느 AI든 읽는 Markdown"""
     label, keep = AI_SCOPES[scope]
-    rs = sorted((r for r in rows if keep(r['g'])), key=ai_who)  # 누가 고치나(A·B·C) 묶음, 그 안은 고칠 계획 순서(조치 필요 먼저)
+    rs = sorted((r for r in rows if keep(r['g'])), key=ai_who)  # 누가 고치나(A·B·C) 묶음, 그 안은 해결 계획 순서(조치 필요 먼저)
     cnt = Counter(SEV_NAME[r['g']][1] for r in rs)
     L = ['# Claude Code 설정 점검 보고서 — AI 작업용', '',
          f"- 만든 도구: AI 설정 진단 {VERSION} · 검사 시각: {meta.get('now', '')} · 대화 기록 {meta.get('ntr', 0)}개 기준",
@@ -1453,7 +1453,7 @@ def ai_report_md(meta, rows, scope='act', big=None):
 
 
 def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
-    """고칠 계획의 줄: 묶음·무엇·할 일·정하는 기준·내용(실제 문장)·바뀌는 줄·아끼는 양·얼마나 확실한가"""
+    """해결 계획의 줄: 묶음·무엇·할 일·정하는 기준·내용(실제 문장)·바뀌는 줄·아끼는 양·얼마나 확실한가"""
     S = sum(p['sessions'] for p in P.values())
     sh = lambda p: p.replace(HOME, '~')
     byf = {sh(f['path']): f for f in files}
@@ -1503,7 +1503,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             per = defaultdict(list)  # 같은 줄의 지적은 한 번만 보이고 이유를 모은다
             for x in xs:
                 per[x['line']].append(x['why'])
-            show = ''.join(_ln(os.path.basename(k), ln_, full(k, ln_, next(x['text'] for x in xs if x['line'] == ln_)), 'hit')  # 지울 줄이 아니라 고칠 곳(취소선 대신 표시)
+            show = ''.join(_ln(os.path.basename(k), ln_, full(k, ln_, next(x['text'] for x in xs if x['line'] == ln_)), 'hit')  # 지울 줄이 아니라 고칠 자리(취소선 대신 표시)
                            + ''.join(f'<div class="cap">↑ {E(w)}</div>' for w in ws_)
                            for ln_, ws_ in sorted(per.items())[:12])
             todo = f'없는 파일·명령을 가리키는 {len(xs)}줄을 고치거나 지우세요'
@@ -1620,7 +1620,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
     for r in rows:
         r['tok'] = r['ch'] * (r['s'] or 0) / cpt
         r['todo_line'] = f"[{r['name']}] {r['todo']} ({r['k']})"
-        # 번호 = 종류 | 위치 | 무엇에 대한 것인지(데이터). 안내 문구·판정 등급·줄 번호는 넣지 않는다 — 고쳐도 사용자의 "보지 않기"(예외 목록)가 유지되게. 바꾸면 tests/expected_ids.txt가 실패한다
+        # 번호 = 종류 | 위치 | 무엇에 대한 것인지(데이터). 안내 문구·판정 등급·줄 번호는 넣지 않는다 — 고쳐도 사용자의 "보지 않기"(숨긴 항목)가 유지되게. 바꾸면 tests/expected_ids.txt가 실패한다
         gx_ = r.get('gx') or {}
         kd = gx_.get('kind', '')
         what = {'hook': lambda: '|'.join(sorted(os.path.basename(x) for x in gx_.get('scripts', []))),
@@ -1674,11 +1674,11 @@ def render_fixplan(out, rows, S, groups, cpt, now, page, days=30):
            '.outline b{display:block;margin-top:4px;font-size:12px}.pick{width:18px;height:18px}'
            '.panel{position:sticky;top:0;z-index:5;background:var(--surface-1);border:2px solid var(--series-1);border-radius:10px;padding:10px 14px;margin:10px 0}'
            '.panel b{font-size:18px}.panel textarea{width:100%;height:70px;font-size:12px;margin-top:6px}.steps li{margin:3px 0}</style>')
-    head = (f'<h1>고칠 계획</h1><div class="sub">기준 {E(now)} · 지난 {days}일 대화 {S}번</div>'
+    head = (f'<h1>해결 계획</h1><div class="sub">기준 {E(now)} · 지난 {days}일 대화 {S}번</div>'
             '<div class="card" style="margin:12px 0"><div class="k">이렇게 정하세요</div><ol class="steps" style="margin:6px 0 0">'
             '<li><b>위 묶음부터 보세요.</b> 1번은 Claude가 실제로 실패하는 곳, 2·3번은 대화마다 비용이 드는 곳입니다. 5번은 프로그램이 확실히 판단하지 못한 것입니다.</li>'
             '<li><b>줄마다 "실제 내용"을 읽고 "정하는 기준"대로 정하세요.</b> 줄이 그어진 문장이 지우거나 옮길 내용입니다. "얼마나 확실한가"가 낮으면 한 번 더 보세요.</li>'
-            '<li><b>고칠 것에 체크하세요.</b> 바로 아래 칸에 바뀌는 줄 수와 아끼는 양이 쌓이고, 할 일 목록이 만들어집니다. 목록을 복사해 Claude에게 "이대로 고쳐 줘"라고 맡기면 됩니다.</li></ol></div>'
+            '<li><b>개선할 것에 체크하세요.</b> 바로 아래 칸에 바뀌는 줄 수와 아끼는 양이 쌓이고, 할 일 목록이 만들어집니다. 목록을 복사해 Claude에게 "이대로 고쳐 줘"라고 맡기면 됩니다.</li></ol></div>'
             '<div class="panel">내가 고른 것 <b id="sel-count">0</b>개 · 바뀌는 줄 <b id="sel-lines">0</b>줄 · 아끼는 양 <b id="sel-save">0</b>'
             f' <span class="cap">({days}일 추정)</span> · 아끼는 양을 모르는 것 <b id="sel-unknown">0</b>개'
             '<textarea id="todo" readonly placeholder="체크하면 여기에 Claude에게 맡길 할 일 목록이 생깁니다"></textarea>'
@@ -1691,7 +1691,7 @@ def render_fixplan(out, rows, S, groups, cpt, now, page, days=30):
           'document.querySelectorAll("input.pick").forEach(function(e){e.addEventListener("change",u)});'
           'document.getElementById("copy").addEventListener("click",function(){var t=document.getElementById("todo");t.select();'
           'try{navigator.clipboard.writeText(t.value)}catch(e){document.execCommand("copy")}document.getElementById("copied").textContent="복사했습니다"});</script>')
-    open(os.path.join(out, 'fixplan.html'), 'w', encoding='utf8').write(page('고칠 계획', css + head + body + js, 'index.html'))
+    open(os.path.join(out, 'fixplan.html'), 'w', encoding='utf8').write(page('해결 계획', css + head + body + js, 'index.html'))
 
 
 def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, ids=None, until=None, rerun='', compare=None, ignore_ids=()):
@@ -1848,14 +1848,14 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     for x in F:
         proj_of.setdefault(x['file'], _plain_project(x['project']))
     top_rows = [(f"{proj_of.get(k, '')}/{os.path.basename(os.path.dirname(k)) if os.path.basename(k) == 'SKILL.md' else os.path.basename(k)}", len(lines_per[k]), ' · '.join(f'{a} {b}' for a, b in kinds_per[k].most_common(3)), flink0(k)) for k in top10]
-    # 고칠 계획(새 화면)과 먼저 볼 3곳 — 같은 계산에서 고른다
+    # 해결 계획(새 화면)과 먼저 볼 3곳 — 같은 계산에서 고른다
     st0_, en0_ = [p['first'] for p in P.values() if p['first']], [p['last'] for p in P.values() if p['last']]
     try:
         days0 = max(1, (datetime.fromisoformat(max(en0_)[:10]) - datetime.fromisoformat(min(st0_)[:10])).days + 1) if st0_ else 30
     except ValueError:
         days0 = 30
     prow, S, groups = plan_rows(files, plugins, F, G, P, cfg, cpt, days0)
-    ign_ids = sorted(r['id'] for r in prow if r['id'] in ignore_ids)  # 예외 목록(계속 무시) — 되돌린 것을 다음 검사가 "새 문제"로 세지 않게 번호를 남긴다
+    ign_ids = sorted(r['id'] for r in prow if r['id'] in ignore_ids)  # 숨긴 항목 — 되돌린 것을 다음 검사가 "새 문제"로 세지 않게 번호를 남긴다
     n_ign = len(ign_ids)
     prow = [r for r in prow if r['id'] not in ignore_ids]
     st_, en_ = [p['first'] for p in P.values() if p['first']], [p['last'] for p in P.values() if p['last']]
@@ -1894,7 +1894,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     eff = lambda r: (f" · 아끼는 양 {fmt_tok(r['tok'])}(추정)" if r['tok'] else ('' if r['s'] is not None or not r['ch'] else ' · 아끼는 양은 기록이 없어 모름'))
     first3 = [f'<li><a href="fixplan.html"><b>{E(r["name"])}</b></a> — {E(groups[r["g"]][0])} <span class="cap">{E(r["k"])}</span><br>할 일: {E(r["todo"])}'
               + (f' (약 {r["n"]}줄)' if r['n'] else '') + E(eff(r)) + '</li>' for r in chosen]
-    crit3 = '고른 기준: ① 에이전트가 따라 하다 실패하는 것 중 대화 기록이 충분한 곳(실린 세션이 많은 순) ② 그다음 고치면 줄어드는 토큰이 큰 낭비 ③ 근거가 약하거나 효과를 모르는 것은 뒤로. 전체는 "고칠 계획".'
+    crit3 = '고른 기준: ① 에이전트가 따라 하다 실패하는 것 중 대화 기록이 충분한 곳(실린 세션이 많은 순) ② 그다음 고치면 줄어드는 토큰이 큰 낭비 ③ 근거가 약하거나 효과를 모르는 것은 뒤로. 전체는 "해결 계획".'
     # 이 점검의 한계(A16)
     starts = [p['first'] for p in P.values() if p['first']]
     ends = [p['last'] for p in P.values() if p['last']]
@@ -1925,9 +1925,9 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             f'기록 기간 전체로 약 {M(reread)} 토큰(캐시 읽기의 {reread / max(1, cache):.0%}, 추정). hook 차단은 {sum(blocks.values())}회.')
     body = (f'<h1>Claude Code 설정·문서 점검</h1><div class="sub">{now} · 대화 기록 {ntr}개 · 점검 대상 {sum(1 for x in G.get("targets", []) if x["included"])}곳 · 이 프로그램은 파일을 바꾸지 않습니다</div>'
             + limits
-            + '<p><a class="dl" href="fixplan.html" style="font-size:15px;padding:8px 16px;font-weight:600">고칠 계획 — 무엇을 얼마나 고치고, 고치면 얼마나 줄어드나</a></p>'
-            + (f'<p class="cap">계속 무시(예외 목록)로 숨긴 항목 {n_ign}개</p>' if n_ign else '')
-            + (f'<div class="box" style="border-left:5px solid #c03a3a;padding:10px 14px;background:#fff"><b>검사할 Claude Code 대화 기록을 찾지 못했습니다.</b> 찾아본 곳: <code>{E(G.get("projects_dir", "").replace(HOME, "~"))}</code> — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 결과가 비어 보입니다. "고칠 곳이 없다"는 뜻이 아닙니다.</div>' if not ntr else '')
+            + '<p><a class="dl" href="fixplan.html" style="font-size:15px;padding:8px 16px;font-weight:600">해결 계획 — 무엇을 얼마나 고치고, 고치면 얼마나 줄어드나</a></p>'
+            + (f'<p class="cap">숨긴 항목 {n_ign}개는 뺐습니다</p>' if n_ign else '')
+            + (f'<div class="box" style="border-left:5px solid #c03a3a;padding:10px 14px;background:#fff"><b>검사할 Claude Code 대화 기록을 찾지 못했습니다.</b> 찾아본 곳: <code>{E(G.get("projects_dir", "").replace(HOME, "~"))}</code> — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 결과가 비어 보입니다. "개선할 점이 없다"는 뜻이 아닙니다.</div>' if not ntr else '')
             + '<h2>먼저 볼 3곳</h2><ol>' + ''.join(first3) + f'</ol><p class="cap">{E(crit3)}</p>'
             + '<div class="tiles">' + ''.join(f'<div class="tile"><div class="k">{E(k)}</div><div class="v">{v:,}</div><div class="n">{E(n)}</div></div>' for k, v, n in tiles) + '</div>'
             f'<p class="sub">점검 대상 {sum(1 for x in G.get("targets", []) if x["included"])}곳 · 제외 {sum(1 for x in G.get("targets", []) if not x["included"])}곳 <a class="dl" href="details/targets.html">대상·회계 보기</a></p>'
@@ -1939,7 +1939,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             + cmp_html
             + '<h2>지적이 많은 파일 (상위 10, 서로 다른 줄 기준)</h2>' + hbar(top_rows, '줄', w=680, labelw=260, maxlab=34)
             + f'<h2>사용 비용</h2><p>{E(cost)} <a class="dl" href="details/usage.html">상세보기</a></p>'
-            '<h2>다음</h2><p><a href="guide.html">권장과 참고 문서</a>를 보고 고칠 것을 정합니다. 위 "먼저 볼 3곳"부터 고치고, 고친 뒤 아래 명령으로 다시 점검하면 줄었는지 보입니다.</p>'
+            '<h2>다음</h2><p><a href="guide.html">권장과 참고 문서</a>를 보고 개선할 것을 정합니다. 위 "먼저 볼 3곳"부터 고치고, 고친 뒤 아래 명령으로 다시 점검하면 줄었는지 보입니다.</p>'
             f'<pre style="border:1px solid var(--grid);border-radius:8px;padding:8px 12px;white-space:pre-wrap"><code>{E(rerun)}</code></pre>')
     open(os.path.join(out, 'index.html'), 'w', encoding='utf8').write(page('Claude Code 설정·문서 점검', body))
     md = [f'# Claude Code 설정·문서 점검 ({now})\n', '| 항목 | 수 | 비고 |\n|---|---|---|'] + [f'| {k} | {v:,} | {n} |' for k, v, n in tiles]
@@ -1949,7 +1949,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.8.3'
+VERSION = '0.9.0'
 
 
 def fail(msg, code=2):
@@ -1958,7 +1958,7 @@ def fail(msg, code=2):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog='agent-doctor', description='Claude Code 설정·문서 점검 — 이 PC의 CLAUDE.md·규칙·skill·hook·문서를 대화 기록과 맞대어 보고, 고칠 계획을 HTML로 만듭니다. 파일은 바꾸지 않습니다.')
+    ap = argparse.ArgumentParser(prog='agent-doctor', description='Claude Code 설정·문서 점검 — 이 PC의 CLAUDE.md·규칙·skill·hook·문서를 대화 기록과 맞대어 보고, 해결 계획을 HTML로 만듭니다. 파일은 바꾸지 않습니다.')
     ap.add_argument('--version', action='version', version=f'agent-doctor {VERSION}')
     ap.add_argument('--out', help='결과 폴더(기본: ~/agent-doctor-reports/<날짜-시각>)')
     ap.add_argument('--config', help='점검 기준 설정 파일(기본: ./agent-doctor.json, 없으면 ~/.agent-doctor.json, 둘 다 없으면 기본 기준)')
@@ -1969,7 +1969,7 @@ def main(argv=None):
     ap.add_argument('--samples', action='store_true', help='사람 메시지 앞 90자 표본 포함(개인정보, 기본 끔)')
     ap.add_argument('--lang', default='ko,en', help='낱말 점검 언어(기본 ko,en)')
     ap.add_argument('--chars-per-token', type=float, default=2.5, help='글자당 토큰 추정(기본 2.5)')
-    ap.add_argument('--ignore', help='예외 목록 파일(JSON {"ids": [...]}) — 여기 있는 항목은 결과에서 숨기고 개수만 보인다')
+    ap.add_argument('--ignore', help='숨긴 항목 파일(JSON {"ids": [...]}) — 여기 있는 항목은 결과에서 숨기고 개수만 보인다')
     ap.add_argument('--progress-json', action='store_true', help='진행 상황을 JSON 한 줄씩 낸다(앱이 씀)')
     ap.add_argument('--debug', action='store_true', help='예상하지 못한 오류가 나면 파이썬 오류 내용 전체를 보인다')
     ap.add_argument('--ai-report', metavar='결과폴더', help='검사는 하지 않고, 이미 있는 결과 폴더에서 AI에게 맡길 보고서(Markdown)만 다시 만든다(--scope·--report-out·--ignore와 함께)')
@@ -2002,7 +2002,7 @@ def _read_ignore(p):
         d_ = json.load(open(p, encoding='utf8'))
         return set(d_.get('ids', []) if isinstance(d_, dict) else d_)
     except (ValueError, OSError) as e:
-        fail(f'예외 목록 {p}을(를) 읽지 못했습니다: {e}')
+        fail(f'숨긴 항목 파일 {p}을(를) 읽지 못했습니다: {e}')
 
 
 def _read_json(p):
@@ -2094,9 +2094,9 @@ def _run(a):
         print('  설정:', n)
     idx = os.path.abspath(os.path.join(out, 'index.html'))
     print('완료:', idx)
-    print('  고칠 계획:', os.path.abspath(os.path.join(out, 'fixplan.html')))
+    print('  해결 계획:', os.path.abspath(os.path.join(out, 'fixplan.html')))
     if not G.get('ntr_', 1):
-        print('  검사할 Claude Code 대화 기록을 찾지 못했습니다 — 찾아본 곳:', a.projects_dir.replace(HOME, '~'), '("고칠 곳 없음"이 아닙니다)')
+        print('  검사할 Claude Code 대화 기록을 찾지 못했습니다 — 찾아본 곳:', a.projects_dir.replace(HOME, '~'), '("개선할 점 없음"이 아닙니다)')
     if any(SKIP.values()):
         print('  읽지 못한 것(건너뜀):', skip_txt())
     print('  AI에게 맡길 보고서:', os.path.abspath(os.path.join(out, 'ai-report.md')), '(Claude Code·Cursor 등에 "이 파일대로 하나씩 처리해 줘"라고 넘기세요)')

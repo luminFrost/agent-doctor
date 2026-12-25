@@ -211,15 +211,15 @@ def main():
     results.append(('U18', '영향 수', 'metric', 'read.md 빼면 영향: md 1(조사 붙음) · 코드 1(조사 붙음) · 이름만 1 · 기록 1', bool(nums) and nums.groups() == ('1', '1', '1', '1'), f'{nums.groups() if nums else "없음"}'))
     results.append(('U19', '화면', 'metric', '정확하지 않음 카드에 지시/기록 속 언급 나눔', bool(re.search(r'지시로 읽히는 [1-9]\d*줄 · 기록 속 언급 [1-9]', idx)), ''))
     fx = rd(os.path.join(out1, 'fixplan.html'))
-    results.append(('U28', '고칠 계획', 'metric', '묶음 폴더 안 대상(delta)의 hook 지적은 그 대상의 근거(대화 기록이 적음)', bool(re.search(r'delta/\.claude/settings\.json(?:(?!</tr>).)*대화 기록이 적어', fx, re.S)), ''))
-    results.append(('U20', '고칠 계획', 'metric', '고칠 계획: 요약에서 링크, 사람 말 제목 다섯, 위쪽 "내가 고른 것", 효과 모르는 곳은 "알 수 없음"', 'href="fixplan.html"' in idx and all(h in fx for h in ('고치지 않으면 Claude가 계속 실패하는 곳', '안 쓰는데 매번 Claude가 읽는 것', '너무 길거나 지난 이야기가 섞인 규칙', '여러 파일에 똑같이 적힌 내용', '직접 보고 정할 것')) and 'class="pick"' in fx and 'id="sel-count"' in fx and bool(re.search(r'long\.md(?:(?!</tr>).)*알 수 없음', fx, re.S)), ''))
-    results.append(('U34', '고칠 계획', 'metric', '한 줄에 지적이 둘이어도 그 줄은 한 번만 보임', fx.count('두 파일:') == 1, f"{fx.count('두 파일:')}번"))
-    results.append(('U29', '고칠 계획', 'metric', '맨 위 "이렇게 정하세요"와 줄마다 "정하는 기준"', '이렇게 정하세요' in fx and fx.count('class="how"') >= 5, ''))
-    results.append(('U30', '고칠 계획', 'metric', '지울 내용이 보임: 중복 줄의 실제 문장과 다른 위치(파일:줄), 이력 줄의 실제 문장', bool(re.search(r'호출자와 피호출자(?:(?!</tr>).)*beta/CLAUDE\.md:\d', fx, re.S)) and '70번에 1번 실패' in fx, ''))
-    results.append(('U31', '고칠 계획', 'metric', '긴 규칙 파일은 절별 줄 수(어느 부분을 옮길지)', bool(re.search(r'long\.md(?:(?!</tr>).)*class="outline"', fx, re.S)), ''))
-    results.append(('U32', '고칠 계획', 'metric', 'AI용 낱말(기준값·판단(패턴)·세션당 줄어드는 글자) 대신 사람 말', not any(w in fx for w in ('기준값(60%)', '판단(패턴)', '세션당 줄어드는 글자', '경로는 사실·지시인지는 판단')), ''))
-    results.append(('U33', '고칠 계획', 'metric', '고른 것을 Claude에게 맡길 할 일 목록으로 복사', 'id="todo"' in fx and '복사' in fx, ''))
-    results.append(('U26', '고칠 계획', 'metric', '중복은 같은 문장끼리 묶어 "같은 문장이 파일 n개에"', bool(re.search(r'(?:같은 문장이 파일 [2-9]개에|따로 여는 프로젝트 [2-9]곳에 같은 문장)', fx)), ''))
+    results.append(('U28', '해결 계획', 'metric', '묶음 폴더 안 대상(delta)의 hook 지적은 그 대상의 근거(대화 기록이 적음)', bool(re.search(r'delta/\.claude/settings\.json(?:(?!</tr>).)*대화 기록이 적어', fx, re.S)), ''))
+    results.append(('U20', '해결 계획', 'metric', '해결 계획: 요약에서 링크, 사람 말 제목 다섯, 위쪽 "내가 고른 것", 효과 모르는 곳은 "알 수 없음"', 'href="fixplan.html"' in idx and all(h in fx for h in ('고치지 않으면 Claude가 계속 실패하는 곳', '안 쓰는데 매번 Claude가 읽는 것', '너무 길거나 지난 이야기가 섞인 규칙', '여러 파일에 똑같이 적힌 내용', '직접 보고 정할 것')) and 'class="pick"' in fx and 'id="sel-count"' in fx and bool(re.search(r'long\.md(?:(?!</tr>).)*알 수 없음', fx, re.S)), ''))
+    results.append(('U34', '해결 계획', 'metric', '한 줄에 지적이 둘이어도 그 줄은 한 번만 보임', fx.count('두 파일:') == 1, f"{fx.count('두 파일:')}번"))
+    results.append(('U29', '해결 계획', 'metric', '맨 위 "이렇게 정하세요"와 줄마다 "정하는 기준"', '이렇게 정하세요' in fx and fx.count('class="how"') >= 5, ''))
+    results.append(('U30', '해결 계획', 'metric', '지울 내용이 보임: 중복 줄의 실제 문장과 다른 위치(파일:줄), 이력 줄의 실제 문장', bool(re.search(r'호출자와 피호출자(?:(?!</tr>).)*beta/CLAUDE\.md:\d', fx, re.S)) and '70번에 1번 실패' in fx, ''))
+    results.append(('U31', '해결 계획', 'metric', '긴 규칙 파일은 절별 줄 수(어느 부분을 옮길지)', bool(re.search(r'long\.md(?:(?!</tr>).)*class="outline"', fx, re.S)), ''))
+    results.append(('U32', '해결 계획', 'metric', 'AI용 낱말(기준값·판단(패턴)·세션당 줄어드는 글자) 대신 사람 말', not any(w in fx for w in ('기준값(60%)', '판단(패턴)', '세션당 줄어드는 글자', '경로는 사실·지시인지는 판단')), ''))
+    results.append(('U33', '해결 계획', 'metric', '고른 것을 Claude에게 맡길 할 일 목록으로 복사', 'id="todo"' in fx and '복사' in fx, ''))
+    results.append(('U26', '해결 계획', 'metric', '중복은 같은 문장끼리 묶어 "같은 문장이 파일 n개에"', bool(re.search(r'(?:같은 문장이 파일 [2-9]개에|따로 여는 프로젝트 [2-9]곳에 같은 문장)', fx)), ''))
     results.append(('U21', '화면', 'metric', '지적 표에 앞뒤 줄(맥락)', 'class="ctx"' in rd(os.path.join(out1, 'details', 'inaccurate.html')), ''))
     results.append(('U22', 'CSV', 'metric', '점검 CSV에 확신 열', '확신' in (open(os.path.join(out1, 'details', 'inaccurate.csv'), encoding='utf-8-sig').readline() if os.path.exists(os.path.join(out1, 'details', 'inaccurate.csv')) else ''), ''))
     i3 = rd(os.path.join(WORK, 'out3', 'index.html'))
@@ -242,7 +242,7 @@ def main():
     json.dump({'ids': [hook_row['id']] if hook_row else []}, open(ignp, 'w'))
     rig = run(outi, H, ignore=ignp)
     plan_i = json.load(open(os.path.join(outi, 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(outi, 'plan.json')) else {}
-    results.append(('U36', '예외 목록', 'metric', '--ignore로 고른 항목은 결과·고칠 계획에서 빠지고 "계속 무시 n개"로 셈, 번호는 다시 돌려도 같음', bool(hook_row) and rig.returncode == 0 and hook_row['id'] not in {r['id'] for r in plan_i.get('rows', [])} and plan_i.get('ignored') == 1 and 'gone.js' not in rd(os.path.join(outi, 'fixplan.html')) and {r['id'] for r in plan_i.get('rows', [])} == {r['id'] for r in prow0} - {hook_row['id']}, ''))
+    results.append(('U36', '숨긴 항목', 'metric', '--ignore로 고른 항목은 결과·해결 계획에서 빠지고 "숨긴 항목 n개"로 셈, 번호는 다시 돌려도 같음', bool(hook_row) and rig.returncode == 0 and hook_row['id'] not in {r['id'] for r in plan_i.get('rows', [])} and plan_i.get('ignored') == 1 and 'gone.js' not in rd(os.path.join(outi, 'fixplan.html')) and {r['id'] for r in plan_i.get('rows', [])} == {r['id'] for r in prow0} - {hook_row['id']}, ''))
     rp = run(os.path.join(WORK, 'out-prog'), H, progress=True)
     stages = [json.loads(l).get('stage') for l in rp.stdout.splitlines() if l.startswith('{')]
     results.append(('M20', '앱 데이터', 'metric', '--progress-json: 단계(대상·대화 기록·점검·화면·끝)를 JSON 한 줄씩', rp.returncode == 0 and stages[:1] == ['targets'] and stages[-1:] == ['done'] and {'transcripts', 'check', 'render'} <= set(stages), str(stages[:8])))
@@ -324,7 +324,7 @@ def main():
     ip = os.path.join(WORK, 'ignore-ai.json')
     json.dump({'ids': [ign_id]}, open(ip, 'w'))
     ci, ti = ai('act', ip, os.path.join(WORK, 'ai-ign.md'))
-    results.append(('U51', 'AI 보고서', 'metric', '--ai-report에 예외 목록을 주면 그 항목은 빠짐(검사 뒤 앱에서 "보지 않기"한 것)', ci.returncode == 0 and bool(ign_id) and ign_id not in ti and len(ids_in(ti)) == len(act) - 1, ''))
+    results.append(('U51', 'AI 보고서', 'metric', '--ai-report에 숨긴 항목을 주면 그 항목은 빠짐(검사 뒤 앱에서 "보지 않기"한 것)', ci.returncode == 0 and bool(ign_id) and ign_id not in ti and len(ids_in(ti)) == len(act) - 1, ''))
     bad = subprocess.run([sys.executable, script, '--ai-report', os.path.join(WORK, 'no-such'), '--report-out', os.path.join(WORK, 'x.md')], env=dict(os.environ, HOME=H), capture_output=True, text=True)
     results.append(('U52', 'AI 보고서', 'metric', '결과 폴더가 아닌 곳을 주면 사람이 읽는 오류 한 줄(코드 2), 파이썬 오류 내용 없음', bad.returncode == 2 and '오류:' in bad.stderr and 'Traceback' not in bad.stderr, bad.stderr.strip()[:80]))
     rep = rd(os.path.join(out1, 'report.md'))
@@ -356,7 +356,7 @@ def main():
     results.append(('U59', '번호', 'metric', '안내 문구·판정 등급을 바꾼 판에서도 항목 번호가 모두 같음', n_rep == 4 and rw.returncode == 0 and bool(ids_w) and ids_w == {r['id'] for r in prow0}, f'바꿔 넣기 {n_rep}/4, 같은 번호 {len(ids_w & {r["id"] for r in prow0})} / {len(prow0)}'))
     exp_p = os.path.join(HERE, 'expected_ids.txt')
     exp = sorted(l.strip() for l in open(exp_p, encoding='utf8') if l.strip() and not l.startswith('#')) if os.path.exists(exp_p) else []
-    results.append(('U60', '번호', 'metric', '가짜 PC의 항목 번호가 정답 목록(tests/expected_ids.txt)과 같음 — 번호 규칙을 바꾸면 사용자의 예외 목록이 깨지므로 일부러 바꿀 때만 목록을 새로 씀', bool(exp) and exp == sorted(r['id'] for r in prow0), f'{len(exp)}개 vs {len(prow0)}개'))
+    results.append(('U60', '번호', 'metric', '가짜 PC의 항목 번호가 정답 목록(tests/expected_ids.txt)과 같음 — 번호 규칙을 바꾸면 사용자의 숨긴 항목이 깨지므로 일부러 바꿀 때만 목록을 새로 씀', bool(exp) and exp == sorted(r['id'] for r in prow0), f'{len(exp)}개 vs {len(prow0)}개'))
     # ---- 버전·설치 파일 이름: 엔진·앱·잠금 파일의 버전이 같고, 설치 파일 이름에 공백이 없음(GitHub이 공백을 바꿔 README·업데이트 확인과 이름이 어긋남)
     pkg = json.load(open(os.path.join(ROOT, 'app', 'package.json'), encoding='utf8'))
     lock = json.load(open(os.path.join(ROOT, 'app', 'package-lock.json'), encoding='utf8'))
@@ -365,7 +365,7 @@ def main():
     results.append(('U63', '배포', 'metric', '버전이 엔진·앱(package.json)·잠금 파일에서 같고, 설치 파일 이름이 agent-doctor-버전-arm64.dmg(공백 없음)',
                     bool(ev) and ev == pkg.get('version') == lock.get('version') == (lock.get('packages') or {}).get('', {}).get('version') and art == 'agent-doctor-${version}-${arch}.${ext}',
                     f"엔진 {ev} 앱 {pkg.get('version')} 잠금 {lock.get('version')} 이름 {art!r}"))
-    # ---- 기록이 없는 PC: "고칠 곳 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"
+    # ---- 기록이 없는 PC: "개선할 점 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"
     eh = os.path.join(WORK, 'empty-home')
     os.makedirs(eh, exist_ok=True)
     re_ = subprocess.run([sys.executable, os.environ.get('AUDIT_SCRIPT', os.path.join(ROOT, 'agent_doctor.py')), '--out', os.path.join(WORK, 'out-empty')], env=dict(os.environ, HOME=eh), capture_output=True, text=True)
@@ -630,7 +630,7 @@ def main():
     got = {k: sk.get(k, 0) - base_skip.get(k, 0) for k in want}
     results.append(('U53', '다른 PC', 'metric', '깨진 기록 줄·형식 모를 기록·읽을 수 없는 기록·모양이 다른 설정·읽을 수 없는 문서를 심어도 검사가 끝나고(종료 0), 건너뛴 수 = 심은 수',
                     rb.returncode == 0 and got == want, f'{rb.returncode} {got} {rb.stderr.strip()[-120:]}'))
-    results.append(('U54', '다른 PC', 'metric', '심은 것 말고 나머지 결과(고칠 계획 항목)는 심기 전과 같음', bool(prow0) and {r['id'] for r in plan_b.get('rows', [])} == {r['id'] for r in prow0}, f"{len(plan_b.get('rows', []))} vs {len(prow0)}"))
+    results.append(('U54', '다른 PC', 'metric', '심은 것 말고 나머지 결과(해결 계획 항목)는 심기 전과 같음', bool(prow0) and {r['id'] for r in plan_b.get('rows', [])} == {r['id'] for r in prow0}, f"{len(plan_b.get('rows', []))} vs {len(prow0)}"))
     results.append(('U55', '다른 PC', 'metric', '읽을 수 없는 문서를 "빈 파일"로 지적하지 않고, 요약 화면에 "읽지 못한" 수를 보임', bool(plan_b) and not any('zz-locked.md' in rd0(q) for q in glob.glob(os.path.join(outb, 'details', '*.csv')) + [os.path.join(outb, 'plan.json')]) and '읽지 못한' in rd0(os.path.join(outb, 'index.html')), ''))
     results.append(('U66', '다른 PC', 'metric', '읽지 못한 설정 파일의 이름을 결과에 남김(앱이 말할 수 있게), 켠 플러그인 이름도 남김',
                     sorted(x.split('/project/')[-1] for x in plan_b.get('unread') or []) == ['beta/.claude/settings.local.json', 'gamma/.claude/settings.local.json'] and isinstance(plan.get('plugins'), list) and plan.get('unread') == [], f"{plan_b.get('unread')} {plan.get('plugins')}"))
@@ -711,7 +711,7 @@ print([A(["/w/a/CLAUDE.md", "/w/b/CLAUDE.md"]), A(["/w/CLAUDE.md", "/w/b/CLAUDE.
     outfl = os.path.join(WORK, 'out-fail')
     run(outfl, H)
     fr = [r for r in json.load(open(os.path.join(outfl, 'plan.json'), encoding='utf8'))['rows'] if (r.get('path') or '').endswith('zz-fail.md')]
-    results.append(('U83', '고칠 계획', 'metric', '없는 파일을 가리키는 항목에 기록에서 실제로 실패한 횟수(3번)를 남김 — 훅이 막은 것과 다른 파일의 실패는 세지 않음', [r.get('fails') for r in fr] == [3], [(r.get('fails'), r['title']) for r in fr]))
+    results.append(('U83', '해결 계획', 'metric', '없는 파일을 가리키는 항목에 기록에서 실제로 실패한 횟수(3번)를 남김 — 훅이 막은 것과 다른 파일의 실패는 세지 않음', [r.get('fails') for r in fr] == [3], [(r.get('fails'), r['title']) for r in fr]))
     for p in (frule, os.path.join(tdirs[0], 'zz-fail.jsonl')):
         os.remove(p); planted.remove(p)
     # ---- 남의 파일 이름·내용이 화면·확인 명령에 들어갈 때: 태그는 글자로, 이상한 파일 이름이 든 명령을 돌려도 심은 명령이 실행되지 않음

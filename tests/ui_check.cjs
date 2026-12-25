@@ -1,4 +1,4 @@
-// 고칠 계획 화면을 실제 브라우저(Electron)로 열어 체크박스를 눌렀을 때 위쪽 "내가 고른 것"이 바뀌는지 본다.
+// 해결 계획 화면을 실제 브라우저(Electron)로 열어 체크박스를 눌렀을 때 위쪽 "내가 고른 것"이 바뀌는지 본다.
 // 실행: npx electron tests/ui_check.cjs <fixplan.html>   (종료 코드 0 = 통과)
 const { app, BrowserWindow } = require('electron');
 app.whenReady().then(async () => {
