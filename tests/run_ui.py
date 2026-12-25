@@ -300,6 +300,19 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     over.work = () => hold('wk'); document.querySelector('#wk-again').click(); await tick(); const k78 = every(true) && dis('#wk-again'); gate.wk.ok({ ok: false, error: '까닭' }); await tick();
     ok('U78', '모으는 동안 단추를 잠그고, 실패하면 까닭을 말하며 앞의 결과는 남김', k78 && every(false) && !dis('#wk-again') && /까닭/.test($t('#wk-msg')) && /먼저 한 일/.test(txt()), $t('#wk-msg'));
     delete over.work; kv = null;
+    // 바뀐 것 · 끄기 명령 · 명령에 막힌 말
+    let sv = []; over.since = async () => sv; await show(P([R(1, 1)]), {}); const n81 = vis('#h-since');
+    sv = [{ t: 'on', name: 'design-pack' }, { t: 'edit', name: '<b>shop</b>의 CLAUDE.md' }, { t: 'hooks', name: '계정의 settings.json' }, { t: 'gone', name: 'x' }, { t: 'new', name: 'y' }, { t: 'off', name: 'z' }]; await load(); const t81 = tx('#h-since'), l81 = document.querySelectorAll('#h-since li').length;
+    ok('U81', '마지막 검사 뒤 바뀐 것: 없으면 안 보이고, 있으면 넷까지와 나머지 수, 이름 속 태그는 글자로', !n81 && vis('#h-since') && /design-pack 플러그인을 켬/.test(t81) && /내용이 바뀜: <b>shop/.test(t81) && /훅이 바뀜/.test(t81) && /그 밖에 2가지/.test(t81) && l81 === 5, t81);
+    over.scan = () => hold('scan'); document.querySelector('#h-since-b').click(); await tick(); const k82 = every(true) && dis('#h-since-b'); gate.scan.ok({ ok: false, cancelled: true }); await tick();
+    await show(null, {}); const e82 = vis('#h-since'); delete over.since;
+    ok('U82', '"다시 검사"로 바로 검사하고 도는 동안 잠김, 검사한 적이 없으면 보이지 않음', k82 && !dis('#h-since-b') && !e82, { k82, e82 });
+    gv = { ...GV, causes: [{ key: 'hook|plugin:gate', kind: 'hook', owner: 'plugin:gate', id: "ga'te@team", s: 900, x: 900, n: 9, last: '', keep: false, marked: null, off: false }, { key: 'wait|', kind: 'wait', title: '', owner: null, s: 791, x: 791, n: 3, last: '', keep: false, marked: null }] }; await load(); go('time');
+    calls.length = 0; over.copy = async () => true; document.querySelectorAll('#gn-list [data-op=cmd]').forEach((b) => b.click()); await tick(); const c83 = calls.filter((c) => c[0] === 'copy').map((c) => c[1]);
+    ok('U83', '플러그인 원인에는 끄기·되돌리기 명령(이름을 안전하게 감쌈)과 함께 꺼지는 것, 다른 원인에는 없음', JSON.stringify(c83) === JSON.stringify(["claude plugin disable 'ga'\\''te@team' --scope user", "claude plugin enable 'ga'\\''te@team' --scope user"]) && /다른 기능도 함께 꺼집니다/.test(gcards()[0].textContent) && !gcards()[1].querySelector('[data-op=cmd]'), c83);
+    calls.length = 0; gcards()[1].querySelector('[data-op=ask]').click(); await tick(); const a84 = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
+    ok('U84', '명령에 막힌 말: Ctrl+B를 알려 주고, 맡길 말은 규칙 한 줄(먼저 보여 달라고)', /Ctrl\+B/.test(gcards()[1].textContent) && /3번/.test(gcards()[1].textContent) && /264초/.test(gcards()[1].textContent) && a84.includes('run_in_background') && a84.includes('먼저 보여') && !/undefined|훅/.test(gcards()[1].textContent + a84), [gcards()[1].textContent, a84]);
+    gv = null; await load();
     calls.length = 0; const st80 = base.state; base.state = () => hold('st'); const p80 = load(); await tick(); const c80 = calls.map((c) => c[0]); base.state = st80; gate.st.ok(await st80()); await p80;
     ok('U80', '첫 화면이 늦지 않게 저장된 결과를 한꺼번에 읽음(하나를 기다리는 동안 나머지도 읽기 시작)', ['state', 'repeatsView', 'gainsView', 'workView'].every((k) => c80.includes(k)), c80);
     delete over.repeats; calls.length = 0; over.scan = async () => ({ ok: true }); over.diagRun = async () => ({ ok: true });
@@ -336,7 +349,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 80 else 1
+    return 0 if n == len(rs) >= 84 else 1
 
 
 if __name__ == '__main__':

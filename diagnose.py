@@ -527,7 +527,12 @@ def _med(xs):
 
 
 # ---------------- 설치 정보 ----------------
-USER_FILES = set()   # run()이 채운다: 사용자·관리 설정 파일(프로젝트 것이 아님)
+USER_FILES = set()   # set_user_files가 채운다: 사용자·관리 설정 파일(프로젝트 것이 아님)
+
+
+def set_user_files(config):
+    USER_FILES.clear()
+    USER_FILES.update([os.path.join(config, 'settings.json'), os.path.join(config, 'settings.local.json')] + MANAGED)
 
 
 def project_of(sf):
@@ -1809,8 +1814,7 @@ def run(config, days=30, until=None, do_measure=False, runner=claude_runner, cla
         raise ValueError('읽을 대화 기록이 없습니다: %s (Claude 설정 폴더가 맞는지 확인하세요 — --config 또는 CLAUDE_CONFIG_DIR)' % pdir)
     if days <= 0 or days > 3650:
         raise ValueError('기간(--days)은 1~3650일이어야 합니다: %r' % days)
-    USER_FILES.clear()
-    USER_FILES.update([os.path.join(config, 'settings.json'), os.path.join(config, 'settings.local.json')] + MANAGED)
+    set_user_files(config)
     cj = claude_json or find_claude_json(config)
     plugins0 = installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), settings or [os.path.join(config, 'settings.json')])
     S = scan(pdir, days, until, plugins0.keys(), mcp_servers(cj).keys())

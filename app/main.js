@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net } = require('
 const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
+const Since = require('./since.js');
 const Verdict = require('./renderer/verdict.js');  // 결론·전후 비교는 화면과 같은 것을 쓴다
 
 if (process.env.CA_DATA_DIR) app.setPath('userData', process.env.CA_DATA_DIR);  // 시험: 사람이 쓰는 앱과 자물쇠(앱 하나만)·저장소를 나누어
@@ -568,6 +569,13 @@ ipcMain.handle('report-problem', (_e, { kind, item } = {}) => {
 });
 ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
+// 마지막 검사 뒤 바뀐 것(플러그인·규칙·훅). 읽기만 한다
+const homeDir = () => process.env.CA_ENGINE_HOME || app.getPath('home');
+ipcMain.handle('since', () => {
+  const last = listReports().pop();
+  const was = last && readJSON(path.join(REPORTS, last.dir, 'since.json'), null);
+  return was && Array.isArray(was.files) ? Since.diff(was, homeDir()) : [];
+});
 ipcMain.handle('scan', () => new Promise((resolve) => {
   if (child || diagLock) return resolve({ ok: false, busy: true });  // 검사·진단은 한 번에 하나
   if (updating) return resolve({ ok: false, error: '업데이트 중에는 검사하지 않습니다' });
@@ -600,7 +608,10 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   child.stderr.on('data', (d) => { err += d.toString(); });
   child.on('close', (code) => {
     child = null;
-    if (code === 0) return resolve({ ok: true, dir: out });
+    if (code === 0) {
+      try { writeJSON(path.join(out, 'since.json'), Since.snap((readJSON(path.join(out, 'plan.json'), {}) || {}).watch || [], homeDir())); } catch { /* 못 남기면 "바뀐 것"만 안 보인다 */ }
+      return resolve({ ok: true, dir: out });
+    }
     if (cancelled) return resolve({ ok: false, cancelled: true });
     try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(ERR_FILE, `${new Date().toISOString()} 엔진 종료 코드 ${code}\n${err}`); } catch { /* 기록 못 해도 화면에는 보인다 */ }
     const line = err.split('\n').find((l) => l.startsWith('오류:')) || err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`;
@@ -1641,6 +1652,16 @@ async function selftest(outFile) {
     const badG = await js('window.api.gains("mark", "block|없는 원인")');
     ok('E06', '"바꿨습니다"를 누르면 "고친 뒤 좋아졌나"에 나타나되 아직 줄었다고 하지 않음, 모르는 원인·요청은 거절', markG && !(await js('document.querySelector("#gn-changes").textContent')).includes('줄었습니다') && badG.ok === false && !badG.busy && (await js('window.api.gains("rm")')).ok === false, `${await js('document.querySelector("#gn-changes").textContent')} ${JSON.stringify(badG)}`);
     fs.rmSync(path.dirname(logG), { recursive: true, force: true });
+    // 마지막 검사 뒤 바뀐 것: 규칙 파일을 고치면 홈이 알리고, 되돌리면 사라짐
+    const lastS = listReports().pop();
+    const wS = lastS ? (readJSON(path.join(REPORTS, lastS.dir, 'plan.json'), {}).watch || []).find((x) => x.kind === 'file' && fs.existsSync(x.path) && x.path.startsWith(homeRP)) : null;
+    const rawS = wS ? fs.readFileSync(wS.path) : null;
+    if (wS) fs.appendFileSync(wS.path, '\n시험으로 고침\n');
+    await js('load().then(() => go("home"))');
+    const sinceS = await js('document.querySelector("#h-since").hidden ? "" : document.querySelector("#h-since").textContent');
+    if (wS) fs.writeFileSync(wS.path, rawS);
+    const backS = await js('window.api.since()');
+    ok('E08', '검사 뒤 규칙 파일을 고치면 홈이 그 파일이 바뀌었다고 알리고, 되돌리면 그 파일은 빠짐', !!wS && sinceS.includes(wS.name) && !backS.some((x) => x.t === 'edit' && x.name === wS.name), `${wS && wS.name} | ${sinceS} | ${JSON.stringify(backS)}`);
     // 이번 주 한 일: 가짜 저장소에 커밋 하나, 대화는 다른 폴더에서 열고 cd로 들어감
     const cW = calls().length;
     const repoW = path.join(homeRP, 'work-test');

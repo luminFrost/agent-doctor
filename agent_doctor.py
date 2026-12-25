@@ -414,6 +414,23 @@ def read(p):
         return ''
 
 
+def watch_list(files, G):
+    """앱이 "마지막 검사 뒤 바뀐 것"을 볼 파일: 규칙·skill·에이전트와 설정. 저절로 바뀌는 메모리·claude.ai skill·플러그인 속 파일은 뺀다"""
+    out = {}
+    for f in files:
+        if f['kind'] in ('규칙', 'skill', '에이전트') and '/.claude/plugins/' not in f['path'] and '/skills/synced/' not in f['path']:
+            base = os.path.basename(os.path.dirname(f['path'])) if os.path.basename(f['path']) == 'SKILL.md' else os.path.basename(f['path'])
+            out[f['path']] = dict(path=f['path'], name=f"{_plain_project(f['project'])}의 {base}", kind='file')
+    spots = [(os.path.join(HOME, '.claude'), '계정', ('CLAUDE.md',), ('settings.json',))]
+    spots += [(t['top'], t['name'], ('CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md'), ('.claude/settings.json', '.claude/settings.local.json')) for t in G.get('targets', []) if t.get('included') and t.get('top')]
+    for top, name, rules, sets in spots:            # 검사 때 없던 것이 새로 생기는지도
+        for kind, xs in (('file', rules), ('hooks', sets)):
+            for x in xs:
+                p = os.path.join(top, x)
+                out.setdefault(p, dict(path=p, name=f'{name}의 {os.path.basename(x)}', kind=kind))
+    return sorted(out.values(), key=lambda x: x['path'])
+
+
 def on_plugins(plugins):
     """켠 플러그인 이름(앱이 지난 검사와 견줘 '껐다'고 말하는 데 씀). 계정 설정을 읽지 못했으면 모름(None) — 껐다고 잘못 말하지 않게"""
     acct = (os.path.join(HOME, '.claude', 'settings.json'), os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))
@@ -650,7 +667,7 @@ def collect(G, cfg):
             head_ = read(sp)[:2000]
             m1, m2 = re.search(r'^name:\s*(.*)$', head_, re.M), re.search(r'^description:\s*(.*)$', head_, re.M)
             listing += len(f"- {name}:{m1.group(1) if m1 else ''}: {m2.group(1) if m2 else ''}\n")  # 실제로 실리는 줄 모양 그대로(진단서가 기록에서 센 글자 수와 같게)
-        plugins.append(dict(name=name, path=ip, skills=len(skills), agents=len(agents), hooks=len(hk), used=used, listing=listing))
+        plugins.append(dict(name=name, id=pid, path=ip, skills=len(skills), agents=len(agents), hooks=len(hk), used=used, listing=listing))
     if bad_inst:
         skip_set(os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))
     norm = lambda u: re.sub(r'(\.git)?/*$', '', re.sub(r'^(https?://|ssh://|git@)?(www\.)?(github\.com[/:])?', '', u or '')).lower()
@@ -1191,7 +1208,9 @@ def make_guide(r, gx, days, S):
                         + (f"({fmt_tok(r['tok'])}, 추정)." if r['tok'] else '.') + (f" 이 플러그인의 자동 실행(hook)도 돌고 있습니다. 도구를 막거나 늦추는지는 진단서에서 볼 수 있습니다." if gx.get('hook_runs') else ''))
         where = '<div class="cl">' + E(', '.join(gx['names'][:20])) + (f' … 외 {len(gx["names"]) - 20}개' if len(gx['names']) > 20 else '') + '</div>'
         checks.append(dict(cmd=f"ls {qpath(gx['path'])}", desc='플러그인이 설치된 폴더를 보여 줍니다'))
-        steps = ['Claude Code에서 /plugin 을 입력해 플러그인 관리 화면을 엽니다.',
+        off, on = (f"claude plugin {x} {shlex.quote(gx['id'])} --scope user" for x in ('disable', 'enable'))
+        r['cmds'] = [dict(cmd=off, desc='끄기: 터미널에서 실행합니다. 파일은 그대로 남고, 다음에 여는 대화부터 읽히지 않습니다'), dict(cmd=on, desc='되돌리기: 다시 켭니다')]
+        steps = ['아래 끄기 명령을 터미널에서 실행합니다. 또는 Claude Code에서 /plugin 을 입력해 플러그인 관리 화면을 엽니다.',
                  f"{gx['name']}을(를) 찾아 끕니다. 특정 프로젝트에서만 쓴다면 그 프로젝트에서만 켭니다."]
         if gx.get('hook_runs'):
             steps.append('주의: 이 플러그인의 자동 실행(hook)은 지금 돌고 있습니다. 끄면 그것도 꺼집니다(skill만 따로 뺄 수는 없습니다).')
@@ -1301,11 +1320,30 @@ def make_guide(r, gx, days, S):
     r.setdefault('problem', r['todo'])
     r.setdefault('where_short', r['name'])
     r.setdefault('prompt', r['todo'])
+    r['ask'] = ask_text(r)
     r['guide_page'] = f"guides/{r['id']}.html"
     r['guide_html'] = guide_html(r)
 
 
 SEV_NAME = {0: ('r', '조치 필요'), 1: ('y', '확인 권장'), 2: ('y', '확인 권장'), 3: ('g', '참고'), 4: ('g', '참고')}
+
+
+ASK_LINES = 12        # 맡길 말에 담는 '지금 내용'의 줄 수
+
+
+def ask_text(r):
+    """항목 하나를 Claude에게 맡길 말: 할 일 + 위치·까닭·지금 내용·그대로 둬도 되는 경우 + 허락 뒤에 바꾸기"""
+    L = [r['prompt'], '']
+    if r.get('path'):
+        L.append(f"- 위치: {r['path'].replace(HOME, '~')}")
+    L.append(f"- 까닭: {r['problem']}")
+    now_ = [x for x in _html_text(r.get('where_html') or '').split('\n') if x.strip()]
+    if now_:
+        L += ['- 지금 내용:'] + ['  ' + x for x in now_[:ASK_LINES]] + (['  …'] if len(now_) > ASK_LINES else [])
+    L += [f"- 끄기: {r['cmds'][0]['cmd']}", f"- 되돌리기: {r['cmds'][1]['cmd']}"] if r.get('cmds') else []
+    if r.get('keep'):
+        L.append(f"- 그대로 둬도 되는 경우: {r['keep']}")
+    return '\n'.join(L + ['', '그대로 둬도 되는 경우면 그렇다고 말해 줘. 아니면 바뀔 내용을 먼저 보여 주고, 내가 좋다고 하면 바꿔 줘.'])
 
 
 def guide_html(r):
@@ -1321,10 +1359,11 @@ def guide_html(r):
             h += f'<div class="gbtns app-only"><button class="gopen" data-path="{E(r["path"])}">파일 열기</button><button class="gfinder" data-path="{E(r["path"])}">Finder에서 보기</button></div>'
         h += '</div>'
     h += '<div class="gsec"><h3>이렇게 고치세요</h3><ol>' + ''.join(f'<li>{E(s)}</li>' for s in r['steps']) + '</ol>'
+    h += ''.join(f'<div class="gcmd"><code>{E(x["cmd"])}</code><button class="gcopy" data-copy="{E(x["cmd"])}">복사</button></div><p class="gnote">↑ {E(x["desc"])}</p>' for x in r.get('cmds') or [])
     if r.get('ba'):
         h += f'<div class="gba"><div><div class="gh bad">고치기 전</div><div class="gcode"><div class="cl">{E(r["ba"][0])}</div></div></div><div><div class="gh good">고친 뒤</div><div class="gcode"><div class="cl">{E(r["ba"][1])}</div></div></div></div>'
     h += '</div>'
-    h += f'<div class="gsec"><h3>Claude에게 맡기려면</h3><p class="gnote">아래 문장을 복사해 Claude Code에 붙여 넣으세요. Claude가 먼저 보여 주고 고칩니다.</p><div class="gcmd"><code class="wrap">{E(r["prompt"])}</code><button class="gcopy p" data-copy="{E(r["prompt"])}">복사</button></div></div>'
+    h += f'<div class="gsec"><h3>Claude에게 맡기려면</h3><p class="gnote">이 항목 하나만 맡기는 글입니다. 복사해 Claude Code에 붙여 넣으세요. Claude가 먼저 보여 주고 고칩니다.</p><div class="gcmd"><code class="wrap">{E(r["ask"])}</code><button class="gcopy p" data-copy="{E(r["ask"])}">복사</button></div></div>'
     h += f'<div class="gsec ok"><h3>그대로 둬도 되는 경우</h3><p>{E(r["keep"])}</p><div class="gbtns app-only"><button class="gignore">다음 검사부터 이 항목 보지 않기</button></div></div>'
     h += f'<p class="gnote">더 알아보기: <a href="{E(r["doc"][0])}">{E(r["doc"][1])}</a></p>'
     return h
@@ -1441,6 +1480,8 @@ def ai_report_md(meta, rows, scope='act', big=None):
         if r.get('checks'):
             L += ['- 확인:', _fence('\n'.join(c['cmd'] for c in r['checks']), 'sh')]
         L += ['- 고치는 방법:'] + [f'  {k}. {s}' for k, s in enumerate(r.get('steps') or [], 1)]
+        for x in r.get('cmds') or []:
+            L.append(f"- 명령: `{x['cmd']}` ({x['desc']})")
         if r.get('keep'):
             L.append(f"- 그대로 둬도 되는 경우: {r['keep']}")
         if r.get('doc'):
@@ -1531,7 +1572,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             add(1, '플러그인 ' + p['name'], f"플러그인 {p['name']}", ('skill은 한 번도 안 씀 — 끄는 것을 권함. 끄면 이 플러그인의 자동 검사(hook)도 함께 꺼짐(skill만 따로 뺄 수는 없음)' if p.get('hook_runs') else '한 번도 안 씀 — 끄거나, 쓰는 프로젝트에서만 켜세요') + f" (skill {p['skills']}개)",
                 '앞으로 이 기능을 쓸 계획이 없으면 끄세요. 특정 프로젝트에서만 쓴다면 그 프로젝트 설정에서만 켜세요.', show, ch=p.get('listing', 0), s=S,
                 sure='아마도', sure_why='기록에서 한 번도 안 씀(기록이 남지 않은 곳에서 썼을 수는 있음)', ev='기록 기간 안',
-                gx=dict(kind='plugin', name=p['name'], skills=p['skills'], hook_runs=p.get('hook_runs'), names=names, path=p['path']))
+                gx=dict(kind='plugin', name=p['name'], id=p['id'], skills=p['skills'], hook_runs=p.get('hook_runs'), names=names, path=p['path']))
     syn = [x for x in F if x['cat'] == 'unused' and '/skills/synced/' in x['file']]
     if syn:
         ch = 0
@@ -1866,8 +1907,8 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     render_fixplan(out, prow, S, groups, cpt, now, page, days)
     write_guides(out, prow)
     keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec', 'apart', 'fails',
-              'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), counts={c: by_cat.get(c, 0) for c in CATS},
+              'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'cmds', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
+    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), watch=watch_list(files, G), counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1949,7 +1990,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.12.0'
+VERSION = '0.13.0'
 
 
 def fail(msg, code=2):
