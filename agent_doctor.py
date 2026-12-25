@@ -30,7 +30,7 @@ REQUIRED = ('unused', 'duplicate', 'inaccurate')  # 끌 수 없는 필수 점검
 DEFAULT_CONFIG = {
     "checks": {
         "unused": {"enabled": True, "min_sessions": 2, "min_replies": 5},  # 이보다 기록이 적은 대상은 판정 불가
-        "duplicate": {"enabled": True, "threshold": 0.6, "min_chars": 25},
+        "duplicate": {"enabled": True, "threshold": 0.6, "min_chars": 25, "min_same": 10},
         "inaccurate": {"enabled": True},
         "vague": {"enabled": False, "words_add": [], "words_remove": []},  # 정밀도 40~60%(3차 검증) — 사람 결정으로 기본 끔
         "unneeded": {"enabled": True, "max_rule_lines": 200, "history_pattern": r"\d회차|\d+회 연속|FAIL\)|\b20\d{6}-[a-z]|\bI-\d{3}\b|\((?=[^()]*(?:\d+\s*(?:회|번)|적이 있))(?=[^()]*(?:실패|통과|FAIL|지적|요청|했|됐|었|났))[^()]*\)\s*\.?$"},
@@ -85,13 +85,33 @@ PLAN_FORMAT = 1  # 결과 파일(plan.json) 형식 번호 — 앱·--ai-report�
 SKIP_KINDS = ('기록 파일', '형식 모를 기록', '기록 줄', '설정 파일', '문서')
 SKIP = Counter()  # 읽지 못하고 건너뛴 것(기록 파일·형식 모를 기록·기록 줄·설정 파일·문서) — 다른 PC의 이상한 파일 하나로 검사 전체가 멈추지 않게
 
-UNREAD = set()  # 읽지 못한 설정 파일의 자리(앱이 이름을 말할 수 있게)
+UNREAD = {}  # 읽지 못한 설정 파일의 자리 → 어디가 왜 깨졌나(앱이 말할 수 있게)
+
+
+def _why_unread(path):
+    """설정 파일의 어디가 왜 깨졌는지 한 줄(파일 내용은 담지 않는다)"""
+    try:
+        d = json.load(open(path, encoding='utf8'))
+    except json.JSONDecodeError as e:
+        return f'{e.lineno}번째 줄 근처가 깨짐(쉼표·따옴표·괄호가 빠졌거나 남았는지 보세요)'
+    except UnicodeDecodeError:
+        return '글자가 깨져 읽을 수 없음(UTF-8로 다시 저장하세요)'
+    except OSError:
+        return '파일을 열 수 없음(읽기 권한을 보세요)'
+    if not isinstance(d, dict):
+        return '맨 바깥이 { }가 아님'
+    return '형식은 맞지만 ' + ('plugins' if path.endswith('installed_plugins.json') else 'enabledPlugins' if not isinstance(d.get('enabledPlugins') or {}, dict) else 'hooks') + ' 칸의 모양이 다름'
 
 
 def skip_set(path):
     """설정 파일 하나를 읽지 못함(깨졌거나 모양이 다름) — 수와 이름을 남긴다"""
     SKIP['설정 파일'] += 1
-    UNREAD.add(path)
+    UNREAD[path] = _why_unread(path)
+
+
+def _plain_project(name):
+    """(계정)처럼 통째로 괄호에 든 이름만 벗긴다 — 폴더 이름 끝의 괄호는 그대로"""
+    return name[1:-1] if name.startswith('(') and name.endswith(')') else name
 
 
 def skip_txt():
@@ -623,7 +643,7 @@ def collect(G, cfg):
         for sp in skills:
             head_ = read(sp)[:2000]
             m1, m2 = re.search(r'^name:\s*(.*)$', head_, re.M), re.search(r'^description:\s*(.*)$', head_, re.M)
-            listing += len(m1.group(1) if m1 else '') + len(m2.group(1) if m2 else '')
+            listing += len(f"- {name}:{m1.group(1) if m1 else ''}: {m2.group(1) if m2 else ''}\n")  # 실제로 실리는 줄 모양 그대로(진단서가 기록에서 센 글자 수와 같게)
         plugins.append(dict(name=name, path=ip, skills=len(skills), agents=len(agents), hooks=len(hk), used=used, listing=listing))
     if bad_inst:
         skip_set(os.path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))
@@ -836,7 +856,8 @@ def check(files, hooks, plugins, G, langs, cfg):
         full = tgt if tgt.startswith('/') else os.path.join(h['base'] or '', tgt)
         if not os.path.exists(full):
             find('inaccurate', dict(path=h['file'], scope=h['scope'], project=h['source']), 0, f"hook {h['event']} {h['matcher']}: {full.replace(HOME, '~')}", 'hook이 실행할 스크립트 파일이 없음(돌 때마다 실패)')
-    units = []
+    units, short = [], defaultdict(list)
+    rule_ids = {id(f) for f in rulish}
     for f in rulish + active_docs:
         in_code = False
         for i, ln in enumerate(f['check_body'].split('\n'), 1):
@@ -848,10 +869,17 @@ def check(files, hooks, plugins, G, langs, cfg):
             s = ln.strip().lstrip('-*>#0123456789.) ').strip()
             if len(re.sub(r'\W', '', s)) >= C['duplicate']['min_chars'] and not s.startswith('http'):
                 units.append((f, i, s, grams(s)))
+            elif id(f) in rule_ids and not ln.lstrip().startswith('#'):
+                key = re.sub(r'[\W_]+', '', s.lower())
+                if len(key) >= C['duplicate']['min_same']:
+                    short[key].append((f, i, s))
     seen = set()
     T = C['duplicate']['threshold']
-    for n, m, j in structure.dup_pairs([u[3] for u in units], T, 2000, lambda d, t: emit('check', step='같은 내용', done=d, total=t)):  # 예전과 같은 짝·순서(정답 시험 U70)
-        u, v = units[n], units[m]
+    pairs = [(units[n], units[m], j) for n, m, j in structure.dup_pairs([u[3] for u in units], T, 2000, lambda d, t: emit('check', step='같은 내용', done=d, total=t))]  # 예전과 같은 짝·순서(정답 시험 U70)
+    for us in short.values():   # 짧은 줄은 글자가 똑같을 때만(진단서 "내 문서"와 같은 기준 — 두 곳의 겹친 줄 수가 어긋나지 않게)
+        firsts = list({u[0]['real']: u for u in us}.values())
+        pairs += [(firsts[0], v, 1.0) for v in firsts[1:]]
+    for u, v, j in pairs:
         if v[0]['real'] == u[0]['real'] or (twin_of.get(u[0]['path']) and twin_of.get(u[0]['path']) == twin_of.get(v[0]['path'])):
             continue  # 같은 파일·통째로 복사한 사본끼리는 중복이 아니다
         key = (u[0]['real'], v[0]['real'], u[1], v[1])
@@ -1418,7 +1446,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
     def label(k):
         f = byf.get(k)
         nm = os.path.basename(os.path.dirname(k)) if os.path.basename(k) == 'SKILL.md' else os.path.basename(k)
-        return f"{f['project'].strip('()')} / {nm}" if f else nm
+        return f"{_plain_project(f['project'])} / {nm}" if f else nm
 
     def full(k, line, text):  # 잘리지 않은 원래 줄
         f = byf.get(k)
@@ -1781,7 +1809,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     top10 = sorted(lines_per, key=lambda k: (-len(lines_per[k]), k))[:10]
     proj_of = {}
     for x in F:
-        proj_of.setdefault(x['file'], x['project'].strip('()'))
+        proj_of.setdefault(x['file'], _plain_project(x['project']))
     top_rows = [(f"{proj_of.get(k, '')}/{os.path.basename(os.path.dirname(k)) if os.path.basename(k) == 'SKILL.md' else os.path.basename(k)}", len(lines_per[k]), ' · '.join(f'{a} {b}' for a, b in kinds_per[k].most_common(3)), flink0(k)) for k in top10]
     # 고칠 계획(새 화면)과 먼저 볼 3곳 — 같은 계산에서 고른다
     st0_, en0_ = [p['first'] for p in P.values() if p['first']], [p['last'] for p in P.values() if p['last']]
@@ -1790,7 +1818,8 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     except ValueError:
         days0 = 30
     prow, S, groups = plan_rows(files, plugins, F, G, P, cfg, cpt, days0)
-    n_ign = sum(1 for r in prow if r['id'] in ignore_ids)  # 예외 목록(계속 무시)
+    ign_ids = sorted(r['id'] for r in prow if r['id'] in ignore_ids)  # 예외 목록(계속 무시) — 되돌린 것을 다음 검사가 "새 문제"로 세지 않게 번호를 남긴다
+    n_ign = len(ign_ids)
     prow = [r for r in prow if r['id'] not in ignore_ids]
     st_, en_ = [p['first'] for p in P.values() if p['first']], [p['last'] for p in P.values() if p['last']]
     try:
@@ -1801,7 +1830,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     write_guides(out, prow)
     keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), plugins=on_plugins(plugins), counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -1883,7 +1912,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.8.1'
+VERSION = '0.8.2'
 
 
 def fail(msg, code=2):

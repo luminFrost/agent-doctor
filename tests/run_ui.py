@@ -122,6 +122,32 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U21', '검사 화면의 멈추기는 진단서만 만드는 중에도 눌리고, 아무것도 안 돌 때만 잠김', a21 && !b21 && c21, [a21, b21, c21]);
     await show({ ...P([R(1, 0)]), format: undefined }, {});
     ok('U22', '예전 버전 결과면 홈 결론 배지가 빈칸이 아니라 "다시 검사 필요"', vis('#dg-badge') && /다시 검사/.test(tx('#dg-badge')) && tx('#h-text').length > 0, [tx('#dg-badge'), tx('#h-text')]);
+    // 실사용 후기 2회차(0.8.2)
+    await show(P([R(1, 1)]), {}); const c23 = document.querySelector('#dg-badge').className, z23 = document.querySelector('#t-red').className;
+    await show(P([R(1, 0)]), {});
+    ok('U23', '확인 권장만이면 배지가 빨강이 아니라 황토색, 0건은 빨간 숫자가 아님', / mid$/.test(c23) && / warn$/.test(document.querySelector('#dg-badge').className) && z23 === 'n gray' && document.querySelector('#t-red').className === 'n red', [c23, z23]);
+    await show(P([R(1, 1), { ...R(2, 1), kind: 'plugin' }]), { badge: '정리 권장', todo: ['a 끄기'] });
+    ok('U24', '확인 권장 수가 카드와 할 일에서 같음', tx('#t-yel') === '2' && /확인 권장 2건/.test(tx('#dg-todo')), [tx('#t-yel'), tx('#dg-todo')]);
+    let opened = ''; over.openPath = async (p) => { opened = p; return { ok: true }; };
+    await show({ ...P([]), unread: ['~/p/.claude/settings.json'], unread_why: { '~/p/.claude/settings.json': '3번째 줄 근처가 깨짐' } }, {});
+    const o25 = document.querySelector('#dg-todo [data-open]'); if (o25) await o25.onclick();
+    ok('U25', '깨진 설정 파일은 어디가 깨졌는지 보이고 "파일 열기"로 그 파일을 엶', /3번째 줄/.test(tx('#dg-todo')) && opened === '~/p/.claude/settings.json', [tx('#dg-todo'), opened]);
+    await show(P([R(1, 0)]), {}); document.querySelector('#dg-msg').textContent = '멈췄습니다.';
+    over.scan = async () => ({ ok: true }); over.diagRun = async () => ({ ok: true }); await scan();
+    ok('U26', '다시 검사가 끝나면 지난번 "멈췄습니다"가 남지 않음', !/멈췄/.test(tx('#dg-msg')), tx('#dg-msg'));
+    over.diagRun = async () => ({ ok: false, cancelled: true }); await scan();
+    const s27 = tx('#s-msg'), h27 = tx('#dg-msg'); over.scan = async () => ({ ok: false, cancelled: true }); await scan();
+    ok('U27', '멈춘 뒤 홈과 검사 화면이 같은 말을 함(진단서만 멈춤 · 검사를 멈춤)', h27.length > 5 && s27.includes(h27) && !/못했습니다/.test(s27) && tx('#s-msg') === tx('#dg-msg') && /멈췄습니다/.test(tx('#dg-msg')), [s27, h27, tx('#s-msg'), tx('#dg-msg')]);
+    const plan28 = (ex) => ({ ok: true, text: 't', claude: '/c', canRun: true, docs: 3, doc_list: ['/b', '/a', '/c'].filter((x) => !ex.includes(x)).map((x) => ({ path: x, label: x, chars: 5 })), excluded: ex.map((x) => ({ path: x, label: x })) });
+    over.diagPlan = async (k, o) => plan28((o && o.exclude) || []); await diagPlan('review', '보낼 내용이 바뀌어 보내지 않았습니다.');
+    const ord = () => [...document.querySelectorAll('#dg-plan-list input')].map((x) => x.dataset.path).join(); const o28 = ord(), n28 = vis('#dg-plan-note') && tx('#dg-plan-note');
+    const b28 = document.querySelector('#dg-plan-list input'); b28.checked = false; b28.onchange(); await tick(); await tick();
+    ok('U28', '새 계획이 뜬 까닭은 계획 창 안에 보이고, 체크를 꺼도 문서 줄 순서가 그대로', /바뀌어/.test(n28 || '') && document.querySelector('#dg-plan').contains(document.querySelector('#dg-plan-note')) && o28 === '/a,/b,/c' && ord() === o28 && !document.querySelector('#dg-plan-list input').checked, [n28, o28, ord()]);
+    document.querySelector('#dg-no').click(); go('scan'); dgBusy(true, 'x'); const l29 = vis('#s-lock'); dgBusy(false);
+    ok('U29', '진단서·내용 분석이 도는 동안 검사 화면에 버튼이 잠긴 까닭이 보이고 끝나면 사라짐', l29 && !vis('#s-lock'), l29);
+    let cp = ''; over.copy = async (t) => { cp = t; return true; };
+    await show(P([]), { eff: [{ k: '끈 효과', v: 'mega를 꺼서: −41%', src: '실측' }] }, { change: { text: 'mega 끔', better: true, from: '2026-12-23T10:00' } }); await document.querySelector('#h-line').onclick();
+    ok('U30', '보고용 한 줄 복사: 결론·지난 검사와 견준 말·효과, 홈에 다시 열 때', /고칠 곳이 없습니다/.test(cp) && /mega 끔/.test(cp) && /−41%\(실측\)/.test(cp) && /복사했습니다/.test(tx('#h-line')) && /다음에 열 때|일 전입니다/.test(tx('#h-next')), [cp, tx('#h-next')]);
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -150,7 +176,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 23 else 1
+    return 0 if n == len(rs) >= 31 else 1
 
 
 if __name__ == '__main__':

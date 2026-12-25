@@ -1129,12 +1129,39 @@ def main():
     hs = report.render(dict(copy.deepcopy(R3), app=app), out, share=True)
     cases.append(('R163', '끌 것이 없으면 "잰 값 없음" 상자를 두지 않고, 조치 필요가 있으면 첫 문장이 그것부터', 'class="kpi' not in empty_h.split('<body>')[1] and 'class="kpi' in b1.split('<body>')[1] and re.search(r'<div class="one">(.*?)</div>', ha).group(1).startswith('<b>Claude가 그대로 따라 하면 실패하는 곳이 2건')))
     cases.append(('R158', '공유용에도 전후 한 줄(보고에 쓸 수 있게)', 'mega 끔' in hs and '3건 → 1건' in hs))
-    q9 = copy.deepcopy(R3); q9['scan']['coverage']['listings'] = 0
+    q9 = used('git', 100, 9); q9['scan']['coverage']['listings'] = 0
+    q9p = copy.deepcopy(R3); q9p['scan']['coverage']['listings'] = 0
+    h9p, s9p = draw(q9p)
     h9_, s9_ = draw(q9)
     cases.append(('R159', '시작 목록 기록이 없으면 안 부른 것을 "0개 없음"이 아니라 "확인 못 함"으로, 앱에도 알림', '확인 못 함' in first(h9_) and s9_['unknown'] is True and empty_s['unknown'] is False and '확인하지 못했습니다' in s9_['one']))
     sec = lambda h_, a_: h_.split('<h2 id="%s">' % a_)[1].split('<h2')[0]
     cases.append(('R160', '빈 절은 빈 상자·머리만 있는 표가 아니라 "없습니다" 한 줄', '없습니다' in sec(empty_h, 's2') and '없습니다' in sec(empty_h, 's3') and '<th>실린 세션</th>' not in sec(empty_h, 's3')))
     cases.append(('R161', '짧은 줄은 세지 않는다고 그 자리에 적음, 안 부른 것은 플러그인·연결 단위라고 적음', '10자' in h.split('id="docs"')[1].split('<h2')[0] and '플러그인·연결 단위' in first(h)))
+    # ---- 실사용 후기 2회차(0.8.2)
+    cases.append(('R164', '켠 플러그인이 없는 것을 알면 "확인하지 못했습니다"가 아니라 "켜 둔 플러그인이 없어"로 시작', s9p['one'].startswith('켜 둔 플러그인이 없어') and '확인하지 못했습니다' not in s9p['one']))
+    cases.append(('R165', '값이 없는 칸은 빈 칸으로 두지 않고 한 줄로 접음', '<b class="tv">–</b>' not in h9_ and '확인 못 함(기록에 없음)' in first(h9_)))
+    i_ = lambda h_, x_: h_.split('<body>')[1].find(x_)
+    nq = copy.deepcopy(R); nq['notices'] = ['주의 표식 문장']
+    hn = report.render(nq, out)
+    cases.append(('R166', '진단서는 결론·할 일부터: 주의·숫자 표시 설명·혼자 보는 판 안내는 "할 일" 뒤(전제: 셋 다 있음)', all(i_(hn, x_) > i_(hn, '<div class="sh">할 일</div>') > 0 for x_ in ('주의 표식 문장', 'class="legend2"', 'class="share"'))))
+    cases.append(('R167', '공유용은 가린 것을 알리는 띠가 여전히 맨 위', 0 < i_(hs, 'class="shareband"') < i_(hs, 'id="sum"')))
+    one_doc = copy.deepcopy(R3); one_doc['content'] = dict(docs=[dict(copy.deepcopy(acct[0]), path=acct[0]['path'])], dups=[])
+    ho = draw(one_doc)[0]
+    cases.append(('R168', '문서 있는 곳이 1~2곳이면 분포 그림·네 칸 읽는 법을 빼고 표는 둠, 3곳 이상이면 그림', '많고 짧다' not in ho and '<div class="quad"' not in ho and '<th class="n">문서당</th>' in ho and '많고 짧다' in h and ho.count('<div') == ho.count('</div>') and h.count('<div') == h.count('</div>')))
+    app2 = dict(red=0, yellow=2, idle=1, unread=0)
+    hy = draw(dict(copy.deepcopy(R3), app=app2))[0]
+    cases.append(('R169', '앱 홈의 "확인 권장"이 진단서 할 일에도 같은 수로, 안 쓰는 플러그인뿐이면 되풀이하지 않음', '확인 권장 2건' in first(hy) and '플러그인 1개 포함' in first(hy) and '지금 할 일이 없습니다' not in first(hy) and '확인 권장' not in first(draw(dict(copy.deepcopy(R3), app=dict(app2, yellow=1)))[0])))
+    blk = lambda name, n_: dict(kind='block', title='막는 글 ' + name, count=n_, found_in=[], off_in=['mega'] if name == 'mega' else [], by_tool=[], by_project=[], registered=[], recent=[], note='', limits='')
+    qo = used('mega', 17000, 0, on=False); qo['rx'] += [blk('mega', 60), blk('남의것', 4)]
+    qo['measure'] = dict(base=10000, rows=[dict(source='plugin:mega', saved=4100, runs=[5900, 5900])], at='2026-12-24T10:00:00')
+    ho_, so_ = draw(qo)
+    tile = re.search(r'<div class="tl">훅이 도구를 막음</div>.*?</div><div class="dim">.*?</div>', ho_, re.S).group(0)
+    cases.append(('R170', '꺼 둔 플러그인의 막힘(60번)은 지금 상태에서 빼고 뺀 수를 적음, 남은 것(4번)으로 판정', '>4</b>' in tile and '60번은 뺌' in tile and '64번' in tile and 'mega' in tile))
+    e_ = next((x for x in so_['eff'] if x['k'] == '끈 효과'), {})
+    cases.append(('R171', '끈 뒤에도 실측 효과(−41%)와 끄기 전 막힘이 결론과 앱 홈 줄에 남음, 끈 것이 없으면 그 줄도 없음', '−41%' in e_.get('v', '') and '60번' in e_.get('v', '') and e_.get('src') == '실측' and '끈 효과' in first(ho_) and not any(x['k'] == '끈 효과' for x in empty_s['eff'])))
+    hu = draw(dict(copy.deepcopy(R3), app=dict(red=0, yellow=0, idle=0, unread=1)))[0]
+    cases.append(('R172', '빨간 배지는 조치 필요일 때만, 정리 권장·읽지 못한 파일은 황토색', 'badge mid">! 읽지 못한' in hu and 'badge mid">! 정리 권장' in b1 and 'badge warn">! 조치 필요' in ha))
+    cases.append(('R173', '언제 다시 검사하면 되는지 적음', '다시 검사할 때:' in first(empty_h)))
     figs = lambda h_: re.findall(r'<figcaption>([①②③④⑤])', h_)
     cases.append(('R162', '그림 번호는 보이는 것만 차례로(가운데 것이 없어도 건너뛰지 않음)', all(figs(x) == list('①②③④⑤')[:len(figs(x))] for x in (b1, h5, h, h74)) and len(figs(b1)) >= 1))
     cases.append(('R45', '알려진 한계(보지 못하는 것)에 이번에 남긴 한계들이 보임', all(x in h for x in ('상대 경로', '옛 꼴 기록', '분류는 확인하지 않습니다'))))

@@ -113,7 +113,7 @@ h3.fixh { margin: 18px 0 8px; }
 .promise li::before { content: "○ "; color: #0f6b3a; font-weight: 700; }
 #h-privacy-d summary { cursor: pointer; margin-bottom: 6px; }
 .diag .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 12px; color: #fff; }
-.diag .badge.warn { background: #a4161a; } .diag .badge.rev { background: #1b4f9c; } .diag .badge.ok { background: #0f6b3a; }
+.diag .badge.warn { background: #a4161a; } .diag .badge.mid { background: #8a5a00; } .diag .badge.rev { background: #1b4f9c; } .diag .badge.ok { background: #0f6b3a; }
 .diag .one { font-size: 15px; margin: 8px 0; }
 .diag .eff { border-top: 1px solid #eef0f3; margin: 6px 0; }
 .diag .eff .er { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid #eef0f3; font-size: 13px; }
