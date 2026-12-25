@@ -15,6 +15,9 @@ const ENGINE = app.isPackaged ? path.join(process.resourcesPath, 'engine', 'agen
 const DIAGS = path.join(DATA, 'diagnoses');  // 진단서: 폴더마다 result.json(엔진 결과)·index.html(진단서)·meta.json(화면에 보일 요약)
 const DIAG_ENGINE = path.join(path.dirname(ENGINE), 'diagnose.py');
 const DIAG_REPORT = path.join(path.dirname(ENGINE), 'report.py');
+const GN_ENGINE = path.join(path.dirname(ENGINE), 'gains.py');
+const GN_STORE = path.join(DATA, 'gains.json');         // 잃은 시간: 날짜별 초와 횟수(대화 내용 없음, 이 PC에만)
+const GN_VIEW = path.join(DATA, 'gains-view.json');
 const RP_ENGINE = path.join(path.dirname(ENGINE), 'repeats.py');
 const RP_STORE = path.join(DATA, 'repeats.json');       // 다시 말한 것: 모은 말과 묶음(이 PC에만)
 const RP_VIEW = path.join(DATA, 'repeats-view.json');   // 화면에 보일 마지막 결과(앱을 켤 때 프로젝트 폴더를 다시 읽지 않게)
@@ -374,6 +377,24 @@ ipcMain.handle('repeats', withLock(async (_e, op, arg) => {
   }
   writeJSON(RP_VIEW, v);
   try { fs.chmodSync(RP_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
+  return { ok: true, view: v };
+}));
+// ---------- 잃은 시간: refresh(재기) · mark/unmark(바꿨다고 표시, 앞뒤 견주기) · keep/unkeep(그대로 두기). 밖으로 보내는 것 없음
+ipcMain.handle('gains-view', () => readJSON(GN_VIEW, null));
+ipcMain.handle('gains', withLock(async (_e, op, arg) => {
+  if (!['refresh', 'mark', 'unmark', 'keep', 'unkeep'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
+  diagCancelled = false;
+  fs.mkdirSync(DATA, { recursive: true });
+  const env = await engineEnv();
+  if (diagCancelled) return { ok: false, cancelled: true };
+  const r = await runPy([GN_ENGINE, '--watch-stdin', '--store', GN_STORE, '--history', REPORTS, ...untilArgs(), ...(op === 'refresh' ? [] : [`--${op}=${String(arg)}`])], env);
+  if (diagCancelled) return { ok: false, cancelled: true };
+  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  let v;
+  try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  writeJSON(GN_VIEW, v);
+  try { fs.chmodSync(GN_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
   return { ok: true, view: v };
 }));
 ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; delete planShown.repeats; return true; });  // 계획 창에서 취소하면 동의도 지운다
@@ -1583,6 +1604,23 @@ async function selftest(outFile) {
     const rf2 = await js('window.api.repeats("refresh")');
     if (mdWas === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdWas);
     fs.rmSync(path.dirname(logE), { recursive: true, force: true });
+    // 잃은 시간: 막힌 기록 하나 → 재기 → 바꿨다고 표시 → 지난 검사에서 끈 플러그인
+    const cG = calls().length;
+    const logG = path.join(homeRP, '.claude', 'projects', '-gains-test', 'g.jsonl');
+    fs.mkdirSync(path.dirname(logG), { recursive: true });
+    const lineG = (s, type, content, x) => JSON.stringify({ type, uuid: `g${s}`, timestamp: new Date(atE + s * 1000).toISOString(), cwd: homeRP, message: { role: type, content }, ...x });
+    const useG = (id) => [{ type: 'tool_use', id, name: 'Bash', input: { command: 'make' } }];
+    fs.writeFileSync(logG, [lineG(0, 'user', '빌드해 줘'), lineG(10, 'assistant', useG('t1')), lineG(20, 'user', [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'PreToolUse:Bash hook error: [시험용 막음] 이유' }]), lineG(260, 'assistant', useG('t2')), lineG(400, 'assistant', useG('t3')), lineG(420, 'user', [{ type: 'tool_result', tool_use_id: 't3', is_error: true, content: 'PreToolUse:Bash hook error: [시험용 막음] 이유' }]), lineG(600, 'assistant', useG('t4'))].join('\n') + '\n');
+    const refG = await js('window.api.gains("refresh")');
+    await js('load().then(() => go("time"))');
+    const cardG = await js('[...document.querySelectorAll("#gn-list .rp")].map((x) => x.textContent).find((x) => x.includes("시험용 막음")) || ""');
+    const rawG = fs.existsSync(GN_STORE) ? fs.readFileSync(GN_STORE, 'utf8') : '';
+    ok('E05', '잃은 시간: claude를 부르지 않고 재며(막힘 2번 7분), 저장 파일은 나만 읽고 대화 글·홈 경로가 없음', refG.ok && calls().length === cG && cardG.includes('최대 7분') && cardG.includes('2번 막았습니다') && [GN_STORE, GN_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && !rawG.includes('빌드해') && !rawG.includes(homeRP), `${cardG} ${JSON.stringify(refG).slice(0, 200)}`);
+    await js('[...document.querySelectorAll("#gn-list .rp")].find((x) => x.textContent.includes("시험용 막음")).querySelector("[data-op=mark]").click()');
+    const markG = await wait('document.querySelector("#gn-changes").textContent.includes("시험용 막음")', 60000);
+    const badG = await js('window.api.gains("mark", "block|없는 원인")');
+    ok('E06', '"바꿨습니다"를 누르면 "고친 뒤 좋아졌나"에 나타나되 아직 줄었다고 하지 않음, 모르는 원인·요청은 거절', markG && !(await js('document.querySelector("#gn-changes").textContent')).includes('줄었습니다') && badG.ok === false && !badG.busy && (await js('window.api.gains("rm")')).ok === false, `${await js('document.querySelector("#gn-changes").textContent')} ${JSON.stringify(badG)}`);
+    fs.rmSync(path.dirname(logG), { recursive: true, force: true });
     ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
