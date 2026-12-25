@@ -1,0 +1,20 @@
+// 앱이 쌓아 둔 것(app/tidy.js) 시험: node tests/tidy_test.cjs
+const fs = require('fs'); const os = require('os'); const path = require('path');
+const { usage, tidy } = require('../app/tidy.js');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ad-tidy-'));
+const f = (p, n) => { const x = path.join(root, p); fs.mkdirSync(path.dirname(x), { recursive: true }); fs.writeFileSync(x, 'x'.repeat(n)); return x; };
+let bad = 0; let n = 0;
+const ok = (id, d, c, note) => { n += 1; if (!c) bad += 1; console.log(`${c ? '통과' : '실패'} ${id} ${d}${c ? '' : ` | ${JSON.stringify(note)}`}`); };
+const R = path.join(root, 'reports'); const D = path.join(root, 'diagnoses');
+[1, 2, 3, 4, 5].forEach((d) => { f(`reports/2026-12-0${d}/plan.json`, 10); f(`reports/2026-12-0${d}/since.json`, 5); f(`reports/2026-12-0${d}/index.html`, 100); f(`reports/2026-12-0${d}/files/a.html`, 1000); });
+f('reports/2026-12-00-no-plan/keep.txt', 7); f('diagnoses/a/index.html', 50); f('reports/2026-12-06-10-20-30/files/half.html', 400);
+const mine = f('mine/규칙.md', 3000); f('mine/plan.json', 2); fs.symlinkSync(path.dirname(mine), path.join(R, '2026-12-01', 'link')); fs.symlinkSync(path.dirname(mine), path.join(R, '2026-11-01-link'));
+const u = usage(R, D);
+ok('T01', '용량: 링크 밖은 세지 않고, 덜어 낼 것은 최근 셋을 뺀 자세한 파일만', u.diags === 50 && u.extra >= 2600 && u.extra < 2900 && u.reports >= 5 * 1115 + 407 && u.reports < 7400, u);
+const failed = tidy(R);
+const left = (d) => fs.readdirSync(path.join(R, d)).sort().join();
+ok('T02', '정리: 옛 검사에는 건수와 바뀐 것 자료만, 최근 셋은 그대로, 만들다 만 검사는 통째로', failed === 0 && !fs.existsSync(path.join(R, '2026-12-06-10-20-30')) && left('2026-12-01') === 'plan.json,since.json' && left('2026-12-02') === 'plan.json,since.json' && ['3', '4', '5'].every((d) => left(`2026-12-0${d}`) === 'files,index.html,plan.json,since.json'), [left('2026-12-01'), left('2026-12-03')]);
+ok('T03', '링크가 가리키는 바깥 파일과 검사 결과가 아닌 폴더는 건드리지 않음', fs.readFileSync(mine, 'utf8').length === 3000 && fs.existsSync(path.join(R, '2026-12-00-no-plan', 'keep.txt')) && fs.existsSync(path.join(R, '2026-11-01-link')), fs.readdirSync(R));
+ok('T04', '다시 정리하면 덜어 낼 것이 없고, 폴더가 없어도 오류 없음', usage(R, D).extra === 0 && tidy(path.join(root, 'none')) === 0 && usage(path.join(root, 'none'), D).reports === 0, usage(R, D));
+fs.rmSync(root, { recursive: true });
+console.log(`${n - bad}/${n} 통과`); process.exit(bad ? 1 : 0);

@@ -18,6 +18,7 @@ const nf = (n) => Number(n || 0).toLocaleString('ko-KR');
 let S = null;          // 앱 상태(main.js state())
 let GN = null;         // 잃은 시간(gains.py view)
 let RP = null;         // 다시 말한 것(repeats.py view)
+let SP = null;         // 지난번에 끝나지 않은 분석(main.js stopped)
 let SN = [];           // 마지막 검사 뒤 바뀐 것(since.js)
 let WK = null;         // 이번 주 한 일(worklog.py report)
 let filter = 'all';
@@ -74,11 +75,12 @@ function toast(msg) {
 }
 
 async function load() {
-  [S, RP, GN, WK, SN] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
+  [S, RP, GN, WK, SN, SP] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since', 'stopped'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
   if (!RP || !Array.isArray(RP.groups)) RP = null;
   if (!GN || !Array.isArray(GN.causes) || !Array.isArray(GN.changes)) GN = null;
   if (!WK || !Array.isArray(WK.weeks) || !WK.weeks.every((w) => Array.isArray(w.projects) && Array.isArray(w.talks) && Array.isArray(w.no_me))) WK = null;
   if (!Array.isArray(SN)) SN = [];
+  if (!SP || !STOP_NAME[SP.kind]) SP = null;
   if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   drawLock();
@@ -134,6 +136,8 @@ const lineHtml = (mark, cls, x, btn) => `<li><i class="${cls}">${mark}</i><div><
 function openRow(id) { setFilter('all'); go('result'); showDetail(id); const el = document.querySelector(`#rows .item[data-id="${id}"]`); if (el) el.scrollIntoView({ block: 'nearest' }); }
 async function openFile(p) { const x = await window.api.openPath(p); if (!x.ok) $('#dg-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); }
 const SN_MAX = 4;
+const STOP_NAME = { measure: '실측', review: '내용 분석', repeats: '“다시 말한 것” 묶기' };
+const localIso = (z) => { const d = new Date(z); return Number.isNaN(+d) ? '' : new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const snText = (x) => ({ on: `${x.name} 플러그인을 켬`, off: `${x.name} 플러그인을 끔`, new: `새로 생김: ${x.name}`, gone: `없어짐: ${x.name}`, edit: `내용이 바뀜: ${x.name}`, hooks: `훅이 바뀜: ${x.name}` }[x.t] || x.name);
 function renderHome() {
   const p = S.plan;
@@ -178,6 +182,8 @@ function renderHome() {
   const MARK = { '✓': 'ok', '?': 'unk', '!': 'unk', '·': 'inf' };
   $('#h-checks').hidden = !ck.length;
   $('#h-checks').innerHTML = ck.map((x) => lineHtml(x.m, MARK[x.m], x, x.go ? '<button class="btn g" data-gray>참고 보기</button>' : '')).join('');
+  $('#h-stop').hidden = !SP;
+  $('#h-stop-t').textContent = SP ? `${fmtNow(localIso(SP.at))}에 시작한 ${STOP_NAME[SP.kind]} 도중에 앱이 꺼졌습니다. 이 분석의 결과는 남지 않았습니다. 그때까지 쓴 사용량은 들었을 수 있습니다.` : '';
   $('#h-since').hidden = !(v && SN.length);
   $('#h-since-l').innerHTML = SN.slice(0, SN_MAX).map((x) => `<li>${esc(snText(x))}</li>`).join('') + (SN.length > SN_MAX ? `<li>그 밖에 ${nf(SN.length - SN_MAX)}가지</li>` : '');
   renderHomeWork();
@@ -519,7 +525,7 @@ window.api.onProgress((p) => {
 });
 
 // 검사·진단은 한 번에 하나: 도는 동안 아래 단추를 모두 여기서만 잠그고 푼다(사람 결정 2026-12-24)
-const LOCK_BTNS = ['#h-since-b', '#wk-again', '#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
+const LOCK_BTNS = ['#h-stop-b', '#sz-tidy', '#h-since-b', '#wk-again', '#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
 let locked = false;
 let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
 function drawLock() {
@@ -577,6 +583,39 @@ async function scanSteps() {
 }
 $('#scan-btn').onclick = scan;
 $('#h-since-b').onclick = scan;
+$('#h-stop-x').onclick = async () => { SP = await window.api.stopped('close').catch(() => SP); renderHome(); };
+$('#h-stop-b').onclick = async () => { const k = SP && SP.kind; $('#h-stop-x').click(); if (k === 'repeats') { go('repeats'); rpPlan(); } else if (k) diagPlan(k); };   // 계획만 보인다. 보내는 것은 동의한 뒤
+// 앱이 쓰는 용량
+const mb = (n) => (n >= 1e6 ? `${nf(Math.round(n / 1e6))}MB` : '1MB 미만');
+async function renderStorage(op) {
+  const r = await window.api.storage(op).catch(() => null);
+  if (!r || r.busy || r.reports === undefined) { $('#sz-msg').textContent = r && r.busy ? '검사나 분석이 끝난 뒤에 다시 눌러 주세요.' : '용량을 재지 못했습니다.'; return; }
+  $('#sz-text').textContent = `모두 ${mb(r.reports + r.diags + r.cache)} — 지난 검사 ${mb(r.reports)} · 진단서 ${mb(r.diags)} · 임시 파일 ${mb(r.cache)}`;
+  $('#sz-tidy').hidden = r.extra < 1e6;
+  $('#sz-tidy').textContent = `지금 정리(${mb(r.extra)} 줄어듦)`;
+  $('#sz-msg').textContent = op ? (r.ok ? '정리했습니다.' : `${nf(r.failed)}개는 지우지 못했습니다. 앱을 다시 연 뒤 눌러 주세요.`) : '';
+}
+$('#sz-tidy').onclick = () => renderStorage('tidy');
+$('.side a[data-s=settings]').addEventListener('click', () => renderStorage());
+// 동료에게 보낼 설치 안내
+$('#inv-copy').onclick = async () => {
+  const text = `Claude Code를 쓰신다면 "AI 설정 진단" 앱을 써 보세요. 막히고 기다리느라 잃은 시간, 되풀이해 말한 것, 이번 주 한 일을 정리해 보여 줍니다.
+
+준비물: Apple 칩(M1 이후) Mac, macOS 13 이상, 이 Mac에서 Claude Code를 써 온 기록
+
+설치하는 법
+1. 돋보기(Spotlight)에서 "터미널"을 찾아 엽니다.
+2. 아래 한 줄을 붙여 넣고 Enter를 누릅니다.
+
+${S.installCmd}
+
+3. 앱이 열리면 "지금 검사"를 누릅니다. 보통 1분 안팎입니다.
+
+Claude Code 대화 기록과 설정, 프로젝트 문서를 읽기만 합니다. 파일을 바꾸지 않고, 검사한 내용은 Mac 밖으로 보내지 않습니다.
+자세한 설명: ${S.homeUrl}`;
+  const ok = await window.api.copy(text).catch(() => false);
+  $('#inv-msg').textContent = ok ? '복사했습니다.' : COPY_FAIL;
+};
 $('#rescan').onclick = scan;
 $('#scan-start').onclick = scan;
 $('#cancel-btn').onclick = () => window.api.cancel();

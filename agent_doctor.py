@@ -1441,6 +1441,7 @@ def make_guide(r, gx, days, S):
     r.setdefault('problem', r['todo'])
     r.setdefault('where_short', r['name'])
     r.setdefault('prompt', r['todo'])
+    r['official'] = OFFICIAL.get(kind) if not (kind == 'missing' and not gx.get('rule')) and not (kind == 'long' and os.path.basename(gx['path']) not in ('CLAUDE.md', 'CLAUDE.local.md')) else None
     r['ask'] = ask_text(r)
     r['guide_page'] = f"guides/{r['id']}.html"
     r['guide_html'] = guide_html(r)
@@ -1472,6 +1473,13 @@ def ask_text(r):
     return '\n'.join(L + ['', '그대로 둬도 되는 경우면 그렇다고 말해 줘. 아니면 바뀔 내용을 먼저 보여 주고, 내가 좋다고 하면 바꿔 줘.'])
 
 
+# Claude Code의 같은 점검(공식 문서와 실제로 돌려 확인한 것만): 종류 → (명령, 하는 일, 사용량이 드나)
+OFFICIAL = {'plugin': ('/skill-doctor', '남은 대화 기록보다 더 오래전에 쓴 적이 있는지까지 보여 줍니다. 끄기 전에 한 번 보세요. 다만 MCP 도구로만 쓴 플러그인은 안 쓴 것으로 나올 수 있습니다', False),
+            'synced': ('/skill-doctor', '남은 대화 기록보다 더 오래전에 쓴 적이 있는지까지 보여 줍니다. 끄기 전에 한 번 보세요', False),
+            'long': ('/doctor', 'CLAUDE.md에서 덜어 낼 것을 찾아, 허락하면 skill이나 하위 폴더의 CLAUDE.md로 옮겨 줍니다', True),
+            'missing': ('/doctor prompt-audit', '없는 파일·명령을 가리키거나 오래된 규칙을 찾아 줍니다', True)}
+
+
 def guide_html(r):
     c, sev = SEV_NAME[r['g']]
     h = f'<span class="gbadge {c}">{sev}</span><h1 class="gt">{E(r["title"])}</h1><div class="gmeta">{E(r["where_short"])} · <code>{E(r["k"])}</code></div>'
@@ -1492,6 +1500,9 @@ def guide_html(r):
         h += f'<div class="gba"><div><div class="gh bad">고치기 전</div><div class="gcode"><div class="cl">{E(r["ba"][0])}</div></div></div><div><div class="gh good">고친 뒤</div><div class="gcode"><div class="cl">{E(r["ba"][1])}</div></div></div></div>'
     h += '</div>'
     h += f'<div class="gsec"><h3>Claude에게 맡기려면</h3><p class="gnote">이 항목 하나만 맡기는 글입니다. 복사해 Claude Code에 붙여 넣으세요. Claude가 먼저 보여 주고 고칩니다.</p><div class="gcmd"><code class="wrap">{E(r["ask"])}</code><button class="gcopy p" data-copy="{E(r["ask"])}">복사</button></div></div>'
+    of = r.get('official')
+    if of:
+        h += f'<div class="gsec"><h3>Claude Code의 {E(of[0])}로도 볼 수 있습니다</h3><p>{E(of[1])}. {"Claude에게 시키는 일이라 사용량이 듭니다." if of[2] else "사용량은 들지 않습니다."}</p><div class="gcmd"><code>{E(of[0])}</code><button class="gcopy" data-copy="{E(of[0])}">복사</button></div></div>'
     h += f'<div class="gsec ok"><h3>그대로 둬도 되는 경우</h3><p>{E(r["keep"])}</p><div class="gbtns app-only"><button class="gignore">다음 검사부터 이 항목 보지 않기</button></div></div>'
     h += f'<p class="gnote">더 알아보기: <a href="{E(r["doc"][0])}">{E(r["doc"][1])}</a></p>'
     return h
@@ -2120,7 +2131,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.14.0'
+VERSION = '0.15.0'
 
 
 def fail(msg, code=2):

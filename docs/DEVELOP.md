@@ -6,7 +6,7 @@
 | 부분 | 파일 |
 |---|---|
 | 점검 엔진(파이썬 표준 라이브러리만, 3.9 이상) | `agent_doctor.py`, `structure.py` |
-| Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/since.js`(마지막 검사 뒤 바뀐 것), `app/renderer/` |
+| Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/since.js`(마지막 검사 뒤 바뀐 것), `app/tidy.js`(용량·정리), `app/renderer/` |
 | 명령줄 판 만들기·설치 | `tools/build.sh`, `install.sh` |
 | 내보내기 | `tools/release.sh` |
 | 시험 | `tests/` |
@@ -73,6 +73,7 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 | `python3 tests/run_repeats.py` | 다시 말한 것(`repeats.py`) — 사람이 친 말만 모으기·가리기·동의한 것만 보내기·규칙을 넣은 뒤 다시 세기(가짜 claude) |
 | `node tests/verdict_test.cjs` | 결론·전후 비교 시험(1초) — 홈·개선할 점·지난 검사·진단서가 함께 쓰는 `app/renderer/verdict.js` |
 | `node tests/since_test.cjs` | 마지막 검사 뒤 바뀐 것(`app/since.js`) — 켠·끈 플러그인, 규칙·훅의 바뀜, 저절로 바뀌는 설정은 빼기(1초) |
+| `node tests/tidy_test.cjs` | 앱이 쌓아 둔 것 정리(`app/tidy.js`) — 최근 셋과 건수는 남기고, 링크 밖은 건드리지 않음(1초) |
 | `python3 tests/app_e2e.py [--packaged]` | 앱을 숨긴 창으로 띄워 사람이 누르는 순서대로(검사·결과·AI 보고서·보안·오류·업데이트 확인·문제 알리기) |
 | `python3 tests/check_public.py` | 공개 전 개인정보(개인 경로·메일·`~/.config/agent-doctor/private-words.txt`의 낱말) |
 | `python3 tests/check_docs.py` | README가 사용자 순서·필요한 사실·옛 문구 없음·링크 |

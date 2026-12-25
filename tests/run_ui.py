@@ -325,6 +325,21 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U87', '처음부터 지금까지: 줄었는지·비슷한지, 모자란 주는 –, 그사이 바꾼 것', vis('#tr') && /읽는 양: 처음보다 40% 줄었습니다/.test(t87) && /잃은 시간: 처음과 비슷합니다/.test(t87) && /–11\/9/.test(t87) && /big 플러그인 끔/.test(t87) && document.querySelectorAll('#tr .trc').length === 2, t87);
     gv = { ...GV, trend: { by: 'week', rows: TR.rows.slice(0, 2) } }; await load(); const h88 = document.querySelector('#tr').hidden; gv = null; await show(P([R(1, 1)]), {});
     ok('U88', '견줄 때가 하나뿐이면 추이를 보이지 않고, 옛 검사 결과에는 다시 검사하라고 안내', h88 && document.querySelector('#tr').hidden && /지금 검사/.test(tx('#pl-top')) && !document.querySelector('#pl-list').children.length, [h88, tx('#pl-top')]);
+    // 끝나지 않은 분석 · 용량 · 설치 안내
+    let pv = { kind: 'review', at: '2026-12-01T06:00:00Z' }; over.stopped = async (op) => { if (op === 'close') pv = null; return pv; };
+    await show(P([R(1, 1)]), {}); go('home'); const t89 = tx('#h-stop'), v89 = vis('#h-stop'); calls.length = 0;
+    document.querySelector('#h-stop-b').click(); await tick(); await tick(); const c89 = calls.map((c) => c[0]);
+    ok('U89', '끝나지 않은 분석: 무엇이 언제였는지 알리고, 다시 보기는 계획만 열며(보내지 않음) 알림은 사라짐', v89 && /내용 분석 도중에/.test(t89) && /12월 1일/.test(t89) && c89.includes('diagPlan') && !c89.includes('diagRun') && !vis('#h-stop'), [t89, c89]);
+    document.querySelector('#dg-no').click(); pv = { kind: '이상한 값', at: 'x' }; await load(); const x90 = vis('#h-stop'); pv = null; await load();
+    let sz = { ok: true, reports: 211e6, diags: 9e6, cache: 460e6, extra: 130e6, keep: 3 }; over.storage = async (op) => { calls.push(['storage', op]); if (op === 'tidy') sz = { ...sz, reports: 81e6, cache: 0, extra: 0 }; return sz; };
+    document.querySelector('.side a[data-s=settings]').click(); await tick(); const a90 = tx('#sz-text'), b90 = vis('#sz-tidy') ? tx('#sz-tidy') : ''; document.querySelector('#sz-tidy').click(); await tick(); await tick();
+    ok('U90', '용량: 모두·종류별, 줄어드는 양을 단추에, 정리한 뒤 다시 잰 값, 덜어 낼 것이 없으면 단추 없음. 모르는 분석 표시는 무시', !x90 && /모두 680MB/.test(a90) && /211MB/.test(a90) && /130MB 줄어듦/.test(b90) && /모두 90MB/.test(tx('#sz-text')) && /정리했습니다/.test(tx('#sz-msg')) && !vis('#sz-tidy'), [x90, a90, b90, tx('#sz-text')]);
+    over.storage = async () => ({ ok: false, busy: true }); document.querySelector('.side a[data-s=settings]').click(); await tick(); const m91 = tx('#sz-msg');
+    over.storage = async () => ({ ...sz, ok: false, failed: 2, extra: 5e6 }); await renderStorage('tidy'); const n91 = tx('#sz-msg'); delete over.storage; delete over.stopped;
+    ok('U91', '정리하지 못하면 까닭과 할 일을 알림', /끝난 뒤에 다시/.test(m91) && /2개는 지우지 못했습니다/.test(n91), [m91, n91]);
+    over.state = async () => ({ python: '/p', plan: null, diag: null, config: {}, history: [], ignore: {}, installCmd: 'curl x | bash', homeUrl: 'https://h' }); await load(); calls.length = 0; over.copy = async () => true; document.querySelector('#inv-copy').click(); await tick(); const c92 = (calls.find((c) => c[0] === 'copy') || [])[1] || ''; over.copy = async () => false; document.querySelector('#inv-copy').click(); await tick(); const f92 = tx('#inv-msg');
+    ok('U92', '설치 안내: 준비물·순서·설치 명령·무엇을 하지 않는지·주소, 복사가 실패하면 실패라고', /curl x \| bash/.test(c92) && /https:\/\/h/.test(c92) && /준비물/.test(c92) && /대화 기록과 설정, 프로젝트 문서를 읽기만/.test(c92) && /밖으로 보내지 않습니다/.test(c92) && !/undefined/.test(c92) && /복사하지 못했습니다/.test(f92), [c92, f92]);
+    over.copy = async () => true; delete over.state; await show(P([R(1, 1)]), {});
     calls.length = 0; const st80 = base.state; base.state = () => hold('st'); const p80 = load(); await tick(); const c80 = calls.map((c) => c[0]); base.state = st80; gate.st.ok(await st80()); await p80;
     ok('U80', '첫 화면이 늦지 않게 저장된 결과를 한꺼번에 읽음(하나를 기다리는 동안 나머지도 읽기 시작)', ['state', 'repeatsView', 'gainsView', 'workView'].every((k) => c80.includes(k)), c80);
     delete over.repeats; calls.length = 0; over.scan = async () => ({ ok: true }); over.diagRun = async () => ({ ok: true });
@@ -361,7 +376,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 88 else 1
+    return 0 if n == len(rs) >= 92 else 1
 
 
 if __name__ == '__main__':

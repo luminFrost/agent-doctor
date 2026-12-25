@@ -143,6 +143,7 @@ button.w { border: 0; border-bottom: 2px dotted #2f6fd6; background: none; paddi
 
 /* 다시 말한 것(0.10.0) */
 #repeats, #time, #work { max-width: 860px; }
+#h-stop { margin-bottom: 18px; } #h-stop p { margin: 4px 0 10px; } #vs-doctor { margin: 12px 18px; } #vs-doctor ul { padding-left: 18px; } #vs-doctor li { margin: 6px 0; }
 #h-since { margin-bottom: 18px; } #h-since ul { margin: 6px 0 10px; padding-left: 18px; }
 .pg { background: #fff; border: 1px solid #e1e4ea; border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
 .pg h3 { margin: 0 0 2px; font-size: 15px; } .pg p { margin: 2px 0 8px; } .pg .num { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-bottom: 8px; } .pg .num span { font-size: 12px; color: #6b7280; } .pg .num b { display: block; font-size: 15px; color: #1f2430; }
