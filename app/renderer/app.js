@@ -60,7 +60,7 @@ async function load() {
 
 function counts(rows) {
   const c = { red: 0, yellow: 0, gray: 0, save: 0 };
-  rows.forEach((r) => { c[SEV(r.g)] += 1; if ((r.g === 1 || r.g === 2) && !(S.diag && r.kind === 'plugin')) c.save += r.tok || 0; });  // 진단서에서 다루는 플러그인 몫은 빼고(두 곳 숫자가 어긋나지 않게)
+  rows.forEach((r) => { c[SEV(r.g)] += 1; if ((r.g === 1 || r.g === 2) && !(dgNow() && r.kind === 'plugin')) c.save += r.tok || 0; });  // 진단서에서 다루는 플러그인 몫은 빼고(두 곳 숫자가 어긋나지 않게)
   return c;
 }
 
@@ -81,7 +81,7 @@ function renderHome() {
   const c = counts(shown(p.rows));
   $('#t-red').textContent = c.red; $('#t-yel').textContent = c.yellow; $('#t-gray').textContent = c.gray;
   $('#t-red').className = c.red ? 'n red' : 'n gray'; $('#t-yel').className = c.yellow ? 'n yel' : 'n gray';   // 0건은 빨강·노랑으로 놀라게 하지 않는다
-  const ovr = S.diag && p.rows.some((r) => r.kind === 'plugin') ? ' · 안 쓰는 플러그인은 진단서에서 다룸' : '';
+  const ovr = dgNow() && p.rows.some((r) => r.kind === 'plugin') ? ' · 안 쓰는 플러그인은 진단서에서 다룸' : '';
   $('#t-yel-sub').textContent = (c.save ? `안 쓰는데 매번 읽히는 것 · 너무 긴 규칙 — 고치면 ${p.days}일 최대 ${fmtTok(c.save)}을 줄일 수 있다고 계산됩니다(실제는 더 작을 수 있음)` : '안 쓰는데 매번 읽히는 것 · 너무 긴 규칙') + ovr;
   sh.hidden = true;                                   // 검사한 뒤의 판정은 맨 위 "오늘의 결론" 한 곳에서만(두 카드가 다른 말을 하지 않게)
   $('#h-title').textContent = p.ntr ? '다시 검사하기' : '검사할 기록을 찾지 못했습니다';
@@ -92,6 +92,9 @@ function renderHome() {
 
 const ignoredIds = () => (S.ignore && S.ignore.ids) || [];
 const shown = (rows) => rows.filter((r) => !ignoredIds().includes(r.id));   // 방금 숨긴 것은 건수와 결론에서도 바로 뺀다
+const diagOld = () => !!(S && S.plan && S.diag && window.Verdict.stale(S.plan, S.diag));   // 진단서가 지금 검사보다 오래됨
+const dgNow = () => (S && S.diag && !diagOld() ? S.diag : null);                             // 지금 검사와 함께 쓸 수 있는 진단서
+const dgNote = () => (S && S.plan && !dgNow() ? (S.diag ? `진단서는 이 검사로 다시 만들지 못했습니다(멈췄거나 실패). 지금 있는 진단서는 ${fmtNow(localStamp(S.diag.at))}에 만든 옛것이라 여기 결론에 넣지 않았습니다.` : '진단서는 아직 만들지 않았습니다(멈췄거나 실패). 아래 결론은 고칠 곳 검사만으로 낸 것입니다.') : '');
 const verdictNow = () => (S && S.plan ? window.Verdict.verdict(S.plan, S.diag, ignoredIds()) : S && S.oldPlan ? { level: 'none', badge: '다시 검사 필요', text: '마지막 결과가 예전 버전에서 만든 것이라 지금 결론을 낼 수 없습니다. 다시 검사하면 나옵니다.', todo: [{ t: '다시 검사하기' }], red: 0, yellow: 0, gray: 0, unread: 0 } : null);
 // 지난 검사와 견준 말(main.js가 두 결과로 계산) — 글만 만든다
 const changeText = (c) => (c ? `지난 검사(${fmtNow(c.from)})보다: ${c.text}` : '');
@@ -118,14 +121,14 @@ function renderRows() {
   const c = S.change;
   $('#r-top').hidden = false;
   $('#r-top').className = `rtop ${v.level}`;
-  $('#r-top').innerHTML = `<b>${esc(v.badge)}</b><div>${esc(v.text)}</div>${c ? `<div class="chg${c.better ? ' good' : ''}">${esc(changeText(c))}</div>` : ''}${v.level === 'ok' ? '' : '<button class="btn g" data-home>할 일 보기(홈) ›</button>'}`;
+  $('#r-top').innerHTML = `<b>${esc(v.badge)}</b><div>${esc(v.text)}</div>${dgNote() ? `<div class="note small">${esc(dgNote())} 다시 만들려면 홈에서 "진단서만 다시 만들기"를 누르세요. <button class="btn g" data-home>홈으로 ›</button></div>` : ''}${c ? `<div class="chg${c.better ? ' good' : ''}">${esc(changeText(c))}</div>` : ''}${v.level === 'ok' ? '' : '<button class="btn g" data-home>할 일 보기(홈) ›</button>'}`;
   $$('#r-top [data-home]').forEach((b) => (b.onclick = () => go('home')));
   const nAi = all0.filter((r) => (filter === 'all' ? r.g <= 2 : SEV(r.g) === filter)).length;   // 지시서에 담길 항목 수
   $('#ai-btn').disabled = !nAi;
   $('#ai-btn').textContent = nAi ? 'AI에게 넘길 지시서 만들기' : 'AI에게 넘길 항목이 없습니다';
   const rows0 = all0.filter((r) => filter === 'all' || SEV(r.g) === filter);
   // 진단서 개선안과 겹치는 항목(안 쓰는 플러그인)은 진단서가 있으면 따로 묶고 숫자를 뺀다(두 곳 숫자가 어긋나 보이지 않게, 사람 결정 2026-12-23)
-  const over = S.diag ? rows0.filter((r) => r.kind === 'plugin') : [];
+  const over = dgNow() ? rows0.filter((r) => r.kind === 'plugin') : [];
   const rows = rows0.filter((r) => !over.includes(r));
   const groups = new Map();  // 같은 묶음·같은 프로젝트·같은 문제 → 한 줄(엔진이 정한 순서에서 처음 나온 자리)
   rows.forEach((r) => { const k = groupKey(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
@@ -166,11 +169,11 @@ function showDetail(id) {
   const g = el && el.closest('.grp, .dgover');
   if (g && !g.classList.contains('open')) { g.classList.add('open'); openGroups.add(g.dataset.k); }  // 고른 항목이 접힌 묶음 안이면 펼친다
   const r = id && S.plan.rows.find((x) => x.id === id);
-  const ovr_ = !!(r && S.diag && r.kind === 'plugin');   // 진단서에서 다루는 항목: 엔진 안내 페이지엔 토큰 어림이 남아 있어 크게 보기는 끄고 진단서 개선안으로
+  const ovr_ = !!(r && dgNow() && r.kind === 'plugin');   // 진단서에서 다루는 항목: 엔진 안내 페이지엔 토큰 어림이 남아 있어 크게 보기는 끄고 진단서 개선안으로
   $('#browser-btn').disabled = !r || ovr_;
   $('#browser-btn').title = ovr_ ? '이 항목은 진단서 개선안에서 다룹니다 — "진단서 개선안 보기"를 누르세요' : '';
   if (!r) { $('#detail').innerHTML = shown(S.plan.rows).length ? '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>' : ''; return; }
-  $('#detail').innerHTML = (S.diag && r.kind === 'plugin' ? overGuide(r) : r.guide_html) + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail').innerHTML = (ovr_ ? overGuide(r) : r.guide_html) + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
   $$('#detail .dgopen2').forEach((b) => (b.onclick = () => window.api.diagOpen('concl')));
   $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
   $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); b.textContent = ok ? '복사했습니다' : '복사 다시'; toast(ok ? '복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.' : COPY_FAIL); }));
@@ -388,7 +391,11 @@ $('#cancel-btn').onclick = () => window.api.cancel();
 let dgTimer = null;
 function renderDiag() {
   const d = S.diag;
-  const sm = (d && d.summary) || {};
+  const sm = (dgNow() || {}).summary || {};   // 옛 진단서의 결론·효과는 새 검사 옆에 두지 않는다
+  $('#dg-old').hidden = !dgNote();
+  $('#dg-old').textContent = dgNote() ? `${dgNote()} "진단서만 다시 만들기"를 누르세요.` : '';
+  $('#dg-open').textContent = diagOld() ? '옛 진단서 열기' : '진단서 열기';
+  $('#dg-make').className = d && !diagOld() ? 'btn g' : 'btn';
   $('#diag').hidden = !d && !(S && S.plan);   // 검사 전에는 숨김(홈은 "지금 검사" 하나)
   $('#dg-one').textContent = sm.one || '';
   const v = verdictNow();   // 배지·할 일은 검사 결과와 진단서를 합친 결론 하나
@@ -408,11 +415,11 @@ function renderDiag() {
   $$('#dg-todo [data-f]').forEach((b) => (b.onclick = () => { setFilter(b.dataset.f); go('result'); }));
   $('#dg-none').hidden = todo.length > 0;
   $('#h-line').hidden = !v || !S.plan;
-  $('#h-line').textContent = '보고용 한 줄 복사';
+  $('#h-line').textContent = '보고용 글 복사';
   $('#h-next').textContent = S.plan ? window.Verdict.nextCheck(S.plan, Date.now()).text : '';
   $('#dg-open').hidden = !d;
   $('#h-share').hidden = !d;
-  $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${sm.days || d.days || 30}일 기록` : '아직 만들지 않았습니다.';
+  $('#dg-last').textContent = d ? `마지막 진단서: ${fmtNow(localStamp(d.at))} · 사람 세션 ${nf(d.sessions)}개 · 최근 ${(d.summary || {}).days || d.days || 30}일 기록${diagOld() ? ' · 이 검사보다 오래됨' : ''}` : '아직 만들지 않았습니다.';
   const at = (x) => fmtNow(String(x || '').replace(' ', 'T'));
   const lastTry = (t) => (t ? ` · 마지막 시도(${at(t.at)})는 실패: ${t.error}` : '');
   $('#dg-m-at').textContent = d && d.measure_at ? (d.measure_error ? `실측: ${at(d.measure_at)} — 하지 못함(${d.measure_error})` : `실측: ${at(d.measure_at)}에 잰 값이 진단서에 들어 있습니다${lastTry(d.measure_last_try)}`) : '';
@@ -422,7 +429,7 @@ function renderDiag() {
 }
 const localStamp = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`; };
 $('#h-line').onclick = async () => {
-  const ok = await window.api.copy(window.Verdict.reportLine(S.plan, verdictNow(), S.change, S.diag && S.diag.summary)).catch(() => false);
+  const ok = await window.api.copy(window.Verdict.reportLine(S.plan, verdictNow(), S.change, S.diag)).catch(() => false);
   $('#h-line').textContent = ok ? '복사했습니다' : '복사 다시';
 };
 function dgBusy(on, msg) {
@@ -481,7 +488,7 @@ async function diagPlan(kind, note) {
   if (p.cancelled) return;
   if (!p.ok) { $('#dg-msg').textContent = `${note ? note.replace(/ 아래.*$/, '') + ' ' : ''}계획을 세우지 못했습니다: ${p.error}`; return; }
   let t = p.text.replace(/ 동의하면 --yes를 붙여 다시 실행하세요\.?/, '');
-  if (p.empty) t = kind === 'measure' ? '잴 대상이 없습니다 — 켜 둔 플러그인 중 세션마다 기능 목록을 싣는 것이 없습니다.' : planExclude.length ? '보낼 문서를 모두 뺐습니다 — 보낼 문서를 하나 이상 체크하세요.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
+  if (p.empty) t = kind === 'measure' ? '지금은 잴 것이 없습니다 — 켜 둔 플러그인 중에 끄기를 권할 만큼 목록이 큰 것이 없습니다. 효과는 플러그인을 끄기 전에 잴 수 있습니다. 이미 끈 것을 재려면 /plugin에서 다시 켜고 재야 합니다.' : planExclude.length ? '보낼 문서를 모두 뺐습니다 — 보낼 문서를 하나 이상 체크하세요.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
   else if (!p.claude) t = `${p.claude_error || 'claude 명령을 찾지 못했습니다'} — 그래서 지금은 실행할 수 없습니다.`;
   $('#dg-plan-h').textContent = kind === 'measure' ? '끈 효과 실측 — 계획' : '내 문서 내용 분석 — 계획';
   $('#dg-plan-rows').innerHTML = p.empty ? '' : planRows(kind, p);
@@ -494,6 +501,8 @@ async function diagPlan(kind, note) {
     diagPlan(kind, '');
   }));
   $('#dg-yes').textContent = kind === 'measure' ? `동의하고 실행(${nf(p.runs || 0)}번)` : '동의하고 보내기';
+  $('#dg-yes').hidden = !!p.empty;   // 실행할 것이 없으면 닫기만
+  $('#dg-no').textContent = p.empty ? '닫기' : '취소';
   planKind = kind;
   planOk = !!p.canRun;
   drawLock();
@@ -512,6 +521,8 @@ function shareShow(r) {
   const li = SHARE_LAB.filter(([k]) => h[k]).map(([k, t, u]) => `<li>${esc(t)} ${nf(h[k])}${u}</li>`).join('');
   $('#share-hidden').innerHTML = li || '<li>가릴 것이 없었습니다</li>';
   $('#share-h').textContent = `진단서 공유하기 — ${r.file}`;
+  $('#share-at').textContent = r.at ? `만든 때: ${fmtNow(localStamp(r.at))}${r.stale ? ' — 지금 검사보다 오래된 진단서입니다. 보내기 전에 홈에서 "진단서만 다시 만들기"를 누르세요.' : ''}` : '';
+  $('#share-at').className = r.stale ? 'note' : 'muted small';
 }
 async function openShare() {
   $('#share-msg').textContent = '';

@@ -30,7 +30,8 @@
         <div class="row"><span class="badge" id="dg-badge"></span></div>
         <div class="one" id="h-text"></div>
         <div class="chg" id="h-change" hidden></div>
-        <div class="row"><button class="btn g" id="h-line">보고용 한 줄 복사</button></div>
+        <div class="note" id="dg-old" hidden></div>
+        <div class="row"><button class="btn g" id="h-line">보고용 글 복사</button></div>
         <div class="sh">할 일</div>
         <ol class="small" id="dg-todo"></ol>
         <div class="muted small" id="dg-none" hidden>지금 할 일이 없습니다.</div>
@@ -43,7 +44,7 @@
         <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
         <details id="dg-extra"><summary>사용량이 드는 추가 분석 <span class="muted small">— 끈 효과 실측·내 문서 내용 분석, 누를 때만(계획을 보고 동의해야 실행)</span></summary>
         <table>
-          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
+          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. <b>플러그인을 끄기 전에</b> 재세요(끈 뒤에는 잴 수 없습니다). 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
           <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
         </table>
         </details>
@@ -152,6 +153,7 @@
 <div id="share-sheet" class="sheet" hidden role="dialog" aria-labelledby="share-h"><div class="sheet-box">
   <h3 id="share-h">진단서 공유하기</h3>
   <div class="muted small">팀원·고객에게는 이 공유용 파일을 보내세요. 원본 진단서는 당신 혼자 보는 판입니다.</div>
+  <div class="muted small" id="share-at"></div>
   <div class="sh-k">공유용에서 가린 것</div><ul id="share-hidden"></ul>
   <div class="sh-k">남는 것</div><div class="muted small">프로젝트·폴더 이름, 플러그인·MCP·skill 이름, 훅 스크립트 파일 이름, 숫자와 결론, 설정 파일 이름(~/… 꼴)</div>
   <div class="muted small" id="share-msg"></div>

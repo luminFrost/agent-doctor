@@ -13,6 +13,8 @@ import argparse, fnmatch, glob, hashlib, json, os, re, shutil, signal, statistic
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
+import structure
+
 HOOK_RE = re.compile(r'(\w+):([\w.-]+) hook error:\s*', re.S)       # "PreToolUse:Write hook error: …"(글 맨 앞)
 DENY_RE = re.compile(r'Hook (\w+):([\w.-]+) denied this tool')     # JSON으로 막은 hook(이유 없음)
 BLOCKING = ('PreToolUse', 'PermissionRequest')                     # 도구 호출을 실제로 막는 때
@@ -898,7 +900,7 @@ def _norm_unit(s):
 COMMENT_RE = re.compile(r'<!--.*?-->', re.S)     # Claude Code는 지시 문서의 HTML 주석을 싣지 않는다(기록에서 확인)
 
 
-def _doc_units(text):
+def _doc_units(text, least=UNIT_MIN):
     """(줄 번호, 글) — 앞머리·코드 블록·HTML 주석·제목·짧은 줄 제외"""
     text = COMMENT_RE.sub(lambda m: '\n' * m.group(0).count('\n'), text)   # 줄 번호는 그대로
     lines = text.splitlines()
@@ -916,7 +918,7 @@ def _doc_units(text):
         if fence or ln.lstrip().startswith('#'):
             continue
         t = BULLET_RE.sub('', ln).strip()
-        if len(_norm_unit(t)) >= UNIT_MIN:
+        if len(_norm_unit(t)) >= least:
             out.append((n + 1, t))
     return out
 
@@ -959,7 +961,7 @@ def doc_facts(files):
         load = _load_mode(p, x.get('kind'))
         cond = [t for _, t in us if COND_RE.search(t)] if load == 'always' else []
         docs.append(dict(path=p, kind=x.get('kind'), load=load, chars=len(text), comment_chars=sum(len(m) for m in COMMENT_RE.findall(text)), units=len(us), cond_units=len(cond), cond_chars=sum(len(t) for t in cond)))
-        units += [(p, n, t, _norm_unit(t)) for n, t in us]
+        units += [(p, n, t, _norm_unit(t)) for n, t in (_doc_units(text, structure.RULE_SAME_MIN) if x.get('kind') in ('지시 문서', '조건부 지시 문서') else us)]   # 짧은 규칙도 통째로 같으면 겹친 것
     # 같은 줄(기호·띄어쓰기·번호만 다름)만 묶는다 — 뜻이 비슷한 것은 Claude 내용 분석 몫(기준 B4, 사람 결정 2026-12-22)
     buckets = defaultdict(list)
     for u in units:
@@ -972,7 +974,7 @@ def doc_facts(files):
         places = {_repo_place(u[0], rcache) for u in mem}
         # 사본: 파일이 둘 이상이고, 모두 같은 저장소의 "같은 상대 경로" 파일(작업 폴더만 다름)
         copies = len(files_in) > 1 and len(places) == 1 and None not in places
-        dups.append(dict(kind='same', score=1.0, copies=copies, one_file=len(files_in) == 1,
+        dups.append(dict(kind='same', score=1.0, copies=copies, one_file=len(files_in) == 1, apart=structure.apart(files_in),
                          items=[dict(path=u[0], line=u[1], text=u[2]) for u in sorted(mem, key=lambda u: (u[0], u[1]))]))
     dups.sort(key=lambda d: (d['copies'], -len(d['items']), d['items'][0]['path'], d['items'][0]['line']))
     return dict(docs=docs, dups=dups)
@@ -1773,14 +1775,21 @@ def measure_alt(sources, plugins, servers, runner=claude_runner, rounds=3):
     return out
 
 
+USED_MIN = 2000   # 쓰는 플러그인은 목록이 이 글자 수보다 작으면 "검토할 것"으로 올리지도, 재지도 않는다
+
+
 def measure_top(S, plugins):
-    """실측 대상(기준 Q3): 사용자 범위로 켠 플러그인 중 세션마다 Claude 목록에 실리는 글자가 가장 큰 것 하나. 관리자·프로젝트 범위는 재지 않음"""
+    """실측 대상(기준 Q3): 사용자 범위로 켠 플러그인 중 세션마다 Claude 목록에 실리는 글자가 가장 큰 것 하나. 관리자·프로젝트 범위는 재지 않음.
+    잘 쓰는 작은 플러그인은 끄라고 하지 않으므로 재지도 않는다(큰 것을 끈 뒤 엉뚱한 것을 재지 않게)"""
     best = None
     for k, v in ((S.get('start_size') or {}).get('per_source') or {}).items():
         if not k.startswith('plugin:'):
             continue
         P = plugins.get(k[len('plugin:'):]) or {}
         if not P.get('ids') or not P.get('user_on') or any(f in MANAGED for f in P.get('enabled_by', [])):
+            continue
+        used = (S.get('uses') or {}).get(k, 0) or (S.get('invoked') or {}).get(k, 0)
+        if used and (v.get('chars') or 0) < USED_MIN:
             continue
         if (v.get('chars') or 0) > 0 and (best is None or v['chars'] > best[1]):
             best = (k, v['chars'])

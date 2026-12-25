@@ -219,7 +219,7 @@ def main():
     results.append(('U31', '고칠 계획', 'metric', '긴 규칙 파일은 절별 줄 수(어느 부분을 옮길지)', bool(re.search(r'long\.md(?:(?!</tr>).)*class="outline"', fx, re.S)), ''))
     results.append(('U32', '고칠 계획', 'metric', 'AI용 낱말(기준값·판단(패턴)·세션당 줄어드는 글자) 대신 사람 말', not any(w in fx for w in ('기준값(60%)', '판단(패턴)', '세션당 줄어드는 글자', '경로는 사실·지시인지는 판단')), ''))
     results.append(('U33', '고칠 계획', 'metric', '고른 것을 Claude에게 맡길 할 일 목록으로 복사', 'id="todo"' in fx and '복사' in fx, ''))
-    results.append(('U26', '고칠 계획', 'metric', '중복은 같은 문장끼리 묶어 "같은 문장이 파일 n개에"', bool(re.search(r'같은 문장이 파일 [2-9]개에', fx)), ''))
+    results.append(('U26', '고칠 계획', 'metric', '중복은 같은 문장끼리 묶어 "같은 문장이 파일 n개에"', bool(re.search(r'(?:같은 문장이 파일 [2-9]개에|따로 여는 프로젝트 [2-9]곳에 같은 문장)', fx)), ''))
     results.append(('U21', '화면', 'metric', '지적 표에 앞뒤 줄(맥락)', 'class="ctx"' in rd(os.path.join(out1, 'details', 'inaccurate.html')), ''))
     results.append(('U22', 'CSV', 'metric', '점검 CSV에 확신 열', '확신' in (open(os.path.join(out1, 'details', 'inaccurate.csv'), encoding='utf-8-sig').readline() if os.path.exists(os.path.join(out1, 'details', 'inaccurate.csv')) else ''), ''))
     i3 = rd(os.path.join(WORK, 'out3', 'index.html'))
@@ -665,8 +665,55 @@ def main():
     plan_d2 = json.load(open(os.path.join(outd2, 'plan.json'), encoding='utf8'))
     results.append(('U78', '중복', 'metric', '두 파일에 똑같이 적힌 짧은 규칙(10~24자)도 진단서처럼 한 묶음으로 잡고, 더 짧은 줄은 빼며, 숨긴 번호를 결과에 남김(되돌린 것을 새 문제로 세지 않게)',
                     len(sd) == 1 and not any('"짧다' in (r.get('todo') or '') for r in plan_d['rows']) and len(plan_d['rows']) == len(prow0) + 1 and plan_d2.get('ignored_ids') == [sd[0]['id']] and plan_d.get('ignored_ids') == [], f"{len(sd)} {len(plan_d['rows'])} vs {len(prow0)} {plan_d2.get('ignored_ids')}"))
+    # ---- 실사용 후기 3회차(0.8.3)
+    for q_ in dupf:
+        put(q_, '# 짧은 규칙\n- 문서는 결론부터 쓴다\n- 짧다\n')
+    acc_f = os.path.join(H, '.claude', 'rules', 'zz-acc.md')
+    put(acc_f, '# 공통\n- 답은 표로 정리한다\n')
+    put(dupf[0], '# 짧은 규칙\n- 문서는 결론부터 쓴다\n- 짧다\n- 답은 표로 정리한다\n')
+    oute = os.path.join(WORK, 'out-apart')
+    run(oute, H)
+    rows_e = json.load(open(os.path.join(oute, 'plan.json'), encoding='utf8'))['rows']
+    ap = [r for r in rows_e if r['kind'] == 'dup' and '문서는 결론부터' in json.dumps(r, ensure_ascii=False)]
+    ac = [r for r in rows_e if r['kind'] == 'dup' and '답은 표로 정리' in json.dumps(r, ensure_ascii=False)]
+    results.append(('U79', '중복', 'metric', '기호·띄어쓰기를 빼면 9자인 짧은 규칙도 통째로 같으면 겹친 것으로 셈, 더 짧은 줄("짧다")은 뺌', len(ap) == 1 and len(ac) == 1 and not any(r['kind'] == 'dup' and '"짧다' in r['todo_line'] + r['how'] for r in rows_e), f'{len(ap)} {len(ac)}'))
+    apj = json.dumps(ap, ensure_ascii=False); acj = json.dumps(ac, ensure_ascii=False)
+    results.append(('U80', '중복', 'metric', '따로 여는 두 프로젝트의 같은 규칙은 지우라고 하지 않음(취소선·"지움"·"확실함" 없음, 공통 파일로 옮기거나 그대로), 계정 규칙과 겹친 것은 지우라고 함',
+                    bool(ap) and ap[0]['apart'] and '지움 —' not in apj and 'class=\\"ln del' not in apj and ' del\\"' not in apj and '확실함' not in apj and '그대로 둡니다' in apj and '한쪽에서만 지우지는 마' in ap[0]['prompt'] and '나머지' not in ap[0]['prompt']
+                    and bool(ac) and not ac[0]['apart'] and '지움 —' in acj, apj[:500]))
+    os.remove(acc_f); planted.remove(acc_f)
     for q_ in dupf:
         os.remove(q_); planted.remove(q_)
+    sc = subprocess.run([sys.executable, '-c', '''import sys, os; sys.path.insert(0, sys.argv[1]); import structure as s
+h = os.path.expanduser("~")
+A = s.apart
+print([A(["/w/a/CLAUDE.md", "/w/b/CLAUDE.md"]), A(["/w/CLAUDE.md", "/w/b/CLAUDE.md"]), A([h + "/.claude/CLAUDE.md", "/w/b/CLAUDE.md"]), A(["/w/a/CLAUDE.md", "/w/a/.claude/rules/x.md"]), A(["/w/a/CLAUDE.md", "/w/ab/CLAUDE.md"]), A(["/w/a/CLAUDE.md", "/w/b/docs/x.md"]), A([h + "/.claude/projects/p/memory/MEMORY.md", "/w/a/CLAUDE.md"])])''', ROOT], capture_output=True, text=True).stdout.strip()
+    results.append(('U81', '중복', 'metric', '따로 읽히는지: 다른 프로젝트끼리만 참(위 폴더·계정·같은 프로젝트·모르는 문서는 거짓, 이름 앞부분만 같은 폴더는 다른 프로젝트)', sc == '[True, False, False, False, True, False, False]', sc))
+    dsum = os.path.join(WORK, 'dsum.json')
+    pn = next(r for r in prow0 if r['kind'] == 'plugin')['k'].replace('플러그인 ', '')
+    json.dump({'big': dict(name=pn, uses=0, blocks=64, hooks=1, days=26)}, open(dsum, 'w', encoding='utf8'), ensure_ascii=False)
+    air = {}
+    for nm_, ex_ in (('with', ['--diag-summary', dsum]), ('without', [])):
+        f_ = os.path.join(WORK, 'air-%s.md' % nm_)
+        subprocess.run([sys.executable, os.path.join(ROOT, 'agent_doctor.py'), '--ai-report', out1, '--scope', 'all', '--report-out', f_] + ex_, capture_output=True, text=True, env=dict(os.environ, HOME=H))
+        air[nm_] = rd0(f_)
+    results.append(('U82', '안내', 'metric', 'AI 지시서도 진단서와 같은 권고(끄기·막힌 횟수·잃는 것)를 그 플러그인 항목에만 적고, 훅이 도는 것을 켜 둘 이유로 적지 않음',
+                    '끄기(권장)' in air['with'] and '64번' in air['with'] and air['with'].count('진단서의 권고') == 1 and '훅 1개' in air['with'] and '진단서의 권고' not in air['without'] and '항목' in air['without'] and '쓰고 있습니다' not in air['with'] and '꼭 켜 둬야' not in air['with'], air['with'][:200]))
+    top_b = os.path.join(H, 'project', 'beta')
+    frule = os.path.join(top_b, '.claude', 'rules', 'zz-fail.md')
+    put(frule, '# 실패\n- 규칙은 `docs/zz-none.md`를 먼저 읽는다\n')
+    tr = []
+    for i_, (inp_, name_, err_, txt_) in enumerate([(dict(file_path=os.path.join(top_b, 'docs/zz-none.md')), 'Read', True, 'File does not exist.')] * 3 + [
+            (dict(file_path=os.path.join(top_b, 'docs/zz-none.md')), 'Read', True, 'PreToolUse:Read hook error: [node g.js]: 막음'), (dict(file_path=os.path.join(top_b, 'docs/zz-other.md')), 'Read', True, 'File does not exist.'), (dict(command='cat x'), 'Bash', False, 'ok')]):
+        c_ = dict(cwd=top_b, timestamp='2026-12-10T01:00:%02dZ' % i_, sessionId='zz')
+        tr += [dict(c_, type='assistant', message=dict(id='zz%d' % i_, content=[dict(type='tool_use', id='zt%d' % i_, name=name_, input=inp_)])), dict(c_, type='user', message=dict(content=[dict(type='tool_result', tool_use_id='zt%d' % i_, is_error=err_, content=txt_)]))]
+    put(os.path.join(tdirs[0], 'zz-fail.jsonl'), '\n'.join(json.dumps(x) for x in tr) + '\n')
+    outfl = os.path.join(WORK, 'out-fail')
+    run(outfl, H)
+    fr = [r for r in json.load(open(os.path.join(outfl, 'plan.json'), encoding='utf8'))['rows'] if (r.get('path') or '').endswith('zz-fail.md')]
+    results.append(('U83', '고칠 계획', 'metric', '없는 파일을 가리키는 항목에 기록에서 실제로 실패한 횟수(3번)를 남김 — 훅이 막은 것과 다른 파일의 실패는 세지 않음', [r.get('fails') for r in fr] == [3], [(r.get('fails'), r['title']) for r in fr]))
+    for p in (frule, os.path.join(tdirs[0], 'zz-fail.jsonl')):
+        os.remove(p); planted.remove(p)
     # ---- 남의 파일 이름·내용이 화면·확인 명령에 들어갈 때: 태그는 글자로, 이상한 파일 이름이 든 명령을 돌려도 심은 명령이 실행되지 않음
     wf = os.path.join(H, 'project', 'beta', '.claude', 'rules', "we ird '한글' $(touch PWNED).md")
     put(wf, '# 이상한 규칙\n- 진입점: `src/none-weird.ts` 를 본다 <script>alert(1)</script>\n')
@@ -722,6 +769,14 @@ def main():
         elif kd == 'long' and os.path.isfile(fp_):
             ls = open(fp_, encoding='utf8').read().split('\n')
             open(fp_, 'w', encoding='utf8').write('\n'.join(ls[:150]))  # 200줄 아래로
+            fixed[r['id']] = kd
+        elif kd == 'dup' and r.get('apart'):   # 따로 여는 프로젝트끼리: 안내대로 공통 파일로 옮기고 모두에서 지운다
+            t0 = _html.unescape(re.sub(r'<span class="no">.*?</span>|<[^>]+>', '', re.search(r'<div class="cl">.*?</div>', r['where_html']).group(0))).strip()
+            for q in glob.glob(os.path.join(H, 'project', '**', '*.md'), recursive=True) + glob.glob(os.path.join(H, 'project', '*', '.claude', '**', '*.md'), recursive=True):
+                if t0[:30] in rd0(q):
+                    ls = rd0(q).split('\n')
+                    open(q, 'w', encoding='utf8').write('\n'.join(l for l in ls if t0[:30] not in l))
+            open(os.path.join(H, '.claude', 'CLAUDE.md'), 'a', encoding='utf8').write('\n' + t0 + '\n')
             fixed[r['id']] = kd
         elif kd == 'dup':
             keep_line = next((_html.unescape(re.sub(r'<[^>]+>', '', x)).split('남김 — ', 1)[1] for x in re.findall(r'<div class="(?:cl|ln)[^"]*">.*?</div>', r.get('show') or '') if '남김 — ' in x), '')
