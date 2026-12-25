@@ -217,6 +217,12 @@ def main():
     results.append(('U29', '해결 계획', 'metric', '맨 위 "이렇게 정하세요"와 줄마다 "정하는 기준"', '이렇게 정하세요' in fx and fx.count('class="how"') >= 5, ''))
     results.append(('U30', '해결 계획', 'metric', '지울 내용이 보임: 중복 줄의 실제 문장과 다른 위치(파일:줄), 이력 줄의 실제 문장', bool(re.search(r'호출자와 피호출자(?:(?!</tr>).)*beta/CLAUDE\.md:\d', fx, re.S)) and '70번에 1번 실패' in fx, ''))
     results.append(('U31', '해결 계획', 'metric', '긴 규칙 파일은 절별 줄 수(어느 부분을 옮길지)', bool(re.search(r'long\.md(?:(?!</tr>).)*class="outline"', fx, re.S)), ''))
+    sys.path.insert(0, ROOT)
+    import agent_doctor as AD
+    ol = AD._outline(dict(body='\n'.join(['# 가'] + ['x'] * 99 + ['# 나'] + ['y'] * 149) + '\n'), 200)
+    results.append(('U36', '해결 계획', 'metric', '긴 규칙 파일: 끝의 줄바꿈은 줄로 안 세고, 한계에 걸친 절은 나눠 옮길 후보로', '101~250줄 (150줄)' in ol and '200번째 줄에 걸친 절' in ol and '줄 뒤의 절' not in ol and '251' not in ol, ol[:300]))
+    gp = [rd(p) for p in glob.glob(os.path.join(out1, 'guides', '*.html'))]
+    results.append(('U37', '해결 방법', 'metric', '맡길 말 복사가 제목 바로 아래(무엇이 문제인가요보다 먼저)', bool(gp) and all(0 < x.find('Claude에게 맡길 말 복사') < x.find('무엇이 문제인가요?') for x in gp), len(gp)))
     results.append(('U32', '해결 계획', 'metric', 'AI용 낱말(기준값·판단(패턴)·세션당 줄어드는 글자) 대신 사람 말', not any(w in fx for w in ('기준값(60%)', '판단(패턴)', '세션당 줄어드는 글자', '경로는 사실·지시인지는 판단')), ''))
     results.append(('U33', '해결 계획', 'metric', '고른 것을 Claude에게 맡길 할 일 목록으로 복사', 'id="todo"' in fx and '복사' in fx, ''))
     results.append(('U26', '해결 계획', 'metric', '중복은 같은 문장끼리 묶어 "같은 문장이 파일 n개에"', bool(re.search(r'(?:같은 문장이 파일 [2-9]개에|따로 여는 프로젝트 [2-9]곳에 같은 문장)', fx)), ''))
@@ -674,7 +680,7 @@ def main():
                     all(o == '/skill-doctor' and '사용량은 들지 않습니다' in r['guide_html'] for k, o, r in of_ if k == 'plugin') and any(k == 'plugin' for k, o, r in of_) and any(o == '/doctor prompt-audit' for k, o, r in of_ if k == 'missing') and all((o == '/doctor prompt-audit') == r['title'].startswith('규칙') for k, o, r in of_ if k == 'missing') and len({o for k, o, r in of_ if k == 'missing'}) == 2 and all(o is None for k, o, r in of_ if k not in ('plugin', 'synced', 'long', 'missing')), sorted({(k, str(o)) for k, o, r in of_})))
     results.append(('U80', '안내', 'metric', '플러그인 항목에 끄기·되돌리기 명령(설치 이름 그대로, 계정 범위)이 안내와 지시서에 있음',
                     bool(pl_) and all([c['cmd'] for c in r['cmds']] == [f'claude plugin {x} {r["k"].split(" ", 1)[1]}@m --scope user' for x in ('disable', 'enable')] and all(html.escape(c['cmd']) in r['guide_html'] for c in r['cmds']) for r in pl_), [r.get('cmds') for r in pl_]))
-    asks_ = [(r, html.unescape(re.search(r'<code class="wrap">(.*?)</code>', r['guide_html'], re.S).group(1))) for r in prow0]
+    asks_ = [(r, html.unescape(re.search(r'data-copy="([^"]*)">Claude에게 맡길 말 복사', r['guide_html'], re.S).group(1))) for r in prow0]
     results.append(('U81', '안내', 'metric', '항목 하나만 맡길 말: 할 일·까닭·그대로 둬도 되는 경우가 있고, 허락 뒤에만 바꾸게 하며, 홈 경로가 없음',
                     bool(asks_) and all(a.startswith(r['prompt']) and r['problem'] in a and r['keep'] in a and '내가 좋다고 하면 바꿔 줘' in a and H + '/' not in a and 'data-copy="' + html.escape(a) + '"' in r['guide_html'] for r, a in asks_), next((a for r, a in asks_), '')[:300]))
     wt_ = plan.get('watch') or []

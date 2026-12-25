@@ -81,7 +81,7 @@ def main():
     def f(L):
         L.human(0); L.call(10, 'a', 'Write', file_path='/w/a.md'); L.result(12, 'a', '막음', 'Write'); L.call(20, 'b', 'Read', file_path='/w/b.md'); L.result(22, 'b'); L.call(42, 'c', 'Write', file_path='/w/a.md'); L.result(43, 'c'); L.say(100)
     _, x, info = run_one(f)
-    ok('G01', '막힘은 같은 일을 다시 부를 때까지 센다(사이에 다른 일을 해도): 30초, 일한 시간 100초', B(x) == dict(s=30.0, x=30.0, n=1) and x['act'] == 100 and x['lost'] == 30, x)
+    ok('G01', '막힘은 같은 일을 다시 부를 때까지 센다(사이에 다른 일을 해도): 30초, 일한 시간 100초', B(x) == dict(s=30.0, x=30.0, n=1, w=1) and x['act'] == 100 and x['lost'] == 30, x)
 
     def f(L):
         L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.call(19, 'b', command='y'); L.result(20, 'b'); L.say(90)
@@ -90,7 +90,7 @@ def main():
     def f(L):
         L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.human(60, '그만'); L.call(70, 'b', command='x'); L.result(71, 'b')
     x = run_one(f)[1]
-    ok('G03', '사람이 끼어들면 그 뒤는 세지 않고 횟수만 셈', B(x) == dict(s=0.0, x=0.0, n=1), x)
+    ok('G03', '사람이 끼어들면 그 뒤는 세지 않고 횟수만 셈', B(x) == dict(s=0.0, x=0.0, n=1, w=0), x)
 
     def f(L):
         L.human(0); L.call(10, 'a', command='x'); L.result(12, 'a', '막음'); L.call(5000, 'b', command='x'); L.result(5001, 'b')
@@ -104,7 +104,7 @@ def main():
     def f(L):
         L.human(0); L.call(10, 'a', command='x'); L.call(10, 'b', command='y'); L.result(12, 'a', '막음'); L.result(14, 'b', '막음'); L.call(22, 'c', command='x'); L.call(24, 'd', command='y'); L.say(60)
     x = run_one(f)[1]
-    ok('G06', '함께 막힌 둘은 겹친 시간을 한 번만: 12초, 2번', B(x) == dict(s=12.0, x=12.0, n=2), x)
+    ok('G06', '함께 막힌 둘은 겹친 시간을 한 번만: 12초, 2번', B(x) == dict(s=12.0, x=12.0, n=2, w=2), x)
 
     def f(L):
         L.human(0); L.say(50); L.hook(100, '가', 14000); L.hook(100, '나', 10000); L.say(150)
@@ -128,6 +128,8 @@ def main():
     L = Log(os.path.join(pd, '-p', 'z.jsonl'), 5); g(L); L.write()
     shutil.copy(L.path, os.path.join(pd, '-p', 'a.jsonl'))
     days, _ = G.collect(pd, 0, 4e9, lambda *a: '?')
+    _, d31, _ = run_one(lambda L: (L.human(0), L.call(10, 'a', command='q'), L.result(20, 'a', '막음'), L.call(50, 'b', command='q'), L.result(60, 'b', '막음')))
+    ok('G31', '막힌 뒤 아무 일도 없이 끝난 막힘은 횟수에만 들고 평균의 나눗수에는 안 듦', (B(d31)['n'], B(d31)['w'], B(d31)['s']) == (2, 1, 30), d31)
     ok('G11', '이어 연 세션의 복사본은 두 번 세지 않음', days['2026-12-05']['act'] == 19 and B(days['2026-12-05'])['n'] == 1 and len(days['2026-12-05']['first']) == 1, days)
 
     pd = os.path.join(root, 'mid')
@@ -176,6 +178,7 @@ def main():
     KB, KH = 'block|먼저 사실을 적으세요', 'hook|plugin:gate'
     ok('G13', '전체: 일한 6시간, 잃은 시간 18분(막힘 15번 15분 + 훅 3분)과 원인·출처', rc == 0 and v['act'] == 21600 and v['lost'] == 1080 and (c[KB]['s'], c[KB]['n'], c[KB]['plugin']) == (900, 15, 'gate') and (c[KH]['s'], c[KH]['n'], c[KH]['off']) == (180, 3, False), (rc, err[-300:], v))
     raw = open(store, encoding='utf8').read()
+    ok('G30', '기간은 기록이 있는 첫날부터 오늘까지(막힘은 뒤에 시간이 흐른 횟수도 따로)', v['days'] == 3 and c[KB]['w'] == 15 and not c[KB].get('off'), (v['days'], c[KB]))
     ok('G14', '저장 파일: 나만 읽고, 경로·폴더 이름·명령·대화 글이 없음', os.stat(store).st_mode & 0o777 == 0o600 and not any(w in raw for w in ('/Users/', 'secret', 'gate.js', '해 줘', '/w/')), raw[:400])
     ok('G15', '모르는 원인은 표시하지 못함(저장도 바뀌지 않음)', run('2026-12-04T21:00:00Z', '--mark', 'block|없음')[1] != 0 and open(store, encoding='utf8').read() == raw, '')
     v = run('2026-12-04T21:00:00Z', '--mark', KB)[0]
@@ -194,6 +197,7 @@ def main():
     ok('G17', '옛 기록이 지워져도 앞서 잰 날은 남음', v.get('act') == 36000, (rc, err[-300:], v.get('act')))
     ok('G18', '표시한 원인: 10시간에 25분 → 5분, "줄었음"', m.get('state') == 'ok' and (m['before']['cause'], m['after']['cause'], m['words']['cause']) == (25.0, 5.0, 'less') and (m['before']['n'], m['after']['n']) == (10, 2), m)
     ok('G19', '끈 플러그인: 끈 뒤에도 지난 훅의 주인을 알고, 바꾼 날은 목록에 마지막으로 뜬 날', o.get('name') == 'gate' and o['day'] == '2026-12-04' and c[KH]['off'] and (o['before']['cause'], o['after']['cause'], o['before']['start'], o['after']['start']) == (5.0, 0.0, 30000, 20000) and o['words']['start'] == 'less', o)
+    ok('G29', '꺼 둔 플러그인이 낸 막힘은 그 이름과 함께 이미 끈 것으로(다시 끄라고 하지 않게)', (c[KB]['plugin'], c[KB]['off']) == ('gate', True), c[KB])
     ok('G20', '가까운 때 바꾼 다른 것의 수를 알림', m.get('others') == 1 and o.get('others') == 1, (m, o))
     again = run('2026-12-06T21:00:00Z')[0]
     ok('G21', '같은 자료로 다시 돌려도 같고, 같은 변화를 두 번 적지 않음', again == v, len(again.get('changes', [])))

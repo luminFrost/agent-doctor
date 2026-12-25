@@ -1103,6 +1103,8 @@ def _ln(file, line, text, cls=''):
 def _outline(f, mx):
     """긴 규칙 파일의 절(# 제목)별 줄 수: 앞 mx줄(남김)과 그 뒤(옮길 후보)"""
     ls = f['body'].split('\n')
+    if ls and not ls[-1]:
+        ls.pop()                      # 파일 끝의 줄바꿈은 줄이 아니다
     heads = [(i + 1, l.strip()) for i, l in enumerate(ls) if re.match(r'^#{1,3}\s', l)]
     if not heads or heads[0][0] != 1:
         heads = [(1, '(맨 앞)')] + heads
@@ -1110,12 +1112,13 @@ def _outline(f, mx):
     for j, (st, title) in enumerate(heads):
         end = heads[j + 1][0] - 1 if j + 1 < len(heads) else len(ls)
         secs.append((st, end, title))
-    keep = [s for s in secs if s[0] <= mx]
+    keep = [s for s in secs if s[1] <= mx]
+    cut = [s for s in secs if s[0] <= mx < s[1]]
     move = [s for s in secs if s[0] > mx]
     row = lambda s: f'<div class="ln"><span class="no">{s[0]}~{s[1]}줄 ({s[1] - s[0] + 1}줄)</span> {E(s[2][:80])}</div>'
-    return ('<div class="outline"><b>앞 {mx}줄 안의 절 — 남는 부분</b>'.replace('{mx}', str(mx)) + ''.join(row(s) for s in keep[:30])
-            + f'<b>{mx}줄 뒤의 절 — 옮길 후보</b>' + ''.join(row(s) for s in move[:60]) + ('<div class="cap">…</div>' if len(move) > 60 else '') + '</div>')
-
+    part = lambda t, xs, n: (f'<b>{t}</b>' + ''.join(row(s) for s in xs[:n]) + ('<div class="cap">…</div>' if len(xs) > n else '')) if xs else ''
+    return ('<div class="outline">' + part(f'앞 {mx}줄 안의 절 — 남는 부분', keep, 30) + part(f'{mx}번째 줄에 걸친 절 — 나눠서 뒤쪽을 옮길 후보', cut, 1)
+            + part(f'{mx}줄 뒤의 절 — 옮길 후보', move, 60) + '</div>')
 
 
 # ---------------- 해결 방법(안내) ----------------
@@ -1483,6 +1486,7 @@ OFFICIAL = {'plugin': ('/skill-doctor', '남은 대화 기록보다 더 오래�
 def guide_html(r):
     c, sev = SEV_NAME[r['g']]
     h = f'<span class="gbadge {c}">{sev}</span><h1 class="gt">{E(r["title"])}</h1><div class="gmeta">{E(r["where_short"])} · <code>{E(r["k"])}</code></div>'
+    h += f'<div class="gbtns gask"><button class="gcopy p" data-copy="{E(r["ask"])}">Claude에게 맡길 말 복사</button></div><p class="gnote">이 항목 하나만 맡기는 글입니다. Claude Code에 붙여 넣으면 바뀔 내용을 먼저 보여 주고, 좋다고 하면 고칩니다.</p><details class="gnote"><summary>맡길 말 보기</summary><div class="gcode"><div class="cl">{E(r["ask"])}</div></div></details>'
     h += f'<div class="gsec"><h3>무엇이 문제인가요?</h3><p>{E(r["problem"])}</p></div>'
     if r['where_html']:
         h += f'<div class="gsec"><h3>어디에 있나요?</h3><div class="gcode">{r["where_html"]}</div>' + ('<p class="gnote">노란 부분이 문제인 곳입니다.</p>' if '<mark>' in r["where_html"] else '') + '</div>'
@@ -1499,7 +1503,6 @@ def guide_html(r):
     if r.get('ba'):
         h += f'<div class="gba"><div><div class="gh bad">고치기 전</div><div class="gcode"><div class="cl">{E(r["ba"][0])}</div></div></div><div><div class="gh good">고친 뒤</div><div class="gcode"><div class="cl">{E(r["ba"][1])}</div></div></div></div>'
     h += '</div>'
-    h += f'<div class="gsec"><h3>Claude에게 맡기려면</h3><p class="gnote">이 항목 하나만 맡기는 글입니다. 복사해 Claude Code에 붙여 넣으세요. Claude가 먼저 보여 주고 고칩니다.</p><div class="gcmd"><code class="wrap">{E(r["ask"])}</code><button class="gcopy p" data-copy="{E(r["ask"])}">복사</button></div></div>'
     of = r.get('official')
     if of:
         h += f'<div class="gsec"><h3>Claude Code의 {E(of[0])}로도 볼 수 있습니다</h3><p>{E(of[1])}. {"Claude에게 시키는 일이라 사용량이 듭니다." if of[2] else "사용량은 들지 않습니다."}</p><div class="gcmd"><code>{E(of[0])}</code><button class="gcopy" data-copy="{E(of[0])}">복사</button></div></div>'
@@ -1508,8 +1511,9 @@ def guide_html(r):
     return h
 
 
-GUIDE_CSS = '''.gbadge{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:600}.gbadge.r{background:#fde7e7;color:#c03a3a}.gbadge.y{background:#fff3d6;color:#a77300}.gbadge.g{background:#eceff3;color:#555}
-.gt{font-size:21px;margin:6px 0 4px;line-height:1.35}.gmeta{color:#6b7280;font-size:13px;word-break:break-all}
+GUIDE_CSS = '''.gask{margin:10px 0 0}.gask .gcopy{background:#2f6fd6;color:#fff;border-color:#2f6fd6;font-weight:600}
+.gbadge{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:600}.gbadge.r{background:#fde7e7;color:#c03a3a}.gbadge.y{background:#fff3d6;color:#a77300}.gbadge.g{background:#eceff3;color:#555}
+.gt{font-size:21px;margin:6px 0 4px;line-height:1.35}.gmeta{color:#6b7280;font-size:13px;overflow-wrap:anywhere}
 .gsec{background:#fff;border:1px solid #e1e4ea;border-radius:10px;padding:12px 16px;margin-top:12px}.gsec h3{margin:0 0 6px;font-size:15px}.gsec p{margin:4px 0}.gsec ol{margin:4px 0;padding-left:20px}.gsec li{margin:4px 0}
 .gsec.ok{background:#f3faf5;border-color:#cde9d6}.gnote{font-size:12px;color:#6b7280}
 .gcode{font:12.5px/1.7 ui-monospace,monospace;background:#f6f7f9;border:1px solid #e6e8ec;border-radius:8px;padding:6px 10px;overflow:auto}
@@ -1825,6 +1829,20 @@ def fmt_tok(t):
     return f'약 {t / 1e4:,.0f}만 토큰' if t >= 1e4 else (f'약 {t:,.0f} 토큰' if t else '0')
 
 
+LOG_DAYS = 30         # 기록이 없을 때 말하는 기간
+
+
+def log_days(P, until=None):
+    """대화 기록이 있는 첫날부터 검사하는 날까지의 날수. 이 PC의 날짜로 센다(진단서·잃은 시간과 같은 셈). 이 파일만 설치해 쓰기도 하므로 다른 엔진을 부르지 않는다"""
+    day = lambda t: datetime.fromisoformat(str(t).replace('Z', '+00:00')).astimezone().strftime('%Y-%m-%d')
+    try:
+        first = [day(p['first']) for p in P.values() if p['first']]
+        end = day(until) if until else datetime.now().strftime('%Y-%m-%d')
+        return max(1, (datetime.fromisoformat(end) - datetime.fromisoformat(min(first))).days + 1) if first else LOG_DAYS
+    except ValueError:
+        return LOG_DAYS
+
+
 def render_fixplan(out, rows, S, groups, cpt, now, page, days=30):
     body = ''
     for gi, (title, sub) in enumerate(groups):
@@ -2031,20 +2049,11 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
         proj_of.setdefault(x['file'], _plain_project(x['project']))
     top_rows = [(f"{proj_of.get(k, '')}/{os.path.basename(os.path.dirname(k)) if os.path.basename(k) == 'SKILL.md' else os.path.basename(k)}", len(lines_per[k]), ' · '.join(f'{a} {b}' for a, b in kinds_per[k].most_common(3)), flink0(k)) for k in top10]
     # 해결 계획(새 화면)과 먼저 볼 3곳 — 같은 계산에서 고른다
-    st0_, en0_ = [p['first'] for p in P.values() if p['first']], [p['last'] for p in P.values() if p['last']]
-    try:
-        days0 = max(1, (datetime.fromisoformat(max(en0_)[:10]) - datetime.fromisoformat(min(st0_)[:10])).days + 1) if st0_ else 30
-    except ValueError:
-        days0 = 30
-    prow, S, groups = plan_rows(files, plugins, F, G, P, cfg, cpt, days0)
+    days = log_days(P, until)
+    prow, S, groups = plan_rows(files, plugins, F, G, P, cfg, cpt, days)
     ign_ids = sorted(r['id'] for r in prow if r['id'] in ignore_ids)  # 숨긴 항목 — 되돌린 것을 다음 검사가 "새 문제"로 세지 않게 번호를 남긴다
     n_ign = len(ign_ids)
     prow = [r for r in prow if r['id'] not in ignore_ids]
-    st_, en_ = [p['first'] for p in P.values() if p['first']], [p['last'] for p in P.values() if p['last']]
-    try:
-        days = max(1, (datetime.fromisoformat(max(en_)[:10]) - datetime.fromisoformat(min(st_)[:10])).days + 1) if st_ else 30
-    except ValueError:
-        days = 30
     render_fixplan(out, prow, S, groups, cpt, now, page, days)
     write_guides(out, prow)
     keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec', 'apart', 'fails',
@@ -2131,7 +2140,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.15.0'
+VERSION = '0.15.1'
 
 
 def fail(msg, code=2):

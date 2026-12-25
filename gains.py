@@ -262,7 +262,10 @@ def collect(pdir, begin, end, owner_of):
                 c['x'] += whole - span(union([x for k2, w2 in ks.items() if k2 != k for x in w2]))
         for k, tl in hits.items():
             for t in tl:
-                day(day_of(t))['causes'].setdefault(k, dict(s=0.0, x=0.0, n=0))['n'] += 1
+                c = day(day_of(t))['causes'].setdefault(k, dict(s=0.0, x=0.0, n=0))
+                c['n'] += 1
+                if k.startswith('block|'):
+                    c['w'] = c.get('w', 0) + any(a <= t < b for a, b in iv.get(k, []))      # 막힌 뒤 시간이 흐른 것만(곧바로 대화가 끝난 막힘은 평균에서 뺀다)
     for x in days.values():
         x['act'], x['lost'], x['on'] = round(x['act'], 1), round(x['lost'], 1), sorted(x['on'])
         for c in x['causes'].values():
@@ -421,26 +424,31 @@ def trend(store):
 def view(store, now, days, plugins, hooks):
     begin, today = ((now - timedelta(days=k)).astimezone().strftime('%Y-%m-%d') for k in (days, 0))
     xs = {d: x for d, x in store['days'].items() if begin <= d <= today}
-    tot = defaultdict(lambda: dict(s=0.0, x=0.0, n=0, last=''))
+    tot = defaultdict(lambda: dict(s=0.0, x=0.0, n=0, w=0, last=''))
     for d, x in xs.items():
         for k, c in x['causes'].items():
             t = tot[k]
-            t['s'], t['x'], t['n'], t['last'] = t['s'] + c['s'], t['x'] + c['x'], t['n'] + c['n'], max(t['last'], d)
+            t['s'], t['x'], t['n'], t['w'], t['last'] = t['s'] + c['s'], t['x'] + c['x'], t['n'] + c['n'], t['w'] + c.get('w', c['n']), max(t['last'], d)
     cache, causes = {}, []
     marked = {c['key']: c['day'] for c in store['changes'] if c['kind'] == 'mark'}
     on = {D.norm_server(n) for n, P in plugins.items() if P.get('enabled')}
     for k, t in tot.items():
         i = store['info'].get(k) or {}
-        c = dict(key=k, kind=k.split('|', 1)[0], title=i.get('title') or '', owner=i.get('owner'), s=round(t['s']), x=round(t['x']), n=t['n'], last=t['last'], keep=k in store['keep'], marked=marked.get(k))
+        c = dict(key=k, kind=k.split('|', 1)[0], title=i.get('title') or '', owner=i.get('owner'), s=round(t['s']), x=round(t['x']), n=t['n'], w=t['w'], last=t['last'], keep=k in store['keep'], marked=marked.get(k))
         if c['kind'] == 'block':
             c['plugin'] = block_owner(c['title'], plugins, hooks, cache)
+            if not c['plugin']:                                     # 켜 둔 것에 없으면 꺼 둔 플러그인의 글인지 본다
+                gone = D.off_plugins_with(c['title'], c['title'], plugins, cache) if not D.text_found_in(c['title'], plugins, hooks, cache) else []
+                c['plugin'], c['off'] = (gone[0], True) if len(gone) == 1 else (None, False)
         if str(c['owner'] or '').startswith('plugin:'):
             c['off'] = D.norm_server(c['owner'][7:]) not in on      # 이미 끈 플러그인
             P = plugins.get(D.norm_server(c['owner'][7:])) or {}
             c['id'] = P['ids'][0] if P.get('user_on') and len(P.get('ids') or []) == 1 else None      # 끄기 명령에 쓸 이름(계정에서 켠 것만)
         causes.append(c)
     causes.sort(key=lambda c: (-c['x'], -c['s'], c['key']))
-    return dict(at=now.isoformat(timespec='seconds'), days=days, from_day=min(xs) if xs else None, act=round(sum(x['act'] for x in xs.values())), lost=round(sum(x['lost'] for x in xs.values())),
+    first = min(xs) if xs else today
+    span_ = (datetime.strptime(today, '%Y-%m-%d') - datetime.strptime(first, '%Y-%m-%d')).days + 1      # 기록이 있는 날부터 오늘까지(검사·진단서와 같은 셈)
+    return dict(at=now.isoformat(timespec='seconds'), days=min(days, span_), from_day=min(xs) if xs else None, act=round(sum(x['act'] for x in xs.values())), lost=round(sum(x['lost'] for x in xs.values())),
                 causes=causes, trend=trend(store), listing=next((x['list'] for d, x in sorted(xs.items(), reverse=True) if x.get('list')), {}), changes=[compare(store, c, today) for c in sorted(store['changes'], key=lambda c: (c['day'], c['seen']), reverse=True)])
 
 

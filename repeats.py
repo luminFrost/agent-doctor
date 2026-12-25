@@ -230,7 +230,7 @@ def view(store, config, now, cwds=()):
                            added=g.get('added'), file=f, after=len(after), checked=len(checked)))
     groups.sort(key=lambda g: (bool(g['added']) and not g['after'], -g['n'], g['title']))
     new = [a for a in store['asks'] if a['id'] not in sent]
-    return dict(at=store['at'], asks=len(store['asks']), new=len(new), hints=[a for a in new if HINT.search(a['text'])][::-1], groups=groups)
+    return dict(at=store['at'], made=now.isoformat(timespec='seconds'), asks=len(store['asks']), new=len(new), hints=[a for a in new if HINT.search(a['text'])][::-1], groups=groups)
 
 
 def cwds_of(pdir):

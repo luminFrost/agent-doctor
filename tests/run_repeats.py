@@ -143,7 +143,7 @@ def main():
     ok('R19', '대화 기록이 지워져도 묶음에 든 말은 남고, 나머지 오래된 말은 지움', v['asks'] == 3 and v['groups'][0]['n'] == 3, v['asks'])
     open(store, 'w').write('{깨짐')
     v = run()[1]
-    ok('R20', '저장 파일이 깨졌거나 기록 폴더가 없어도 빈 결과', v == dict(at=None, asks=0, new=0, hints=[], groups=[]), v)
+    ok('R20', '저장 파일이 깨졌거나 기록 폴더가 없어도 빈 결과', v == dict(at=None, made=v.get('made'), asks=0, new=0, hints=[], groups=[]) and v['made'][:4].isdigit(), v)
     a = [dict(id=str(i), at='2026-12-01T00:00:00', project='p', text='가' * R.ASK_MAX) for i in range(200)]
     s, later = R.pick(dict(asks=a, sent=[]))
     ok('R21', '너무 많으면 새 말부터 담고 나머지 수를 알림', s[-1]['id'] == '199' and len(s) + later == 200 and later > 0 and sum(len(x['text']) for x in s) <= R.SEND_MAX, (len(s), later))

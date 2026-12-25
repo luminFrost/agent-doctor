@@ -23,9 +23,22 @@ let SN = [];           // 마지막 검사 뒤 바뀐 것(since.js)
 let WK = null;         // 이번 주 한 일(worklog.py report)
 let filter = 'all';
 
-let scanning = false;  // "지금 검사"가 도는 동안(메뉴 "검사 중"은 이때만)
+// 이 PC의 앱 안에만 남기는 작은 기억(뺀 프로젝트, 고친 보고 글). 못 읽거나 못 써도 화면은 그대로
+const keepGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch { return d; } };
+const keepSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 다음에 다시 고른다 */ } };
+const keepNames = (k) => { const v = keepGet(k, []); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; };
+const FLASH_MS = 4000;
+function flash(b, ok) {   // 단추 글을 잠깐 바꿨다가 되돌린다
+  if (!b.dataset.label) b.dataset.label = b.textContent;
+  b.textContent = ok ? '복사했습니다' : '복사 다시';
+  setTimeout(() => { b.textContent = b.dataset.label; }, FLASH_MS);
+}
+const oldNote = (at) => (S && S.plan && at && localStamp(at) < String(S.plan.now).slice(0, 16) ? '<div class="note"><b>마지막 검사 전에 모은 것입니다.</b> 마지막 검사 때 새로 모으지 못했습니다(도중에 멈췄거나 실패). 홈에서 <b>다시 검사</b>를 누르면 새로 모읍니다.</div>' : '');
+let scanning = false;
+let scanStop = false;   // 모으는 일과 일 사이에 누른 멈추기도 놓치지 않게  // "지금 검사"가 도는 동안(메뉴 "검사 중"은 이때만)
 function go(s) {
   hideTip();
+  if (!locked) ['#pl-msg', '#gn-msg', '#rp-msg', '#wk-msg', '#inv-msg'].forEach((q) => { $(q).textContent = ''; });   // 지난 화면의 "복사했습니다"가 남지 않게
   $$('.scr').forEach((e) => e.classList.toggle('on', e.id === s));
   if (s === 'home') $('#note2').hidden = true;
   $$('.side a').forEach((a) => { a.classList.toggle('on', a.dataset.s === s); if (a.dataset.s === s) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -136,6 +149,7 @@ const lineHtml = (mark, cls, x, btn) => `<li><i class="${cls}">${mark}</i><div><
 function openRow(id) { setFilter('all'); go('result'); showDetail(id); const el = document.querySelector(`#rows .item[data-id="${id}"]`); if (el) el.scrollIntoView({ block: 'nearest' }); }
 async function openFile(p) { const x = await window.api.openPath(p); if (!x.ok) $('#dg-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); }
 const SN_MAX = 4;
+const FIX_MAX = 3;   // 고친 것은 홈에 셋까지 이름으로
 const STOP_NAME = { measure: '실측', review: '내용 분석', repeats: '“다시 말한 것” 묶기' };
 const localIso = (z) => { const d = new Date(z); return Number.isNaN(+d) ? '' : new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const snText = (x) => ({ on: `${x.name} 플러그인을 켬`, off: `${x.name} 플러그인을 끔`, new: `새로 생김: ${x.name}`, gone: `없어짐: ${x.name}`, edit: `내용이 바뀜: ${x.name}`, hooks: `훅이 바뀜: ${x.name}` }[x.t] || x.name);
@@ -145,7 +159,8 @@ function renderHome() {
   const v = p ? verdictNow() : null;
   const c = S.change;
   $('#h-change').hidden = !(v && c);
-  $('#h-change').textContent = changeText(c);
+  const fx = (c && c.fixed) || [];
+  $('#h-change').innerHTML = fx.length ? `<b>지난 검사(${esc(fmtNow(c.from))}) 뒤 ${nf(fx.length)}가지를 고쳤습니다</b><ul>${fx.slice(0, FIX_MAX).map((x) => `<li>${esc(x.t)}${x.why ? ` <span class="muted small">${esc(x.why)}</span>` : ''}</li>`).join('')}${fx.length > FIX_MAX ? `<li>그 밖에 ${nf(fx.length - FIX_MAX)}가지</li>` : ''}</ul><span class="small">${esc(c.text)}</span>` : esc(changeText(c));
   $('#h-change').className = 'chg' + (c && c.better ? ' good' : '');
   $('#dg-old').hidden = !dgNote();
   $('#dg-old-t').textContent = dgNote();
@@ -250,7 +265,7 @@ function renderRows() {
   $('#report-btn').disabled = !(S && S.plan && S.lastDir);  // 결과가 없으면 눌러도 아무 일도 없으므로 끈다
   $('#report-btn').title = $('#report-btn').disabled ? '먼저 검사하세요' : '';
   $('#report-btn').textContent = $('#report-btn').disabled ? '해결 계획 열기(먼저 검사하세요)' : '해결 계획 열기(브라우저)';  // 마우스를 올리지 않아도 보이게
-  if (!S || !S.plan) { box.innerHTML = `<p class="muted" style="padding:16px">${S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
+  if (!S || !S.plan) { $('#ai-btn').disabled = true; $('#ai-btn').textContent = 'AI에게 넘길 지시서(먼저 검사하세요)'; box.innerHTML = `<p class="muted" style="padding:16px">${scanning ? '검사하는 중입니다. 끝나면 여기에 나옵니다.' : S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
   const all0 = shown(S.plan.rows);
   $('#r-when').textContent = `${fmtNow(S.plan.now)} 검사`;
   const v = verdictNow();
@@ -318,7 +333,7 @@ function showDetail(id) {
   markWords($('#detail'));
   $$('#detail .dgopen2').forEach((b) => (b.onclick = () => window.api.diagOpen('concl')));
   $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
-  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); b.textContent = ok ? '복사했습니다' : '복사 다시'; toast(ok ? '복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.' : COPY_FAIL); }));
+  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); flash(b, ok); toast(ok ? '복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.' : COPY_FAIL); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   $$('#detail .gignore').forEach((b) => (b.onclick = async () => {
@@ -365,7 +380,7 @@ function showAiHelp(r) {
       </ul></div>
     <div class="gsec warn"><h3>올리기 전에</h3><p>이 파일에는 이 PC의 파일 경로와 규칙 문장 일부가 들어 있습니다. 회사 밖 서비스(웹 AI 등)에 올리기 전에 회사 규정을 확인하세요.</p></div>
     <div class="gsec ok"><h3>다 끝나면</h3><p>"다시 검사"를 눌러 처리한 항목이 목록에서 사라졌는지 확인하세요.</p></div></div>`;
-  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); b.textContent = ok ? '복사했습니다' : '복사 다시'; toast(ok ? '복사했습니다. 쓰는 AI에 붙여 넣으세요.' : COPY_FAIL); }));
+  $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); flash(b, ok); toast(ok ? '복사했습니다. 쓰는 AI에 붙여 넣으세요.' : COPY_FAIL); }));
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   document.querySelector('.detail').scrollTop = 0;
@@ -377,7 +392,7 @@ function renderHistory() {
   const rs = S.reports || [];
   $('#hist').innerHTML = rs.slice().reverse().map((h) => {
     const d = h.change ? h.change.text : '첫 검사';
-    return `<tr class="h"><td>${esc(fmtNow(h.now))}</td><td class="red">${h.red}</td><td class="yel">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 숨긴 항목 ${h.ignored}` : ''}</td><td></td></tr>`;
+    return `<tr class="h"><td>${esc(fmtNow(h.now))}</td><td class="${h.red ? 'red' : ''}">${h.red}</td><td class="${h.yellow ? 'yel' : ''}">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 숨긴 항목 ${h.ignored}` : ''}</td><td></td></tr>`;
   }).join('') || '<tr><td colspan="6" class="muted">아직 기록이 없습니다.</td></tr>';
 }
 
@@ -385,7 +400,7 @@ function renderHistory() {
 const TR_H = 90;
 function trChart(rows, key, by, txt) {
   const max = Math.max(...rows.map((x) => x[key] || 0), 1);
-  return `<div class="trc">${rows.map((x) => { const v = x[key]; const d = x.at.split('-'); return `<div class="${v === null ? 'no' : ''}">${v === null ? '–' : esc(txt(v))}<i style="height:${v === null ? 2 : Math.max(2, Math.round((v / max) * TR_H))}px"></i>${by === 'month' ? `${+d[1]}월` : `${+d[1]}/${+d[2]}`}</div>`; }).join('')}</div>`;
+  return `<div class="trc">${rows.map((x) => { const v = x[key]; const d = x.at.split('-'); return `<div class="${v === null ? 'no' : ''}">${v === null ? '–' : esc(txt(v))}${v === null ? '' : `<i style="height:${Math.max(2, Math.round((v / max) * TR_H))}px"></i>`}${by === 'month' ? `${+d[1]}월` : `${+d[1]}/${+d[2]}`}</div>`; }).join('')}</div>`;
 }
 function renderTrend() {
   const t = GN && GN.trend;
@@ -435,6 +450,10 @@ $('#pl-list').onclick = async (e) => {
 function renderIgnore() {
   const it = (S.ignore && S.ignore.items) || [];
   $('#ign').innerHTML = it.map((x) => `<tr class="i" data-id="${esc(x.id)}"><td>${esc(x.name)}</td><td>${esc(x.todo)}</td><td>${esc(x.added)}</td><td class="act"><button>되돌리기</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">숨긴 항목이 없습니다.</td></tr>';
+  const hid = RP ? RP.groups.filter((g) => g.hidden).length : 0;
+  const kept = GN ? GN.causes.filter((c) => c.keep).length : 0;
+  $('#ign-etc').hidden = !(hid || kept);
+  $('#ign-etc').textContent = `다른 화면에서 숨긴 것은 그 화면 아래에서 되돌립니다: ${[hid ? `다시 말한 것 ${nf(hid)}개` : '', kept ? `잃은 시간의 “그대로 두기” ${nf(kept)}개` : ''].filter(Boolean).join(', ')}`;
   $$('#ign tr.i button').forEach((b) => (b.onclick = async () => { S.ignore = await window.api.ignore(b.closest('tr').dataset.id, null, false); renderHome(); drawNav(); renderIgnore(); renderRows(); }));
 }
 
@@ -539,10 +558,13 @@ async function scan() {
   closePlan();  // 열어 둔 계획은 닫고 동의도 지운다(검사 중에 체크를 바꿔 화면과 다른 동의로 보내지 않게)
   $('#s-done').hidden = true;
   scanning = true;
-  try { await scanSteps(); } finally { scanning = false; lockBtns(false); drawNav(); }  // 오류가 나도 단추가 잠긴 채 남지 않게
+  renderRows();
+  try { await scanSteps(); } finally { scanning = false; lockBtns(false); drawNav(); renderRows(); }  // 오류가 나도 단추가 잠긴 채 남지 않게
 }
+const GATHER_STOP = '설정 검사는 끝났고, 그 뒤는 멈췄습니다. 이번 주 한 일, 잃은 시간, 다시 말한 것에는 전에 모은 것이 남아 있을 수 있습니다.';
 const DIAG_STOP = '설정 검사는 끝났고, 진단서 만들기는 멈췄습니다.';   // 홈과 검사 화면이 같은 말을 하게
 async function scanSteps() {
+  scanStop = false;
   go('scan');
   $('#prog-bar').style.width = '2%';
   $('#dg-msg').textContent = '';   // 지난 실행의 "멈췄습니다"가 새 결과 옆에 남지 않게
@@ -559,24 +581,34 @@ async function scanSteps() {
     if (r.errFile) { $('#s-err-path').textContent = r.errFile; $('#s-err').hidden = false; $('#s-err-open').onclick = () => window.api.showInFolder(r.errFile); }
     return;
   }
-  // 설정 검사에 이어 진단서(결론·개선안)도 만든다 — 브라우저는 열지 않고 홈에 결론을 보인다
+  // 이 PC 안에서만 모은다: 이번 주 한 일·잃은 시간·다시 말한 것. 진단서보다 먼저 해서, 진단서에서 멈춰도 옛 자료가 남지 않게
+  const gather = $('#scan tr[data-st=gain]');
+  gather.lastElementChild.textContent = '진행 중';
+  $('#s-msg').textContent = '설정 검사를 마쳤습니다. 한 일과 잃은 시간을 모으는 중…';
+  let stopped = false;
+  for (const f of [() => window.api.work(), () => window.api.gains('refresh'), () => window.api.repeats('refresh')]) {   // 못 해도 검사 결과는 그대로
+    const x = await f().catch(() => null);
+    if (scanStop || (x && x.cancelled)) { stopped = true; break; }
+  }
+  gather.lastElementChild.textContent = stopped ? '멈춤' : '✓ 끝남';
+  // 이어서 진단서(결론·개선안)도 만든다. 브라우저는 열지 않고 홈에 결론을 보인다
   const row = $('#scan tr[data-st=diag]');
-  row.lastElementChild.textContent = '진행 중';
-  $('#s-msg').textContent = '설정 검사를 마쳤습니다. 진단서(결론·개선안)를 만드는 중…';
   let d;
-  try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
+  if (stopped) d = { ok: false, cancelled: true };
+  else {
+    row.lastElementChild.textContent = '진행 중';
+    $('#s-msg').textContent = '진단서(결론·개선안)를 만드는 중…';
+    try { d = await window.api.diagRun('base', { open: false }); } catch (e) { d = { ok: false, error: String((e && e.message) || e) }; }
+  }
   row.lastElementChild.textContent = d && d.ok ? '✓ 끝남' : '못 함';
-  const stopped = d && d.cancelled;
-  if (!stopped) await window.api.work().catch(() => null);               // 이번 주 한 일 모으기(이 PC 안에서만)
-  if (!stopped) await window.api.gains('refresh').catch(() => null);     // 잃은 시간 재기(이 PC 안에서만)
-  if (!stopped) await window.api.repeats('refresh').catch(() => null);   // 다시 말한 것 모으기(밖으로 안 보냄). 못 해도 검사 결과는 그대로
-  if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? DIAG_STOP : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
+  const why = stopped ? GATHER_STOP : DIAG_STOP;
+  if (!(d && d.ok)) $('#dg-msg').textContent = d && d.cancelled ? why : `진단서는 만들지 못했습니다: ${(d && d.error) || '알 수 없음'}`;
   allTasks = false;
   current = null;   // 열려 있던 해결 방법도 새 결과로 다시 그린다(옛 줄 수가 남지 않게)
   await load();
   setFilter('all');
   $('#prog-bar').style.width = '100%';
-  $('#s-msg').textContent = `검사를 마쳤습니다(${S.plan ? fmtNow(S.plan.now) : ''}).${d && d.ok ? '' : d && d.cancelled ? ` ${DIAG_STOP}` : ' 진단서는 만들지 못했습니다 — 까닭은 홈에 있습니다.'}`;
+  $('#s-msg').textContent = `검사를 마쳤습니다(${S.plan ? fmtNow(S.plan.now) : ''}).${d && d.ok ? '' : d && d.cancelled ? ` ${why}` : ' 진단서는 만들지 못했습니다 — 까닭은 홈에 있습니다.'}`;
   $('#s-done').hidden = false;
   if ($('#scan').classList.contains('on')) go('home');   // 그사이 다른 화면을 보고 있으면 끌고 가지 않는다
   else toast2('검사가 끝났습니다');
@@ -592,6 +624,7 @@ async function renderStorage(op) {
   if (!r || r.busy || r.reports === undefined) { $('#sz-msg').textContent = r && r.busy ? '검사나 분석이 끝난 뒤에 다시 눌러 주세요.' : '용량을 재지 못했습니다.'; return; }
   $('#sz-text').textContent = `모두 ${mb(r.reports + r.diags + r.cache)} — 지난 검사 ${mb(r.reports)} · 진단서 ${mb(r.diags)} · 임시 파일 ${mb(r.cache)}`;
   $('#sz-tidy').hidden = r.extra < 1e6;
+  $('#sz-none').hidden = r.extra >= 1e6;
   $('#sz-tidy').textContent = `지금 정리(${mb(r.extra)} 줄어듦)`;
   $('#sz-msg').textContent = op ? (r.ok ? '정리했습니다.' : `${nf(r.failed)}개는 지우지 못했습니다. 앱을 다시 연 뒤 눌러 주세요.`) : '';
 }
@@ -611,14 +644,14 @@ ${S.installCmd}
 
 3. 앱이 열리면 "지금 검사"를 누릅니다. 보통 1분 안팎입니다.
 
-Claude Code 대화 기록과 설정, 프로젝트 문서를 읽기만 합니다. 파일을 바꾸지 않고, 검사한 내용은 Mac 밖으로 보내지 않습니다.
+Claude Code 대화 기록과 설정, 프로젝트 문서를 읽기만 합니다. 파일을 바꾸지 않고, 검사한 내용은 Mac 밖으로 보내지 않습니다. 내 말이나 문서를 Claude에게 보내는 추가 분석은 무엇을 보내는지 보고 동의할 때만 합니다.
 자세한 설명: ${S.homeUrl}`;
   const ok = await window.api.copy(text).catch(() => false);
   $('#inv-msg').textContent = ok ? '복사했습니다.' : COPY_FAIL;
 };
 $('#rescan').onclick = scan;
 $('#scan-start').onclick = scan;
-$('#cancel-btn').onclick = () => window.api.cancel();
+$('#cancel-btn').onclick = () => { scanStop = true; return window.api.cancel(); };
 
 // ---------- 진단서
 let dgTimer = null;
@@ -640,7 +673,7 @@ function renderMore() {   // 홈 "더 보기": 효과 표·추가 분석·진단
 const localStamp = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const p = (n) => String(n).padStart(2, '0'); return `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())}T${p(t.getHours())}:${p(t.getMinutes())}`; };
 $('#h-line').onclick = async () => {
   const ok = await window.api.copy(window.Verdict.reportLine(S.plan, verdictNow(), S.change, S.diag, ignoredIds())).catch(() => false);
-  $('#h-line').textContent = ok ? '복사했습니다' : '복사 다시';
+  flash($('#h-line'), ok);
 };
 function dgBusy(on, msg) {
   $('#s-lock').hidden = !on;
@@ -667,14 +700,13 @@ async function diagRun(kind) {
   }
   await load();
   const failed = kind === 'review' ? (r.review_error || (r.review_last_try && r.review_last_try.error)) : kind === 'measure' ? (r.measure_error || (r.measure_last_try && r.measure_last_try.error)) : null;
-  if (kind === 'review' && !failed) planExclude = [];   // 다 받았으니 다음 계획은 처음부터
   $('#dg-msg').textContent = failed
     ? `진단서를 만들었지만 ${kind === 'review' ? '내용 분석' : '실측'}은 실패했습니다: ${failed}. 터미널에서 claude를 한 번 실행해 로그인돼 있는지 확인한 뒤 다시 시도하세요. 앞서 받은 결과가 있으면 진단서에 그대로 남아 있습니다.`
     : `진단서를 만들었습니다(${r.secs}초). 브라우저로 열었습니다 — 다시 보려면 "진단서 열기".`;
   $('#dg-msg').dataset.dir = r.dir.split('/').pop();
 }
 let planKind = '';  // 지금 보이는 계획(measure·review)
-let planExclude = [];  // 사람이 뺀 문서: 내용 분석 계획을 취소하거나 내용 분석을 다 받을 때까지 유지(시간 지남·실패·멈추기 뒤 다시 열어도 뺀 채 — 모르고 보내지 않게)
+let planExclude = keepNames('planExclude');  // 사람이 뺀 문서: 다음에 열어도 뺀 채(모르고 보내지 않게)
 function planRows(kind, p) {
   const tok = (t) => (t >= 1e4 ? `약 ${Math.round(t / 1e4).toLocaleString()}만 토큰` : `약 ${Math.round(t).toLocaleString()} 토큰`);
   const rows = kind === 'measure'
@@ -709,6 +741,7 @@ async function diagPlan(kind, note) {
   $('#dg-plan-list').innerHTML = docs.map((d) => `<li><label><input type="checkbox" data-path="${esc(d.path)}"${d.off ? '' : ' checked'}> <code>${esc(d.label)}</code> <span class="muted small">${d.chars == null ? '보내지 않음' : nf(d.chars) + '자'}</span></label></li>`).join('');
   $$('#dg-plan-list input').forEach((c) => (c.onchange = () => {
     planExclude = $$('#dg-plan-list input').filter((x) => !x.checked).map((x) => x.dataset.path);
+    keepSet('planExclude', planExclude);
     diagPlan(kind, '');
   }));
   $('#dg-yes').textContent = kind === 'measure' ? `동의하고 실행(${nf(p.runs || 0)}번)` : '동의하고 보내기';
@@ -756,7 +789,7 @@ $('#claude-pick').onclick = async () => renderClaude(await window.api.claudePick
 $('#claude-auto').onclick = async () => renderClaude(await window.api.claudeAuto());
 $$('.side a[data-s=settings]').forEach((a) => a.addEventListener('click', async () => renderClaude(await window.api.claudeInfo())));
 function closePlan() { $('#dg-plan').hidden = true; $('#rp-sheet').hidden = true; planOk = false; rpOk = false; drawLock(); window.api.diagPlanClear(); }
-$('#dg-no').onclick = () => { if (planKind === 'review') planExclude = []; closePlan(); };   // 실측 계획을 취소한 것은 뺀 문서와 상관없음
+$('#dg-no').onclick = closePlan;
 
 // ---------- 잃은 시간: 원인마다 되찾을 수 있는 시간과 줄이는 법 → 바꾼 뒤 앞뒤 견주기
 const GN_SMALL = 300;         // 이보다 짧은 원인은 할 일로 권하지 않는다(초)
@@ -768,7 +801,7 @@ const gnName = (c) => (c.kind === 'wait' ? '친 말이 명령이 끝나기를 �
 const gnCan = (c) => !c.off && !['app', 'unknown'].includes(c.owner);   // 지금 손댈 수 있는 원인
 const gnOpen = () => (GN ? GN.causes.filter((c) => gnCan(c) && !c.keep && c.x >= GN_SMALL) : []);
 const gnTodo = () => gnOpen().filter((c) => !c.marked);
-const gnWhy = (c) => (c.kind === 'wait' ? `명령이 도는 동안 말을 친 때가 ${nf(c.n)}번 있었고, 한 번에 평균 ${nf(Math.max(1, Math.round(c.s / Math.max(1, c.n))))}초 기다렸습니다. 명령이 오래 돌 때 Ctrl+B를 누르면(tmux에서는 두 번) 명령은 뒤에서 계속 돌고, 친 말을 바로 받습니다.` : c.kind === 'block' ? `${nf(c.n)}번 막았습니다. 막힌 뒤 같은 일을 다시 부르기까지 한 번에 평균 ${nf(Math.max(1, Math.round(c.s / Math.max(1, c.n))))}초 걸렸습니다.${c.plugin ? ` 이 글은 ${c.plugin} 플러그인에 들어 있습니다.` : ''}`
+const gnWhy = (c) => (c.kind === 'wait' ? `명령이 도는 동안 말을 친 때가 ${nf(c.n)}번 있었고, 한 번에 평균 ${nf(Math.max(1, Math.round(c.s / Math.max(1, c.n))))}초 기다렸습니다. 명령이 오래 돌 때 Ctrl+B를 누르면(tmux에서는 두 번) 명령은 뒤에서 계속 돌고, 친 말을 바로 받습니다.` : c.kind === 'block' ? `${nf(c.n)}번 막았습니다.${c.w ? ` 막힌 뒤 다시 하거나 다른 일로 넘어가기까지 한 번에 평균 ${nf(Math.max(1, Math.round(c.s / c.w)))}초 걸렸습니다${c.w < c.n ? `(이어서 한 일이 없는 ${nf(c.n - c.w)}번은 빼고 셈)` : ''}.` : ''}${c.plugin ? ` 이 글은 ${c.plugin} 플러그인에 들어 있습니다.` : ''}`
   : c.kind === 'rewrite' ? `${nf(c.n)}번 다시 쓰게 했습니다.` : `${nf(c.n)}번 돌았습니다. 훅이 돈 시간은 모두 ${gnMin(c.s)}이고, 다른 훅과 함께 돈 시간을 빼면 ${gnMin(c.x)}입니다.`);
 const gnLose = (c) => (c.kind === 'wait' ? '잃는 것: 뒤로 보낸 명령의 결과가 있어야 할 수 있는 일이면, 끝날 때까지 기다리는 것은 같습니다.' : c.kind === 'hook' ? '잃는 것: 그 훅이 해 주던 일(기록, 검사, 알림 등)이 함께 멈춥니다. 필요 없는 것만 끄세요.' : '잃는 것: 막힌 덕에 실수를 피한 때도 있을 수 있습니다. 필요한 검사라면 그대로 두세요.');
 const gnAsk = (c) => {
@@ -819,6 +852,7 @@ function renderGains() {
     const pc = (GN.lost / GN.act) * 100;
     top.innerHTML = `<div class="note"><b>${GN.lost < GN_NONE ? '잃은 시간이 거의 없습니다.' : `최근 ${nf(GN.days)}일 동안 ${gnMin(GN.lost)}을 잃었습니다.`}</b> Claude와 일한 ${gnMin(GN.act)}의 ${pc < 1 ? '1% 미만' : `약 ${Math.round(pc)}%`}입니다.${GN.lost >= GN_NONE ? '<br>모두 되찾을 수 있다는 뜻은 아닙니다. 필요한 검사도 섞여 있으니 큰 것부터 보세요.' : ''}</div>`;
   }
+  top.innerHTML = oldNote(GN && GN.at) + top.innerHTML;
   $('#gn-list').innerHTML = cs.map((c, i) => `<article class="rp" data-key="${esc(c.key)}"><h3>${esc(gnName(c))}<span class="muted">최대 ${gnMin(c.x)} 되찾음</span></h3><p>${esc(gnWhy(c))}</p><p class="muted">${esc(gnLose(c))}</p>${gnCmds(c)}`
     + (c.marked ? `<div class="st">${esc(gnDay(c.marked))}에 바꿨다고 표시했습니다. 아래 “고친 뒤 좋아졌나”에서 앞뒤를 견줍니다.</div>` : '')
     + `<div class="row"><button class="btn${i || c.marked ? ' g' : ''}" data-op="ask">Claude에게 맡길 말 복사</button>${c.marked ? '' : '<button class="btn g" data-op="mark">바꿨습니다(앞뒤 견주기)</button>'}<button class="btn g" data-op="keep">그대로 두기</button></div></article>`).join('');
@@ -859,14 +893,25 @@ $('#gn-changes').addEventListener('click', (e) => { const b = e.target.closest('
 // ---------- 이번 주 한 일: 끝낸 것(PR·커밋) → 고쳐서 붙여 넣을 보고 글
 const WK_FEW = 8;             // 이보다 많으면 접어 둔다
 let wkId = 'this';
-const wkOut = new Set();      // 보고 글에서 뺀 저장소("talks" = 대화로 한 일)
+const WKM = window.week;
+// 주마다 사람이 뺀 일과 고친 글: { 그 주 첫날: { out: 뺀 일, text: 고친 글(안 고쳤으면 null), seen: 고칠 때 있던 일, head } }
+const WK_KEEP = 4;            // 지난 주 것은 이만큼만 남긴다
+const wkAll = (() => { const v = keepGet('wkReport', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; })();
+function wkSt(w) {   // 같은 주는 늘 같은 것을 돌려준다(고친 것이 옛 사본에 남지 않게)
+  const x = wkAll[w.first] && typeof wkAll[w.first] === 'object' ? wkAll[w.first] : (wkAll[w.first] = {});
+  if (!Array.isArray(x.out)) x.out = [];
+  if (!Array.isArray(x.seen)) x.seen = [];
+  if (typeof x.text !== 'string') x.text = null;
+  if (typeof x.head !== 'string') x.head = '';
+  return x;
+}
+const wkSave = () => { Object.keys(wkAll).sort().slice(0, -WK_KEEP).forEach((k) => delete wkAll[k]); keepSet('wkReport', wkAll); };
 const wkWeek = (id) => (WK ? WK.weeks.find((w) => w.id === (id || wkId)) : null);
 const wkMonday = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const wkFresh = () => { const w = wkWeek('this'); return !!w && w.first === wkMonday(); };   // 지난주에 모은 것을 "이번 주"라고 하지 않는다
 const wkSpan = (w) => (w.first === w.last ? gnDay(w.first) : `${gnDay(w.first)}~${gnDay(w.last)}`);
 const wkSum = (w) => { const n = (k) => w.projects.reduce((a, p) => a + p[k].length, 0); return { done: n('done'), rel: n('rel'), doing: n('doing') }; };
 const wkHead = (w) => { const s = wkSum(w); return [s.done ? `끝낸 일 ${nf(s.done)}건` : '', s.rel ? `내보낸 버전 ${nf(s.rel)}개` : ''].filter(Boolean).join(', '); };
-const wkItem = (x) => `${x.t}${x.n ? ` (#${x.n})` : ''}`;
 function renderHomeWork() {
   const f = wkFresh();
   const w = f ? [wkWeek('this'), wkWeek('last')].find((x) => x && wkHead(x)) : null;   // 월요일 아침처럼 아직 없으면 지난주 것
@@ -874,18 +919,39 @@ function renderHomeWork() {
   $('#h-wk').innerHTML = w ? lineHtml('✓', 'ok', { t: `${w.id === 'this' ? '이번 주' : '지난주'} ${wkHead(w)}`, why: `${w.projects.filter((p) => p.done.length || p.rel.length).map((p) => p.name).slice(0, 3).join(', ')} · 주간 보고에 붙여 넣을 글로 만들어 두었습니다` }, `<button class="btn g" data-wk="${w.id}">글 보기</button>`) : '';
 }
 $('#h-wk').addEventListener('click', (e) => { const b = e.target.closest('[data-wk]'); if (b) { wkId = b.dataset.wk; renderWork(); go('work'); } });
-function wkText(w) {
-  const out = [`${wkSpan(w)} 한 일`];
-  for (const p of w.projects) {
-    if (wkOut.has(p.key) || !(p.done.length || p.rel.length)) continue;
-    out.push('', `[${p.name}]`, ...p.done.slice().reverse().map((x) => `- ${wkItem(x)}`));
-    if (p.rel.length) out.push(`- 내보낸 버전: ${p.rel.slice().reverse().join(', ')}`);
+const wkTitle = (w) => `${wkSpan(w)} 한 일`;
+function wkText(w) {   // 고친 글이 있으면 그 글, 없으면 고른 일로 새로 만든 글
+  const st = wkSt(w);
+  if (st.text === null) return WKM.build(wkTitle(w), WKM.items(w).filter((x) => !st.out.includes(x.id)));
+  if (st.head && st.head !== wkTitle(w) && st.text.startsWith(`${st.head}\n`)) st.text = wkTitle(w) + st.text.slice(st.head.length);   // 하루가 지나면 날짜만 바꾼다
+  st.head = wkTitle(w);
+  return st.text;
+}
+const wkNew = (w) => { const st = wkSt(w); return st.text === null ? [] : WKM.items(w).filter((x) => !st.seen.includes(x.id) && !st.out.includes(x.id)); };
+function wkDraw(w) {   // 글과 그 위 안내만(고친 글은 그대로)
+  $('#wk-text').value = wkText(w);
+  const n = wkNew(w).length;
+  $('#wk-kept').hidden = wkSt(w).text === null;
+  $('#wk-kept-t').textContent = `고친 글을 그대로 두었습니다.${n ? ` 그 뒤 새로 나온 일이 ${nf(n)}건 있습니다.` : ''}`;
+  $('#wk-add').hidden = !n;
+}
+function wkPick(ids, on) {   // 일을 넣고 뺀다. 고친 글이면 그 줄만 더하거나 지운다
+  const w = wkWeek();
+  const st = wkSt(w);
+  let left = 0;
+  for (const x of WKM.items(w).filter((y) => ids.includes(y.id) && st.out.includes(y.id) === on)) {
+    st.out = on ? st.out.filter((k) => k !== x.id) : st.out.concat(x.id);
+    if (st.text === null) continue;
+    if (on) st.text = WKM.put(st.text, x);
+    else if (st.seen.includes(x.id)) { const r = WKM.cut(st.text, x); st.text = r.text; left += !r.ok; }
+    st.seen = [...new Set(st.seen.concat(x.id))];
   }
-  if (w.talks.length && !wkOut.has('talks')) out.push('', '[그 밖에 한 일]', ...w.talks.map((x) => `- ${x.t}`));
-  return out.length > 1 ? out.join('\n') : '';
+  $('#wk-msg').textContent = left ? `${nf(left)}건은 글에서 고치신 줄이라 지우지 않았습니다. 필요 없으면 아래 글에서 지우세요.` : '';
+  wkSave(); renderWork();
 }
 const wkUl = (xs, name) => { const li = (a) => `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`; return li(xs.slice(0, WK_FEW)) + (xs.length > WK_FEW ? `<details><summary>${name} ${nf(xs.length - WK_FEW)}건 더 보기</summary>${li(xs.slice(WK_FEW))}</details>` : ''); };
-const wkBox = (key) => `<label><input type="checkbox" data-key="${esc(key)}"${wkOut.has(key) ? '' : ' checked'}> 보고 글에 넣기</label>`;
+const wkBox = (key, xs, out) => `<label><input type="checkbox" data-key="${esc(key)}"${xs.some((x) => out.includes(x.id)) ? '' : ' checked'}> 모두 넣기</label>`;
+const wkPicks = (xs, out, more) => { const li = (a) => `<ul class="pick">${a.map((x) => `<li><label><input type="checkbox" data-id="${esc(x.id)}"${out.includes(x.id) ? '' : ' checked'}> <span>${esc(x.line.slice(2))}${esc(more(x))}</span></label></li>`).join('')}</ul>`; return li(xs.slice(0, WK_FEW)) + (xs.length > WK_FEW ? `<details><summary>${nf(xs.length - WK_FEW)}건 더 보기</summary>${li(xs.slice(WK_FEW))}</details>` : ''); };
 function renderWork() {
   const w = wkWeek();
   $$('#wk-tabs button').forEach((b) => { const on = b.dataset.w === wkId; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -896,18 +962,35 @@ function renderWork() {
     return;
   }
   const none = !w.projects.length && !w.talks.length;
-  $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “다시 모으기”를 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
+  const all = WKM.items(w), out = wkSt(w).out;
+  const etc = w.act - w.projects.reduce((a, p) => a + p.act, 0) - w.talks.reduce((a, x) => a + x.act, 0);   // 어느 칸에도 안 들어간 시간
+  $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}${etc >= GN_NONE && etc < w.act ? `(그중 ${gnMin(etc)}은 끝낸 일이 없는 곳이나 제목이 없는 대화라 아래에 나오지 않습니다)` : ''}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “다시 모으기”를 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
   $('#wk-list').innerHTML = w.projects.map((p) => `<article class="rp wk"><h3>${esc(p.name)}<span class="muted">${p.done.length ? `끝낸 일 ${nf(p.done.length)}건` : '끝낸 일 없음'}${p.act >= GN_NONE ? ` · ${gnMin(p.act)}` : ''}</span></h3>`
-    + (p.done.length ? wkUl(p.done.map((x) => `${wkItem(x)} · ${gnDay(x.day)}`), '끝낸 일') : '')
-    + (p.rel.length ? `<div class="st">내보낸 버전: ${esc(p.rel.join(', '))}</div>` : '')
+    + (p.done.length ? wkPicks(all.filter((x) => x.key === p.key && x.rel === undefined), out, (x) => ` · ${gnDay(x.day)}`) : '')
+    + (p.rel.length ? `<div class="st">내보낸 버전: ${esc(p.rel.slice().reverse().join(', '))}</div>` : '')
     + (p.doing.length ? `<details><summary>기본 브랜치에 없는 커밋 ${nf(p.doing.length)}개</summary><p class="muted">하는 중이거나, 다른 커밋으로 합쳤거나, 쓰지 않기로 한 것입니다. 보고 글에는 넣지 않습니다.</p>${wkUl(p.doing.map((x) => x.t), '커밋')}</details>` : '')
-    + (p.done.length || p.rel.length ? wkBox(p.key) : '') + '</article>').join('')
-    + (w.talks.length ? `<article class="rp wk"><h3>그 밖에 한 일<span class="muted">커밋이 없는 대화</span></h3>${wkUl(w.talks.map((x) => `${x.t} · ${gnMin(x.act)}`), '대화')}${wkBox('talks')}</article>` : '');
-  $('#wk-text').value = wkText(w);
+    + (p.done.length || p.rel.length ? wkBox(p.key, all.filter((x) => x.key === p.key), out) : '') + '</article>').join('')
+    + (w.talks.length ? `<article class="rp wk"><h3>그 밖에 한 일<span class="muted">커밋이 없는 대화</span></h3>${wkPicks(all.filter((x) => x.key === 'talks'), out, (x) => ` · ${gnMin(x.act)}`)}${wkBox('talks', all.filter((x) => x.key === 'talks'), out)}</article>` : '');
+  wkDraw(w);
   $('#wk-out').hidden = none;
 }
 $('#wk-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (b) { wkId = b.dataset.w; $('#wk-msg').textContent = ''; renderWork(); } });
-$('#wk-list').addEventListener('change', (e) => { const k = e.target.dataset.key; if (!k) return; if (e.target.checked) wkOut.delete(k); else wkOut.add(k); $('#wk-text').value = wkText(wkWeek()); });
+$('#wk-list').addEventListener('change', (e) => {
+  const { id, key } = e.target.dataset;
+  if (id) wkPick([id], e.target.checked); else if (key) wkPick(WKM.items(wkWeek()).filter((x) => x.key === key).map((x) => x.id), e.target.checked);
+});
+$('#wk-text').addEventListener('input', () => {
+  const w = wkWeek();
+  const st = wkSt(w);
+  if (st.text === null) st.seen = WKM.items(w).map((x) => x.id);
+  st.text = $('#wk-text').value;
+  st.head = wkTitle(w);
+  wkSave();
+  $('#wk-kept').hidden = false;
+  $('#wk-kept-t').textContent = '고친 글은 저절로 남습니다. 다시 모으거나 앱을 다시 열어도 그대로입니다.';
+});
+$('#wk-add').onclick = () => { const w = wkWeek(); const st = wkSt(w); const xs = wkNew(w); st.text = xs.reduce(WKM.put, st.text); st.seen = st.seen.concat(xs.map((x) => x.id)); wkSave(); wkDraw(w); $('#wk-msg').textContent = '새로 나온 일을 글에 넣었습니다.'; };
+$('#wk-reset').onclick = () => { const w = wkWeek(); const st = wkSt(w); st.text = null; st.seen = []; wkSave(); wkDraw(w); $('#wk-msg').textContent = '고친 것을 지우고 글을 새로 만들었습니다.'; };
 $('#wk-again').onclick = async () => {
   lockBtns(true);
   $('#wk-msg').textContent = '모으는 중…';
@@ -922,12 +1005,12 @@ $('#wk-copy').onclick = async () => { const ok = await window.api.copy($('#wk-te
 // ---------- 다시 말한 것: 되풀이한 지적 → 규칙 한 줄 → 넣은 뒤 지켜지는지
 let rpOk = false;      // 지금 보이는 계획으로 보낼 수 있나
 let rpBusy = false;
-let rpExclude = [];    // 사람이 뺀 프로젝트
+let rpExclude = keepNames('rpExclude');    // 사람이 뺀 프로젝트: 창을 닫거나 앱을 다시 열어도 뺀 채(모르고 보내지 않게)
 const rpShown = () => (RP ? RP.groups.filter((g) => !g.hidden) : []);
 const rpOpen = () => rpShown().filter((g) => !g.added || g.after);   // 아직 할 일이 남은 묶음
 const rpWhere = (g) => (g.scope === 'project' ? '그 프로젝트의 CLAUDE.md' : '~/.claude/CLAUDE.md');
 const rpAsk = (g) => `${rpWhere(g)}에 다음 규칙 한 줄을 넣어 줘. 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n- ${g.rule}`;
-const rpState = (g) => (!g.added ? ['', `아직 규칙으로 넣지 않았습니다. 넣을 곳: ${rpWhere(g)}`]
+const rpState = (g) => (!g.added ? ['', `이 문장은 규칙 파일에서 찾지 못했습니다. 뜻이 비슷한 규칙이 이미 있는지는 앱이 알지 못해, 맡길 말에 먼저 확인해 달라고 적어 두었습니다. 넣을 곳: ${rpWhere(g)}`]
   : g.after ? ['bad', `규칙을 넣은 뒤에도 ${nf(g.after)}번 다시 말했습니다. 규칙을 더 분명하게 고치거나 훅으로 막는 것을 생각해 보세요.`]
     : g.checked ? ['good', `규칙을 넣은 뒤 친 말 ${nf(g.checked)}개에서는 다시 나오지 않았습니다.`]
       : ['', '규칙을 넣었습니다. 며칠 쓴 뒤 새로 친 말을 묶어 보면 지켜지는지 알 수 있습니다.']);
@@ -951,8 +1034,9 @@ function renderRepeats() {
     top.innerHTML = `<div class="note"><b>최근 친 말 ${nf(RP.asks)}개 가운데 다시 시킨 말처럼 보이는 것이 ${nf(h.length)}개입니다.</b><br>낱말로 찾은 어림이라 빠지거나 잘못 든 것이 있습니다. 뜻이 같은 것끼리 정확히 묶고 규칙으로 만들려면 친 말을 Claude에게 한 번 보내야 합니다.</div>`
       + h.slice(0, 3).map(rpQuote).join('') + (h.length > 3 ? `<details><summary>나머지 ${nf(h.length - 3)}개 보기</summary>${h.slice(3).map(rpQuote).join('')}</details>` : '');
   } else {
-    top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 묶음${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
+    top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지${gs.length > rpOpen().length ? `, 그중 ${nf(gs.length - rpOpen().length)}가지는 규칙으로 넣음` : ''}</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 묶음${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
   }
+  top.innerHTML = oldNote(RP && RP.made) + top.innerHTML;
   $('#rp-list').innerHTML = gs.map((g) => {
     const [cls, txt] = rpState(g);
     const said = g.said.slice().reverse();
@@ -980,7 +1064,7 @@ async function rpPlan(note) {
   $('#rp-msg').textContent = p.ok ? '' : rpFail(p);
   if (!p.ok) return;
   rpOk = !!p.canRun;
-  const why = !p.n ? '보낼 말이 없습니다. 프로젝트를 하나 이상 체크하세요.' : !p.claude ? `${p.claude_error} 그래서 지금은 보낼 수 없습니다.` : note || '';
+  const why = !p.n ? '보낼 말이 없습니다. 프로젝트를 하나 이상 체크하세요.' : !p.claude ? `${p.claude_error} 그래서 지금은 보낼 수 없습니다.` : note || (p.projects.some((x) => rpExclude.includes(x.name)) ? '체크를 끈 프로젝트는 다음에 열어도 뺀 채로 둡니다. 보내려면 체크를 켜세요.' : '');
   $('#rp-note').hidden = !why;
   $('#rp-note').textContent = why;
   $('#rp-rows').innerHTML = [['보내는 것', `내가 Claude Code에 친 말 ${nf(p.n)}개(설명을 더해 약 ${nf(p.chars)}자). Claude Code를 쓸 때와 같은 길로 Claude(Anthropic)에 갑니다`],
@@ -988,7 +1072,7 @@ async function rpPlan(note) {
     ['사용량', `${fmtTok(p.est_tokens)}(어림). Claude를 한 번 부릅니다`], ['받는 것', '되풀이한 말의 묶음과 규칙 한 줄. 파일은 바꾸지 않습니다'],
     ...(p.later ? [['다음에', `너무 많아 오래된 말 ${nf(p.later)}개는 이번에 보내지 않습니다`]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
   $('#rp-projects').innerHTML = p.projects.map((x) => `<li><label><input type="checkbox" data-p="${esc(x.name)}"${rpExclude.includes(x.name) ? '' : ' checked'}> ${esc(x.name)} <span class="muted small">${nf(x.n)}개</span></label></li>`).join('');
-  $$('#rp-projects input').forEach((c) => (c.onchange = () => { rpExclude = $$('#rp-projects input').filter((x) => !x.checked).map((x) => x.dataset.p); rpPlan(); }));
+  $$('#rp-projects input').forEach((c) => (c.onchange = () => { const here = p.projects.map((x) => x.name); rpExclude = rpExclude.filter((x) => !here.includes(x)).concat($$('#rp-projects input').filter((x) => !x.checked).map((x) => x.dataset.p)); keepSet('rpExclude', rpExclude); rpPlan(); }));
   $('#rp-text').textContent = p.text;
   drawLock();
   $('#rp-sheet').hidden = false;
@@ -999,11 +1083,11 @@ async function rpRun() {
   const r = await rpCall('run', null, 'Claude가 뜻이 같은 말을 묶는 중입니다. 몇 분 걸릴 수 있습니다…');
   if (r.planChanged) { await rpPlan('그사이 새로 친 말이 있어 보내지 않았습니다. 바뀐 내용을 다시 확인하세요.'); return; }
   $('#rp-msg').textContent = r.ok ? '묶었습니다.' : `묶지 못했습니다: ${rpFail(r)}`;
-  if (r.ok) { rpExclude = []; rpTake(r); }
+  if (r.ok) rpTake(r);
 }
 $('#rp-plan').onclick = () => rpPlan();
 $('#rp-yes').onclick = rpRun;
-$('#rp-no').onclick = () => { rpExclude = []; closePlan(); };
+$('#rp-no').onclick = closePlan;
 $('#rp-cancel').onclick = () => window.api.diagCancel();
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#rp-sheet').hidden) $('#rp-no').click(); });
 $('#rp-list').addEventListener('click', async (e) => {

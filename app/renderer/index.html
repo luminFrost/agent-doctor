@@ -98,6 +98,7 @@
         <tr data-st="transcripts"><td>대화 기록 읽기</td><td>대기</td></tr>
         <tr data-st="check"><td>규칙·문서·skill·훅 점검</td><td>대기</td></tr>
         <tr data-st="render"><td>해결 계획 만들기</td><td>대기</td></tr>
+        <tr data-st="gain"><td>한 일·잃은 시간·다시 말한 것 모으기</td><td>대기</td></tr>
         <tr data-st="diag"><td>진단서 만들기(결론·개선안)</td><td>대기</td></tr>
       </table>
       <div class="row"><button class="btn" id="scan-start">지금 검사</button> <button class="btn g" id="cancel-btn" disabled>멈추기</button><span class="muted">Claude 설정 파일은 바꾸지 않습니다</span></div>
@@ -133,7 +134,8 @@
       <div class="muted" id="wk-msg" role="status"></div>
       <div id="wk-list"></div>
       <div id="wk-out" hidden><h2>보고 글</h2>
-        <p class="muted small">여기서 고친 뒤 복사하세요. 위에서 넣을 것을 바꾸면 글을 새로 만듭니다. 일한 시간은 넣지 않습니다.</p>
+        <p class="muted small">여기서 고친 뒤 복사하세요. 고친 글은 이 PC의 앱 안에 남습니다. 위에서 체크를 바꾸면 그 줄만 넣거나 뺍니다. 일한 시간은 넣지 않습니다.</p>
+        <div class="note" id="wk-kept" hidden><span id="wk-kept-t"></span><div class="row"><button class="btn g" id="wk-add" hidden>새로 나온 일 글에 넣기</button><button class="btn g" id="wk-reset">고친 것 지우고 새로 만들기</button></div></div>
         <textarea id="wk-text" rows="12" aria-label="보고 글"></textarea>
         <div class="row"><button class="btn" id="wk-copy">글 복사</button></div></div>
       <details id="wk-how"><summary>어떻게 모았나</summary><ul class="small">
@@ -155,7 +157,7 @@
       <details id="gn-keep" hidden><summary>그대로 두기로 한 것</summary><ul id="gn-keep-list"></ul></details>
       <div id="gn-after" hidden><h2>고친 뒤 좋아졌나</h2><div id="gn-changes"></div></div>
       <details id="gn-how"><summary>어떻게 쟀나</summary><ul class="small">
-        <li><b>막힘</b> — 훅이 도구를 막은 때부터 Claude가 같은 일을 다시 부를 때까지입니다. 사람이 끼어들면 거기까지만 셉니다.</li>
+        <li><b>막힘</b> — 훅이 도구를 막은 때부터 Claude가 같은 일을 다시 부르거나 다른 일을 부를 때까지입니다. 사람이 끼어들면 거기까지만 셉니다.</li>
         <li><b>훅 기다림</b> — 훅이 도는 동안입니다. 함께 돈 훅은 한 번만 셉니다.</li>
         <li><b>명령에 막힌 말</b> — 명령이 도는 동안 친 말이, 그 명령이 끝날 때까지 기다린 시간입니다. 뒤에서 도는 명령은 세지 않습니다.</li>
         <li><b>답 다시 쓰기</b> — 답을 끝내려다 훅이 다시 하게 한 때부터 그 답이 끝날 때까지입니다.</li>
@@ -196,8 +198,9 @@
 
     <section class="scr" id="ignore">
       <h2>숨긴 항목</h2>
-      <div class="muted">"다음 검사부터 이 항목 보지 않기"로 고른 것입니다. 개선할 점에 나오지 않고 개수만 보입니다. 되돌리면 다음 검사부터 다시 나옵니다.</div>
+      <div class="muted">"다음 검사부터 이 항목 보지 않기"로 고른 것입니다. 개선할 점에 나오지 않고 개수만 보입니다. 되돌리면 바로 다시 나옵니다. 검사할 때 이미 숨겨져 있던 것은 다음 검사부터 나옵니다.</div>
       <table><thead><tr><th>무엇</th><th>할 일</th><th>넣은 날</th><th></th></tr></thead><tbody id="ign"></tbody></table>
+      <p class="muted" id="ign-etc" hidden></p>
     </section>
 
     <section class="scr" id="settings">
@@ -205,7 +208,7 @@
       <table>
         <tr><th>버전</th><td><span id="upd-ver"></span> <button class="btn g" id="upd-btn">업데이트 확인</button> <button class="btn" id="upd-now" hidden>지금 업데이트</button> <button class="btn g" id="upd-copy" hidden>설치 명령 복사</button> <button class="btn g" id="upd-open" hidden>Release 페이지 열기</button><div class="muted small" id="upd-msg"></div><div class="muted small">누를 때만 GitHub에 최신 버전을 묻습니다. 새 버전이 있으면 "지금 업데이트"를 누르면 받아서 바꾸고 다시 엽니다(검사 기록·설정은 그대로).</div></td></tr>
         <tr><th>동료에게 알리기</th><td><button class="btn g" id="inv-copy">설치 안내 복사</button> <span class="muted" id="inv-msg" role="status"></span><div class="muted small">준비물, 따라 할 순서, 무엇을 읽는지까지 담은 글입니다. 메신저에 그대로 붙여 넣으세요.</div></td></tr>
-        <tr><th>앱이 쓰는 용량</th><td><div id="sz-text" class="muted">재는 중…</div><button class="btn g" id="sz-tidy" hidden>지금 정리</button> <span class="muted" id="sz-msg" role="status"></span><div class="muted small">정리하면 지난 검사의 자세한 파일을 지웁니다. 최근 3번은 그대로 두고, 건수와 앞뒤 비교는 모두 남습니다. 업데이트 때 받은 설치 파일은 저절로 지웁니다.</div></td></tr>
+        <tr><th>앱이 쓰는 용량</th><td><div id="sz-text" class="muted">재는 중…</div><button class="btn g" id="sz-tidy" hidden>지금 정리</button><span class="muted" id="sz-none" hidden>지금은 정리할 것이 없습니다.</span> <span class="muted" id="sz-msg" role="status"></span><div class="muted small">정리하면 지난 검사의 자세한 파일을 지웁니다. 최근 3번은 그대로 두고, 건수와 앞뒤 비교는 모두 남습니다. 업데이트 때 받은 설치 파일은 저절로 지웁니다.</div></td></tr>
         <tr><th>문제·의견</th><td><button class="btn g" id="report-problem">문제 알리기</button><div class="muted small">의견 폼(계정 없이 보냄)이 브라우저로 열립니다. 버전·macOS·마지막 검사 숫자·마지막 오류 줄이 채워지고, 파일 경로·규칙 내용은 들어가지 않습니다. 보내기 전에 폼에서 확인하세요.</div></td></tr>
       </table>
       <details class="adv" id="set-adv">
@@ -249,6 +252,7 @@
 </div></div>
 <div id="tip" role="status" hidden></div>
 <script src="verdict.js"></script>
+<script src="week.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

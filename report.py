@@ -63,6 +63,7 @@ def render(r, report_path='(이 진단서 파일 경로)', share=False, hide_pro
 
     def num(n):
         return format(n, ',') if isinstance(n, int) else str(n)
+    DOC_MAX = ', 가장 많은 세션 %s자' % num(Z['doc_chars_max']) if (Z.get('doc_chars_max') or 0) > (Z.get('doc_chars_median') or 0) else ''   # 폴더마다 달라 가운데 값만으로는 큰 쪽이 가려진다
 
 
     # 출처(누가 만들었나) 분류: 색과 이름을 한곳에서
@@ -657,8 +658,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         rows.append('<tr><td class="mono" title="%s">%s</td><td style="white-space:nowrap"><svg width="200" height="12"><rect width="%.1f" height="12" rx="3" fill="#1b64be"><title>실리는 글</title></rect><rect width="%.1f" height="12" rx="3" fill="#c2410c"><title>"~할 때" 조건부 규칙</title></rect></svg></td><td class="n">%s자</td><td class="n">%s</td><td class="dim">%s</td></tr>' % (
             E(d['path']), E(plabel(d['path'])), 200 * body / mxc, 200 * d['cond_chars'] / mxc, num(body),
             ('%d줄 · %s자' % (d['cond_units'], num(d['cond_chars']))) if d['cond_units'] else '–', ('주석 %s자는 안 실림' % num(d['comment_chars'])) if d.get('comment_chars') else ''))
-    w('<h3 style="margin-top:16px">매번 실리는 문서 %d개 — 합 %s자 <small class="dim">(여러 폴더의 합 — 한 세션은 그 폴더의 것만 읽음, 세션당 중앙값 %s자)</small></h3>' % (
-        len(alw), num(sum(d['chars'] - d.get('comment_chars', 0) for d in alw)), num(Z.get('doc_chars_median') or 0)))
+    w('<h3 style="margin-top:16px">매번 실리는 문서 %d개 — 합 %s자 <small class="dim">(여러 폴더의 합 — 한 세션은 그 폴더의 것만 읽음, 세션당 중앙값 %s자%s)</small></h3>' % (
+        len(alw), num(sum(d['chars'] - d.get('comment_chars', 0) for d in alw)), num(Z.get('doc_chars_median') or 0), DOC_MAX))
     w('<table><tr><th>문서</th><th><span style="color:#1b64be">■</span> 실리는 글 <span style="color:#c2410c">■</span> 그중 "~할 때" 규칙</th><th class="n">실리는 글</th><th class="n">"~할 때" 규칙</th><th></th></tr>%s</table>' % ''.join(rows))
     nl = sorted(d['path'] for d in DOCS if d['load'] == 'not_loaded')
     if nl:
@@ -763,8 +764,8 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     w('<div class="card"><h3>세션마다 Claude에게 뜨는 skill·명령 %d개 — 어디서 오나</h3>%s' % (Z.get('skills_median') or 0, hbars(rows[:9], w=560)))
     if len(rows) > 9:
         w('<div class="dim">그 밖 %d곳 %d개</div>' % (len(rows) - 9, sum(v for _, v, _ in rows[9:])))
-    w('<div class="dim" style="margin-top:8px">세션 시작 목록 기록에서 셈 — 막대는 실린 세션에서의 가운데 값이라, 일부 세션에만 실린 출처는 "n/N 세션"을 붙였습니다(위 개수는 모든 세션의 가운데 값). 목록 글은 약 %s자, 지시 문서(CLAUDE.md 등)는 세션당 %s개·약 %s자.</div></div></div>'
-      % (num(Z.get('skill_chars_median') or 0), Z.get('docs_median') or 0, num(Z.get('doc_chars_median') or 0)))
+    w('<div class="dim" style="margin-top:8px">세션 시작 목록 기록에서 셈 — 막대는 실린 세션에서의 가운데 값이라, 일부 세션에만 실린 출처는 "n/N 세션"을 붙였습니다(위 개수는 모든 세션의 가운데 값). 목록 글은 약 %s자, 지시 문서(CLAUDE.md 등)는 세션당 %s개·약 %s자%s.</div></div></div>'
+      % (num(Z.get('skill_chars_median') or 0), Z.get('docs_median') or 0, num(Z.get('doc_chars_median') or 0), DOC_MAX))
 
     # ── 2. 문제가 된 것
     w('\x00SEC:s2')
@@ -917,7 +918,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     on_disk = sorted(p for p, x in F.items() if x.get('kind') in ('지시 문서',) and p not in S['start_docs'])
     drows = ''.join('<tr><td class="mono" title="%s">%s</td><td>%s</td><td style="white-space:nowrap">%s <span class="dim">%d/%d</span></td><td class="n">%s자</td></tr>' % (
         E(p), E(tail(p, 3)), dkind(p, x['type']), mbar(x['sessions'], NS), x['sessions'], NS, num(x['chars'])) for p, x in docs)
-    w('<details><summary>세션 시작 때 Claude가 자동으로 읽은 지시 문서 %d개 %s %s</summary>' % (len(docs), chip('세션당 %d개 · 약 %s자' % (Z.get('docs_median') or 0, num(Z.get('doc_chars_median') or 0))), chip('디스크에만 있고 안 읽힌 것 %d개' % len(on_disk)) if on_disk else ''))
+    w('<details><summary>세션 시작 때 Claude가 자동으로 읽은 지시 문서 %d개 %s %s</summary>' % (len(docs), chip('세션당 %d개 · 약 %s자%s' % (Z.get('docs_median') or 0, num(Z.get('doc_chars_median') or 0), DOC_MAX)), chip('디스크에만 있고 안 읽힌 것 %d개' % len(on_disk)) if on_disk else ''))
     w('<div class="dim" style="margin:6px 0">CLAUDE.md·규칙·기억 색인 가운데 <b>기록에서 실제로 대화에 들어간 것</b>입니다. 디스크에 있어도 그 폴더에서 세션을 열지 않으면 읽히지 않습니다.</div>')
     w('<table><tr><th>문서</th><th>종류</th><th>읽힌 사람 세션</th><th class="n">크기</th></tr>%s</table>' % drows)
     if on_disk:
@@ -1316,7 +1317,7 @@ print(len(K & found))''' % sorted(keys))))
             YN = lambda v: 138 - 40.0 * ((v - nlo) / ((nhi - nlo) or 1))       # 이름만 줄
             g5 = [txt(0, 14, '%s 몫' % big_name, bold=True, col=INK), txt(0, 90, '이름만 실린 항목', bold=True, col=INK)]   # 글자는 그림 왼쪽 위
             g5.append('<line x1="60" y1="66" x2="%d" y2="66" stroke="%s"/><line x1="60" y1="142" x2="%d" y2="142" stroke="%s"/>' % (CW - 20, GRID, CW - 20, GRID))
-            g5.append('<line x1="60" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-dasharray="4 3"/>' % (YS(share), CW - 20, YS(share), INK) + txt(CW - 20, YS(share) - 4, '대표 값 %d%%' % share, 'end'))
+            g5.append('<line x1="60" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-dasharray="4 3"/>' % (YS(share), CW - 20, YS(share), INK) + txt(CW - 20, 14, '점선: 대표 값 %d%%' % share, 'end'))
             g5.append(txt(54, YS(shi) + 4, '%d%%' % shi, 'end') + txt(54, YS(slo) + 4, '%d%%' % slo, 'end') + txt(54, YN(nhi) + 4, num(nhi), 'end') + txt(54, YN(nlo) + 4, num(nlo), 'end'))
             byday5 = {}
             for d, sh, nn in pts5:

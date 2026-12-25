@@ -71,9 +71,13 @@ function listReports() {
   if (!fs.existsSync(REPORTS)) return [];
   const ids = readJSON(IGNORE, { ids: [] }).ids || [];
   let prev = null;
-  return fs.readdirSync(REPORTS).filter((d) => fs.existsSync(path.join(REPORTS, d, 'plan.json'))).sort().map((d) => {
-    const p = readJSON(path.join(REPORTS, d, 'plan.json'), {}) || {};
-    const change = prev && p.rows && prev.format === p.format ? Verdict.change(prev, p, ids) : null;
+  const rules = ((readJSON(RP_VIEW, null) || {}).groups || []).filter((g) => g && g.added).map((g) => ({ title: g.title, at: g.added }));   // 규칙으로 넣은 말도 고친 것
+  const dirs = fs.readdirSync(REPORTS).filter((d) => fs.existsSync(path.join(REPORTS, d, 'plan.json'))).sort();
+  const plans = dirs.map((d) => readJSON(path.join(REPORTS, d, 'plan.json'), {}) || {});
+  return dirs.map((d, i) => {
+    const p = plans[i];
+    const next = plans.slice(i + 1).find((x) => x.rows);
+    const change = prev && p.rows && prev.format === p.format ? Verdict.change(prev, p, ids, Verdict.rulesBetween(rules, p.now, next && next.now)) : null;
     if (p.rows) prev = p;
     const g = [0, 0, 0, 0, 0];
     (p.rows || []).forEach((r) => { g[r.g] += 1; });
@@ -213,10 +217,11 @@ function cleanPartialDiags() {  // 지난번 반쯤 만든 진단서(meta.json �
 // Claude에게 보내는 분석(사용량이 듦)이 도는 동안 표시를 남긴다: 앱이 도중에 꺼지면 다음에 열 때 끝나지 않았다고 알린다
 const RUNNING = path.join(DATA, 'running.json');
 let stopped = null;   // 지난번에 끝나지 않은 분석 { kind, at }
+let quitting = false;  // 앱을 끄는 중: 엔진도 함께 꺼지므로 표시를 지우지 않는다(끝난 것이 아니다)
 async function whileMarked(kind, fn) {
   stopped = null;
   try { writeJSON(RUNNING, { kind, at: new Date().toISOString() }); } catch { /* 못 남기면 알리지 못할 뿐 */ }
-  try { return await fn(); } finally { fs.rmSync(RUNNING, { force: true }); }
+  try { return await fn(); } finally { if (!quitting) fs.rmSync(RUNNING, { force: true }); }
 }
 function readStopped() {
   const r = readJSON(RUNNING, null);
@@ -801,6 +806,9 @@ async function killtest(outFile) {
   const js = (code) => win.webContents.executeJavaScript(code);
   const clog = process.env.FAKE_CLAUDE_LOG;
   const lines = () => (fs.existsSync(clog) ? fs.readFileSync(clog, 'utf8').split('\n').filter(Boolean) : []);
+  const s0 = Date.now();   // 앞서 분석 도중에 평소처럼 끈 앱이 있으면, 다시 연 이 앱의 홈이 그것을 알리는지(확인은 app_e2e.py)
+  while (!(await js('!!S && !document.querySelector("#h-stop").hidden')) && Date.now() - s0 < 10000) await new Promise((r) => setTimeout(r, 200));
+  fs.writeFileSync(`${outFile}.stop`, await js('document.querySelector("#h-stop").hidden ? "" : document.querySelector("#h-stop").textContent'));
   const n0 = lines().length;
   await js('window.api.diagPlan("review")');
   js('window.api.diagRun("review")');
@@ -858,7 +866,7 @@ async function selftest(outFile) {
     if (hookId) await js(`document.querySelector('#rows .item[data-id="${hookId}"]').click()`);
     await new Promise((r) => setTimeout(r, 300));
     ok('A12', '항목을 누르면 오른쪽에 그 항목의 해결 방법(제목·문제·어디·확인 명령·고치는 방법·그대로 둬도 되는 경우)', await js('(function(){var d=document.querySelector("#detail");return !!d.querySelector(".gt") && d.innerText.includes("자동 실행(hook)") && d.querySelectorAll(".gsec").length>=5 && !!d.querySelector(".gcmd code")})()'));
-    await js('document.querySelector("#detail .gcopy").click()');
+    await js('document.querySelector("#detail .gcmd .gcopy").click()');
     await new Promise((r) => setTimeout(r, 300));
     const cmd0 = await js('document.querySelector("#detail .gcmd code").textContent');
     const clip0 = await clipboard.readText();
@@ -879,7 +887,7 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 300));
     const prm = await js('document.querySelector("#detail .gcopy.p").getAttribute("data-copy")');
     const clip = await clipboard.readText();
-    ok('A06', '"Claude에게 맡기려면"의 복사를 누르면 그 문장이 클립보드에', clip === prm && prm.length > 10, clip.slice(0, 80));
+    ok('A06', '"Claude에게 맡길 말 복사"를 누르면 그 문장이 클립보드에', clip === prm && prm.length > 10, clip.slice(0, 80));
     // AI에게 넘길 지시서: 지금 보는 묶음만, A05에서 숨긴 항목은 빼고 파일로
     const ids = (t) => [...t.matchAll(/^- 번호: `([0-9a-f]{12})`/gm)].map((m) => m[1]).sort();
     const want = (f) => plan.rows.filter((r) => r.id !== hookId && f(r.g)).map((r) => r.id).sort();
@@ -1148,6 +1156,7 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 200));
     const escR14 = (await js('document.querySelector("#dg-plan").hidden')) && !planShown.review;
     const runR14 = await js('window.api.diagRun("review")');
+    await js('planExclude = []; keepSet("planExclude", [])');   // 뺀 문서는 다음에도 빠진 채라 시험이 되돌린다
     ok('B14', '동의 시트: 실측 계획은 시트로 무엇을·실행·사용량(어림)·밖으로·안 바뀜과 "동의하고 실행(N번)", Esc는 닫고 동의도 지움(그 뒤 실행 거절), 내용 분석은 문서마다 체크 — 끄면 계획을 다시 세우고 동의 기록에 뺀 문서가 남음',
       mOk14 && /무엇을/.test(m14[0]) && /실행/.test(m14[0]) && /사용량/.test(m14[0]) && /어림/.test(m14[0]) && /밖으로/.test(m14[0]) && /안 바뀜/.test(m14[0]) && /x 플러그인/.test(m14[0]) && /30만 토큰/.test(m14[0]) && /동의하고 실행\(\d+번\)/.test(m14[1]) && m14[2] === 'fixed' && /보내는 것/.test(rv14) && /받는 것/.test(rv14)
       && esc14 && run14 && run14.ok === false && /계획을 먼저/.test(run14.error || '') && pre14 && escR14 && runR14 && runR14.ok === false && /계획을 먼저/.test(runR14.error || '') && rOk14 && n14 >= 1 && re14 && JSON.stringify(shown14.exclude || []) === JSON.stringify([first14]),
@@ -1432,7 +1441,7 @@ async function selftest(outFile) {
     const shown16 = JSON.stringify((planShown.review || {}).exclude || []);
     ok('D16', '계획을 본 뒤 보낼 문서가 바뀌면 보내지 않고(claude 안 부름) "바뀌어" 안내와 새 계획을 보임 — 사람이 뺀 문서는 새 계획에서도 빠진 채(체크 꺼짐·동의 기록에 남음)', !!qfile && re16 && changed && calls().length === c16 && planB !== planA
       && kept16 === true && shown16 === JSON.stringify([off16]), `${planA.slice(0, 60)} → ${planB.slice(0, 60)} | off ${off16} kept ${kept16} shown ${shown16}`);
-    await js('document.querySelector("#dg-no").click()');
+    await js('document.querySelector("#dg-no").click(); planExclude = []; keepSet("planExclude", []);');   // 뺀 문서는 이제 다음에도 빠진 채라 시험이 되돌린다
     // 문서가 바뀐 뒤 진단서를 다시 만들면 이어 쓴 내용 분석에 화면도 "다시 분석 권함"
     fs.writeFileSync(qfile, fs.readFileSync(qfile, 'utf8').split(((((r2.review || {}).suggestions || [])[0] || { quotes: [{}] }).quotes[0].text) || '\u0000').join('(지운 줄)'));
     await js('document.querySelector("#dg-make").click()');
@@ -1451,6 +1460,7 @@ async function selftest(outFile) {
       const off = await js(`[...document.querySelectorAll("#dg-plan-list input")].filter((x) => !x.checked).map((x) => x.dataset.path)`);
       kept41[name] = !!f && JSON.stringify(off) === JSON.stringify([f]) && JSON.stringify((planShown.review || {}).exclude) === JSON.stringify([f]);
       await js('document.querySelector("#dg-no").click()');
+      await js('planExclude = []; keepSet("planExclude", [])');
     };
     // 동의는 시간이 지나면 사라짐(시험에서는 CA_CONSENT_MS)
     await js('document.querySelector("#dg-r-plan").click()');
@@ -1828,6 +1838,7 @@ if (!firstInstance) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => { if (!firstInstance) return; cleanPartialDiags(); readStopped(); createWindow(); dropCache(); });
 app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { quitting = true; });
 // 앱을 끄면 돌던 진단(claude -p까지)을 끄고 반쯤 만든 진단서를 지운다(사용량이 계속 들지 않게)
 app.on('will-quit', () => {
   shellProcs.forEach((pid) => { try { process.kill(-pid, 'SIGKILL'); } catch { /* 이미 끝남 */ } });  // 묻고 있던 셸도 끈다

@@ -510,7 +510,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']), cap=_listing_cap(listing_series),
                                 per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), chars=_med(v['chars']), tools=_med(v['tools']), sessions=len(v['skills']),
                                                   chars_all=_med(v['chars'] + [0] * max(0, len(per['skills']) - len(v['chars'])))) for k, v in sorted(per_src.items())},
-                                **{k + '_median': _med(per[k]) for k in ('docs', 'doc_chars', 'skills', 'skill_chars', 'agents', 'tools')}))
+                                doc_chars_max=max(per['doc_chars']) if per['doc_chars'] else None, **{k + '_median': _med(per[k]) for k in ('docs', 'doc_chars', 'skills', 'skill_chars', 'agents', 'tools')}))
 
 
 def _listing_cap(series):
