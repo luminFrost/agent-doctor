@@ -32,6 +32,7 @@
       <div class="chg" id="h-change" hidden></div>
       <div class="note old" id="dg-old" hidden><b>진단서를 다시 만들어야 합니다</b><div id="dg-old-t"></div><button class="btn" id="dg-remake">진단서 다시 만들기</button></div>
       <div class="note" id="h-oldver" hidden></div>
+      <div class="note" id="h-stop" hidden><b>지난 분석은 끝나지 않았습니다</b><p id="h-stop-t"></p><button class="btn g" id="h-stop-b">계획부터 다시 보기</button> <button class="btn g" id="h-stop-x">닫기</button></div>
       <div class="note" id="h-since" hidden><b>마지막 검사 뒤 바뀐 것이 있습니다</b><ul id="h-since-l"></ul><button class="btn g" id="h-since-b">다시 검사</button></div>
       <div id="h-gain" hidden><h2>내가 얻는 것</h2>
         <ol class="tl" id="h-wk" hidden aria-label="끝낸 일"></ol>
@@ -108,6 +109,13 @@
           <div class="lhead"><h2>개선할 점</h2><div class="muted small" id="r-when"></div>
             <div class="tabs"><button data-f="all" class="on">전체</button><button data-f="red">조치 필요</button><button data-f="yellow">확인 권장</button><button data-f="gray">참고</button></div><div class="muted small" id="r-ign" hidden></div></div>
           <div id="r-top" class="rtop" hidden></div><div id="rows"></div>
+          <details class="small" id="vs-doctor"><summary>Claude Code의 /doctor와 무엇이 다른가요?</summary><ul>
+            <li><b>/doctor</b> — Claude가 설치 상태, 안 쓰는 플러그인·skill, CLAUDE.md를 살피고, 허락하면 바로 고쳐 줍니다. Claude에게 시키는 일이라 사용량이 듭니다.</li>
+            <li><b>/skill-doctor</b> — skill마다 언제 마지막으로 썼는지 보여 줍니다. 사용량이 들지 않고, 지워진 대화 기록보다 더 오래전 것도 압니다. MCP 도구로만 쓴 플러그인은 안 쓴 것으로 나올 수 있습니다.</li>
+            <li><b>/doctor prompt-audit</b> — 규칙이 오래됐거나, 없는 파일·명령을 가리키거나, 서로 어긋나는지 봅니다. 역시 사용량이 듭니다.</li>
+            <li><b>이 앱</b> — 대화 기록에서 잃은 시간, 되풀이해 말한 것, 이번 주 한 일을 재고, 고친 뒤 정말 나아졌는지 견줍니다. 검사에는 사용량이 들지 않고, 파일을 바꾸지 않습니다.</li>
+            <li>함께 쓰면 좋습니다. 여기서 무엇이 큰지 보고, 고치는 일은 /doctor에 맡길 수 있습니다.</li>
+          </ul></details>
           <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">해결 계획 열기(브라우저)</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI에게 넘길 지시서 만들기</button><span class="muted small" id="ai-scope">전체 탭에서는 조치 필요·확인 권장만 담습니다(참고 제외)</span></div>
         </div>
         <div class="detail">
@@ -196,6 +204,8 @@
       <h2>설정</h2>
       <table>
         <tr><th>버전</th><td><span id="upd-ver"></span> <button class="btn g" id="upd-btn">업데이트 확인</button> <button class="btn" id="upd-now" hidden>지금 업데이트</button> <button class="btn g" id="upd-copy" hidden>설치 명령 복사</button> <button class="btn g" id="upd-open" hidden>Release 페이지 열기</button><div class="muted small" id="upd-msg"></div><div class="muted small">누를 때만 GitHub에 최신 버전을 묻습니다. 새 버전이 있으면 "지금 업데이트"를 누르면 받아서 바꾸고 다시 엽니다(검사 기록·설정은 그대로).</div></td></tr>
+        <tr><th>동료에게 알리기</th><td><button class="btn g" id="inv-copy">설치 안내 복사</button> <span class="muted" id="inv-msg" role="status"></span><div class="muted small">준비물, 따라 할 순서, 무엇을 읽는지까지 담은 글입니다. 메신저에 그대로 붙여 넣으세요.</div></td></tr>
+        <tr><th>앱이 쓰는 용량</th><td><div id="sz-text" class="muted">재는 중…</div><button class="btn g" id="sz-tidy" hidden>지금 정리</button> <span class="muted" id="sz-msg" role="status"></span><div class="muted small">정리하면 지난 검사의 자세한 파일을 지웁니다. 최근 3번은 그대로 두고, 건수와 앞뒤 비교는 모두 남습니다. 업데이트 때 받은 설치 파일은 저절로 지웁니다.</div></td></tr>
         <tr><th>문제·의견</th><td><button class="btn g" id="report-problem">문제 알리기</button><div class="muted small">의견 폼(계정 없이 보냄)이 브라우저로 열립니다. 버전·macOS·마지막 검사 숫자·마지막 오류 줄이 채워지고, 파일 경로·규칙 내용은 들어가지 않습니다. 보내기 전에 폼에서 확인하세요.</div></td></tr>
       </table>
       <details class="adv" id="set-adv">

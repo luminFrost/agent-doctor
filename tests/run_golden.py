@@ -669,6 +669,9 @@ def main():
     shutil.rmtree(hd)
     pt_ = {p['name']: p for p in plan.get('plugtable') or []}
     results.append(('U93', '안내', 'metric', '플러그인 표: 깐 것 모두, 설치 이름·켜짐·부른 횟수', set(pt_) == {'plug-mcp', 'plug-dead', 'plug-hook', 'plug-off'} and not pt_['plug-off']['on'] and pt_['plug-dead']['id'] == 'plug-dead@m' and pt_['plug-dead']['on'] and pt_['plug-dead']['used'] == 0 and pt_['plug-hook']['hooks'] == 1 and pt_['plug-mcp']['used'] > 0, pt_))
+    of_ = [(r['kind'], (re.search(r'<h3>Claude Code의 (/[^<]*?)로도', r['guide_html']) or [None, None])[1], r) for r in prow0]
+    results.append(('U95', '안내', 'metric', 'Claude Code의 같은 점검 안내: 플러그인은 /skill-doctor, 규칙이 없는 파일·명령을 가리키면 prompt-audit, 규칙이 아닌 문서·훅·겹침에는 붙이지 않음',
+                    all(o == '/skill-doctor' and '사용량은 들지 않습니다' in r['guide_html'] for k, o, r in of_ if k == 'plugin') and any(k == 'plugin' for k, o, r in of_) and any(o == '/doctor prompt-audit' for k, o, r in of_ if k == 'missing') and all((o == '/doctor prompt-audit') == r['title'].startswith('규칙') for k, o, r in of_ if k == 'missing') and len({o for k, o, r in of_ if k == 'missing'}) == 2 and all(o is None for k, o, r in of_ if k not in ('plugin', 'synced', 'long', 'missing')), sorted({(k, str(o)) for k, o, r in of_})))
     results.append(('U80', '안내', 'metric', '플러그인 항목에 끄기·되돌리기 명령(설치 이름 그대로, 계정 범위)이 안내와 지시서에 있음',
                     bool(pl_) and all([c['cmd'] for c in r['cmds']] == [f'claude plugin {x} {r["k"].split(" ", 1)[1]}@m --scope user' for x in ('disable', 'enable')] and all(html.escape(c['cmd']) in r['guide_html'] for c in r['cmds']) for r in pl_), [r.get('cmds') for r in pl_]))
     asks_ = [(r, html.unescape(re.search(r'<code class="wrap">(.*?)</code>', r['guide_html'], re.S).group(1))) for r in prow0]

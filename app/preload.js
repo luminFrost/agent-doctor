@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('api', {
   diagShare: (op) => ipcRenderer.invoke('diag-share', op),
   diagPlanClear: () => ipcRenderer.invoke('diag-plan-clear'),
   since: () => ipcRenderer.invoke('since'),
+  stopped: (op) => ipcRenderer.invoke('stopped', op),
+  storage: (op) => ipcRenderer.invoke('storage', op),
   workView: () => ipcRenderer.invoke('work-view'),
   work: () => ipcRenderer.invoke('work'),
   gainsView: () => ipcRenderer.invoke('gains-view'),

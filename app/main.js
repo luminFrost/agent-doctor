@@ -1,10 +1,11 @@
 // AI 설정 진단 앱 — 창, 점검 엔진(파이썬) 실행, 숨긴 항목·기록·설정 파일을 다룬다.
 // 엔진은 파일을 바꾸지 않는다. 앱도 사용자의 프로젝트 파일은 바꾸지 않는다(열기·복사만).
-const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
 const Since = require('./since.js');
+const Tidy = require('./tidy.js');
 const Verdict = require('./renderer/verdict.js');  // 결론·전후 비교는 화면과 같은 것을 쓴다
 
 if (process.env.CA_DATA_DIR) app.setPath('userData', process.env.CA_DATA_DIR);  // 시험: 사람이 쓰는 앱과 자물쇠(앱 하나만)·저장소를 나누어
@@ -29,6 +30,7 @@ let child = null;
 let spawnCount = 0;  // 앱 시험: 엔진을 몇 번 띄웠는지
 // 업데이트 확인: 사람이 누를 때만 GitHub 최신 Release를 묻는다. 새 버전이면 설치 명령(터미널 한 줄, install-app.sh)을 복사하게 한다(앱이 직접 받거나 바꿔 깔지 않는다)
 const REPO = String(require('./package.json').repository || '').replace(/^github:/, '');  // luminFrost/agent-doctor
+const HOME_URL = `https://github.com/${REPO}`;
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const isReleasePage = (u) => String(u || '').startsWith(`https://github.com/${REPO}/releases/`);
@@ -85,6 +87,8 @@ function state() {
   return {
     python: findPython(),
     version: app.getVersion(),
+    installCmd: require('./package.json').installCommand,
+    homeUrl: HOME_URL,
     reports,
     plan: last ? planOf(path.join(REPORTS, last.dir)) : null,
     change: last ? last.change : null,
@@ -206,6 +210,30 @@ function killDiag() {
 function cleanPartialDiags() {  // 지난번 반쯤 만든 진단서(meta.json 없음)를 지운다
   try { fs.readdirSync(DIAGS).forEach((d) => { if (!fs.existsSync(path.join(DIAGS, d, 'meta.json'))) fs.rmSync(path.join(DIAGS, d), { recursive: true, force: true }); }); } catch { /* 폴더 없음 */ }
 }
+// Claude에게 보내는 분석(사용량이 듦)이 도는 동안 표시를 남긴다: 앱이 도중에 꺼지면 다음에 열 때 끝나지 않았다고 알린다
+const RUNNING = path.join(DATA, 'running.json');
+let stopped = null;   // 지난번에 끝나지 않은 분석 { kind, at }
+async function whileMarked(kind, fn) {
+  stopped = null;
+  try { writeJSON(RUNNING, { kind, at: new Date().toISOString() }); } catch { /* 못 남기면 알리지 못할 뿐 */ }
+  try { return await fn(); } finally { fs.rmSync(RUNNING, { force: true }); }
+}
+function readStopped() {
+  const r = readJSON(RUNNING, null);
+  stopped = r && ['measure', 'review', 'repeats'].includes(r.kind) ? { kind: r.kind, at: String(r.at || '') } : null;
+}
+ipcMain.handle('stopped', (_e, op) => { if (op === 'close' && stopped) { stopped = null; fs.rmSync(RUNNING, { force: true }); } return stopped; });
+// 앱이 쓰는 용량: 재기 · 정리(지난 검사의 자세한 파일만)
+const storage = async () => ({ ...Tidy.usage(REPORTS, DIAGS), cache: await session.defaultSession.getCacheSize() });
+ipcMain.handle('storage', async (_e, op) => {
+  if (op !== 'tidy') return { ok: true, ...(await storage()) };
+  if (child || diagLock || updating) return { ok: false, busy: true };
+  const failed = Tidy.tidy(REPORTS);
+  await session.defaultSession.clearCache();
+  return { ok: !failed, failed, ...(await storage()) };
+});
+const CACHE_MAX = 20 * 1024 * 1024;   // 이보다 크면 업데이트 때 받은 설치 파일이 남은 것
+const dropCache = async () => { try { if (await session.defaultSession.getCacheSize() > CACHE_MAX) await session.defaultSession.clearCache(); } catch { /* 다음에 열 때 다시 */ } };
 const KEEP_DIAGS = 10;
 function pruneDiags() {  // 최근 10개만 남긴다(앱 데이터 폴더가 끝없이 쌓이지 않게)
   try { fs.readdirSync(DIAGS).sort().slice(0, -KEEP_DIAGS).forEach((d) => fs.rmSync(path.join(DIAGS, d), { recursive: true, force: true })); } catch { /* 폴더 없음 */ }
@@ -296,7 +324,7 @@ ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
   };
   const env = await engineEnv();
   if (diagCancelled) return fail({ code: -1, err: '' });  // 셸을 기다리는 동안 멈춤
-  const r1 = await runPy(args, env);
+  const r1 = kind === 'base' ? await runPy(args, env) : await whileMarked(kind, () => runPy(args, env));
   if (r1.code !== 0 || diagCancelled) return fail(r1);
   let planNow = null, planScan = null;   // 어느 검사와 함께 만든 진단서인지(검사만 새로 하면 화면이 옛 진단서를 섞지 않게)
   const st = state();   // 진단서가 홈과 같은 결론을 내도록 마지막 검사의 건수와 전후 한 줄을 건넨다(플러그인 이름과 건수만 — 공유용에도 쓰이므로 파일 이름·경로·프로젝트 이름은 넣지 않음)
@@ -368,7 +396,7 @@ ipcMain.handle('repeats', withLock(async (_e, op, arg) => {
   fs.mkdirSync(DATA, { recursive: true });
   const env = await engineEnv();
   if (diagCancelled) return { ok: false, cancelled: true };
-  const r = await runPy(args, env);
+  const r = op === 'run' ? await whileMarked('repeats', () => runPy(args, env)) : await runPy(args, env);
   if (diagCancelled) return { ok: false, cancelled: true };
   if (r.code !== 0) return { ok: false, planChanged: r.code === 3, error: errLine(r.err, r.code) };
   let v;
@@ -486,7 +514,7 @@ async function doUpdate() {
     if (!a) throw new Error('최신 Release에 Apple Silicon 설치 파일이 없습니다');
     const want = String(a.digest || '').replace(/^sha256:/, '');
     if (!/^[0-9a-f]{64}$/.test(want)) throw new Error('Release에 설치 파일의 지문(sha256)이 없어 받은 파일을 확인할 수 없습니다');
-    const r = await net.fetch(a.browser_download_url);
+    const r = await net.fetch(a.browser_download_url, { cache: 'no-store' });   // 받은 설치 파일이 앱 캐시에 쌓이지 않게
     if (!r.ok || !r.body) throw new Error(`설치 파일을 받지 못했습니다(HTTP ${r.status})`);
     const total = Number(r.headers.get('content-length')) || a.size || 0;
     const file = path.join(tmp, 'app.dmg');
@@ -576,6 +604,7 @@ ipcMain.handle('since', () => {
   const was = last && readJSON(path.join(REPORTS, last.dir, 'since.json'), null);
   return was && Array.isArray(was.files) ? Since.diff(was, homeDir()) : [];
 });
+let scanOut = '';   // 지금(또는 마지막) 검사의 결과 폴더
 ipcMain.handle('scan', () => new Promise((resolve) => {
   if (child || diagLock) return resolve({ ok: false, busy: true });  // 검사·진단은 한 번에 하나
   if (updating) return resolve({ ok: false, error: '업데이트 중에는 검사하지 않습니다' });
@@ -583,6 +612,7 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   if (!py) return resolve({ ok: false, error: 'python3를 찾지 못했습니다' });
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   const out = path.join(REPORTS, stamp);
+  scanOut = out;
   fs.mkdirSync(REPORTS, { recursive: true });
   if (!fs.existsSync(CONFIG)) writeJSON(CONFIG, { checks: { vague: { enabled: false } }, targets_include: [], targets_exclude: [] });
   const args = ['-B', ENGINE, '--out', out, '--progress-json', '--config', CONFIG, '--ignore', IGNORE];  // -B: 묶은 앱 안에 캐시 파일(__pycache__)을 쓰지 않게
@@ -612,6 +642,7 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
       try { writeJSON(path.join(out, 'since.json'), Since.snap((readJSON(path.join(out, 'plan.json'), {}) || {}).watch || [], homeDir())); } catch { /* 못 남기면 "바뀐 것"만 안 보인다 */ }
       return resolve({ ok: true, dir: out });
     }
+    try { fs.rmSync(out, { recursive: true, force: true }); } catch { /* 남으면 설정의 "지금 정리"가 지운다 */ }   // 만들다 만 결과
     if (cancelled) return resolve({ ok: false, cancelled: true });
     try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(ERR_FILE, `${new Date().toISOString()} 엔진 종료 코드 ${code}\n${err}`); } catch { /* 기록 못 해도 화면에는 보인다 */ }
     const line = err.split('\n').find((l) => l.startsWith('오류:')) || err.trim().split('\n').pop() || `엔진 종료 코드 ${code}`;
@@ -924,8 +955,8 @@ async function selftest(outFile) {
       var top=[...s.querySelectorAll(":scope > table th")].map(t=>t.textContent.trim());
       return JSON.stringify({open:adv.open,top:top,inAdv:!!adv.querySelector("#set-vague")&&!!adv.querySelector("#inc-add")&&!!adv.querySelector("#exc-add"),ta:s.querySelectorAll("textarea").length,save:!!s.querySelector("#set-save"),vis:adv.querySelector("#inc-add").checkVisibility()})})()`);
     const lay = setLay.startsWith('{') ? JSON.parse(setLay) : {};
-    ok('A38', '설정 첫 화면은 판·업데이트와 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
-      lay.open === false && JSON.stringify(lay.top) === JSON.stringify(['버전', '문제·의견']) && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
+    ok('A38', '설정 첫 화면은 버전·업데이트, 동료에게 알리기, 용량, 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
+      lay.open === false && lay.top.join('|') === '버전|동료에게 알리기|앱이 쓰는 용량|문제·의견' && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
     await js('document.querySelector("#set-adv").open = true; document.querySelector("#set-vague").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '고급의 "모호한 표현 점검"을 켜면 저장 버튼 없이 바로 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
@@ -996,10 +1027,11 @@ async function selftest(outFile) {
     // 멈추기: "엔진 종료 코드 null" 같은 말이 아니라 "멈췄습니다"
     await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
     const running = await wait('/읽는 중|점검하는 중/.test(document.querySelector("#s-msg").textContent)', 10000, 20);  // 엔진이 실제로 도는 중일 때 누른다
+    fs.mkdirSync(path.join(scanOut, 'files'), { recursive: true }); fs.writeFileSync(path.join(scanOut, 'files', 'half.html'), 'x');   // 만들다 만 결과가 있는 때
     await js('document.querySelector("#cancel-btn").click()');
     await wait('/멈췄|하지 못했/.test(document.querySelector("#s-msg").textContent)', 30000);
     const cmsg = await js('document.querySelector("#s-msg").textContent');
-    ok('A18', '검사 중 "멈추기" → "검사를 멈췄습니다"(오류처럼 보이지 않음)', running && cmsg.includes('멈췄습니다') && !/null|종료 코드/.test(cmsg), `${running ? '' : '엔진이 도는 것을 못 봄 '}${cmsg}`);
+    ok('A18', '검사 중 "멈추기" → "검사를 멈췄습니다"(오류처럼 보이지 않음), 만들다 만 결과 폴더는 남지 않음', running && !fs.existsSync(scanOut) && listReports().length > 0 && cmsg.includes('멈췄습니다') && !/null|종료 코드/.test(cmsg), `${running ? '' : '엔진이 도는 것을 못 봄 '}${cmsg}`);
     // 검사 실패: 원인 문장이 화면에, 전문은 오류 기록 파일에
     const ERR = path.join(DATA, 'last-error.txt');
     try { fs.rmSync(ERR); } catch { /* 없으면 그만 */ }
@@ -1662,6 +1694,26 @@ async function selftest(outFile) {
     if (wS) fs.writeFileSync(wS.path, rawS);
     const backS = await js('window.api.since()');
     ok('E08', '검사 뒤 규칙 파일을 고치면 홈이 그 파일이 바뀌었다고 알리고, 되돌리면 그 파일은 빠짐', !!wS && sinceS.includes(wS.name) && !backS.some((x) => x.t === 'edit' && x.name === wS.name), `${wS && wS.name} | ${sinceS} | ${JSON.stringify(backS)}`);
+    // 끝나지 않은 분석: 표시가 남아 있으면 홈이 알리고, 닫으면 표시도 사라짐. 분석이 끝난 뒤에는 표시가 없음
+    const left0 = fs.existsSync(RUNNING);
+    writeJSON(RUNNING, { kind: 'review', at: '2026-12-01T06:00:00Z' }); readStopped();
+    await js('load().then(() => go("home"))');
+    const st10 = await js('document.querySelector("#h-stop").hidden ? "" : document.querySelector("#h-stop").textContent');
+    await js('document.querySelector("#h-stop-x").click()');
+    await wait('document.querySelector("#h-stop").hidden', 5000);
+    ok('E10', '앱이 도중에 꺼진 분석을 다음에 열 때 알리고, 닫으면 사라짐. 끝난 분석은 표시를 남기지 않음', !left0 && /내용 분석/.test(st10) && /끝나지 않았습니다/.test(st10) && !fs.existsSync(RUNNING), `${left0} | ${st10}`);
+    // 용량: 설정에 나오고, 정리하면 최근 셋만 자세히 남고 지난 검사 수는 그대로
+    const n11 = listReports().length;
+    ['2020-01-01-00-00-01', '2020-01-01-00-00-02', '2020-01-01-00-00-03'].forEach((d) => { fs.mkdirSync(path.join(REPORTS, d, 'files'), { recursive: true }); writeJSON(path.join(REPORTS, d, 'plan.json'), { now: '2020-01-01T00:00', rows: [] }); fs.writeFileSync(path.join(REPORTS, d, 'files', 'a.html'), 'x'.repeat(3e6)); });
+    await js('go("settings")'); await wait('/MB/.test(document.querySelector("#sz-text").textContent)', 5000);
+    const sz11 = await js('document.querySelector("#sz-text").textContent');
+    await js('document.querySelector("#sz-tidy").click()'); await wait('/정리했습니다/.test(document.querySelector("#sz-msg").textContent)', 8000);
+    const full11 = fs.readdirSync(REPORTS).filter((d) => fs.existsSync(path.join(REPORTS, d, 'index.html')) || fs.existsSync(path.join(REPORTS, d, 'files'))).length;
+    ok('E11', '설정에 앱이 쓰는 용량이 나오고, 지금 정리를 누르면 최근 셋만 자세히 남으며 지난 검사 수는 그대로', /MB/.test(sz11) && full11 === 3 && listReports().length === n11 + 3 && !!state().plan, `${sz11} | ${full11} | ${n11}→${listReports().length}`);
+    ['2020-01-01-00-00-01', '2020-01-01-00-00-02', '2020-01-01-00-00-03'].forEach((d) => fs.rmSync(path.join(REPORTS, d), { recursive: true, force: true }));   // 이 시험이 만든 것만
+    await js('document.querySelector("#inv-copy").click()'); await wait('/복사했습니다/.test(document.querySelector("#inv-msg").textContent)', 5000);
+    const inv12 = await clipboard.readText();
+    ok('E12', '동료에게 보낼 설치 안내에 README와 같은 설치 명령이 들어 있음', inv12.includes(require('./package.json').installCommand) && /Apple/.test(inv12), inv12.slice(0, 200));
     // 플러그인 화면: 검사 결과의 것이 모두 나옴. 추이: 잰 것이 있으면 오류 없이 그려짐
     const pE9 = await js(`(() => { go('plugs'); const c = [...document.querySelectorAll('#pl-list .pg h3')].map((e) => e.textContent); const t = document.querySelector('#pl-list').textContent; go('history'); const r = { c, n: (S.plan.plugtable || []).length, bad: /undefined|NaN|null/.test(t + document.querySelector('#tr').textContent), tr: document.querySelector('#tr').hidden }; go('home'); return r; })()`);
     ok('E09', '플러그인 화면에 깔아 둔 것이 모두 나오고, 추이와 함께 빈 값(undefined·NaN)이 보이지 않음', pE9.n > 0 && pE9.c.length === pE9.n && !pE9.bad, JSON.stringify(pE9));
@@ -1774,7 +1826,7 @@ async function shots0(dir) {
 const firstInstance = app.requestSingleInstanceLock();
 if (!firstInstance) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { if (!firstInstance) return; cleanPartialDiags(); createWindow(); });
+app.whenReady().then(() => { if (!firstInstance) return; cleanPartialDiags(); readStopped(); createWindow(); dropCache(); });
 app.on('window-all-closed', () => app.quit());
 // 앱을 끄면 돌던 진단(claude -p까지)을 끄고 반쯤 만든 진단서를 지운다(사용량이 계속 들지 않게)
 app.on('will-quit', () => {
