@@ -116,6 +116,12 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U19', '알림을 누르면 결과로, 열려 있던 해결 방법은 새 결과로 다시 그려짐', document.querySelector('#result').classList.contains('on') && tx('#detail').includes('새 안내') && !vis('#note2'), tx('#detail'));
     progress({ stage: 'done' }); const t20 = [...document.querySelectorAll('#scan tr[data-st]')].map((x) => x.lastElementChild.textContent);
     ok('U20', '검사가 끝났다는 소식이 오면 앞 네 단계는 "끝남"(대기로 돌아가지 않음)', t20.slice(0, 4).every((x) => x.includes('끝남')), t20);
+    // 앱 시험(0.8.1)에서 나온 것
+    base.state = async () => ({ python: '/p', version: '0.8.1', plan: P([R(1, 0)]), lastDir: '/r', diag: D({}), reports: [], config: {}, ignore: { ids: [], items: [] } });
+    await load(); const a21 = dis('#cancel-btn'); dgBusy(true, '만드는 중'); const b21 = dis('#cancel-btn'); dgBusy(false); const c21 = dis('#cancel-btn');
+    ok('U21', '검사 화면의 멈추기는 진단서만 만드는 중에도 눌리고, 아무것도 안 돌 때만 잠김', a21 && !b21 && c21, [a21, b21, c21]);
+    await show({ ...P([R(1, 0)]), format: undefined }, {});
+    ok('U22', '예전 버전 결과면 홈 결론 배지가 빈칸이 아니라 "다시 검사 필요"', vis('#dg-badge') && /다시 검사/.test(tx('#dg-badge')) && tx('#h-text').length > 0, [tx('#dg-badge'), tx('#h-text')]);
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -144,7 +150,7 @@ def main():
         print('%s %s %s%s' % ('통과' if x['ok'] else '실패', x['id'], x['desc'], '' if x['ok'] else ' | ' + x['note'][:400]))
     n = sum(x['ok'] for x in rs)
     print('%d/%d 통과' % (n, len(rs)))
-    return 0 if n == len(rs) >= 19 else 1
+    return 0 if n == len(rs) >= 23 else 1
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const PLAN_FORMAT = 1;  // 엔진의 결과 형식 번호(agent_doctor.py PLAN_FORMAT)와 같아야 화면이 읽는다
+const PLAN_FORMAT = window.Verdict.PLAN_FORMAT;  // 엔진의 결과 형식 번호(agent_doctor.py PLAN_FORMAT)와 같아야 화면이 읽는다
 const OLD_MSG = '다른 버전에서 만든 검사 결과라 보여 줄 수 없습니다. "지금 검사"로 다시 검사하세요.';
 const SEV = (g) => (g === 0 ? 'red' : g <= 2 ? 'yellow' : 'gray');
 const SEV_TXT = { red: ['r', '조치 필요'], yellow: ['y', '확인 권장'], gray: ['g', '참고'] };
@@ -91,7 +91,7 @@ function renderHome() {
 
 const ignoredIds = () => (S.ignore && S.ignore.ids) || [];
 const shown = (rows) => rows.filter((r) => !ignoredIds().includes(r.id));   // 방금 숨긴 것은 건수와 결론에서도 바로 뺀다
-const verdictNow = () => (S && S.plan ? window.Verdict.verdict(S.plan, S.diag, ignoredIds()) : null);
+const verdictNow = () => (S && S.plan ? window.Verdict.verdict(S.plan, S.diag, ignoredIds()) : S && S.oldPlan ? { level: 'none', badge: '다시 검사 필요', text: '마지막 결과가 예전 버전에서 만든 것이라 지금 결론을 낼 수 없습니다. 다시 검사하면 나옵니다.', todo: [{ t: '다시 검사하기' }], red: 0, yellow: 0, gray: 0, unread: 0 } : null);
 // 지난 검사와 견준 말(main.js가 두 결과로 계산) — 글만 만든다
 const changeText = (c) => (c ? `지난 검사(${fmtNow(c.from)})보다: ${c.text}` : '');
 
@@ -332,15 +332,15 @@ const LOCK_BTNS = ['#scan-btn', '#rescan', '#h-rescan', '#scan-start', '#dg-make
 let locked = false;
 let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
 function drawLock() {
+  $('#cancel-btn').disabled = !locked;   // 멈추기는 검사나 진단서 만들기가 도는 동안만
   LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#h-rescan' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk); });
 }
 function lockBtns(on) { locked = on; drawLock(); }
 async function scan() {
   lockBtns(true);
   closePlan();  // 열어 둔 계획은 닫고 동의도 지운다(검사 중에 체크를 바꿔 화면과 다른 동의로 보내지 않게)
-  $('#cancel-btn').disabled = false;   // 멈추기는 검사가 도는 동안만
   $('#s-done').hidden = true;
-  try { await scanSteps(); } finally { lockBtns(false); $('#cancel-btn').disabled = true; }  // 오류가 나도 단추가 잠긴 채 남지 않게
+  try { await scanSteps(); } finally { lockBtns(false); }  // 오류가 나도 단추가 잠긴 채 남지 않게
 }
 async function scanSteps() {
   go('scan');

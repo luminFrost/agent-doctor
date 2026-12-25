@@ -67,6 +67,7 @@
     return { text: parts.join(' · ') || '변화 없음', better: off.length > 0 || b.length < a.length, off, on, from: prev.now };
   }
 
+  root.PLAN_FORMAT = 1;   // 엔진(agent_doctor.py PLAN_FORMAT)과 같아야 함
   root.verdict = verdict;
   root.change = change;
 }(typeof module !== 'undefined' && module.exports ? module.exports : (window.Verdict = {})));

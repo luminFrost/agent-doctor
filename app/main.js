@@ -287,7 +287,7 @@ ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
   const r1 = await runPy(args, env);
   if (r1.code !== 0 || diagCancelled) return fail(r1);
   const st = state();   // 진단서가 홈과 같은 결론을 내도록 마지막 검사의 건수와 전후 한 줄을 건넨다(플러그인 이름과 건수만 — 공유용에도 쓰이므로 파일 이름·경로·프로젝트 이름은 넣지 않음)
-  if (st.plan && st.plan.rows) {
+  if (st.plan && st.plan.rows && st.plan.format === Verdict.PLAN_FORMAT) {   // 예전 버전 결과의 건수는 넘기지 않음
     const v = Verdict.verdict(st.plan, null, st.ignore.ids);
     writeJSON(path.join(dir, 'app.json'), { red: v.red, yellow: v.yellow, unread: v.unread, change: st.change ? st.change.text : '', change_from: st.change ? st.change.from : '', better: !!(st.change && st.change.better) });
   }
@@ -1211,6 +1211,10 @@ async function selftest(outFile) {
     writeJSON(mp12, Object.assign({}, meta12, { summary: sm12 }));
     await js('load()');
     await new Promise((r) => setTimeout(r, 300));
+    ['9999-old-format', '9998-no-records'].forEach((d) => { if (fs.existsSync(path.join(REPORTS, d))) fs.renameSync(path.join(REPORTS, d), path.join(DATA, d)); });   // 합친 결론을 보려면 지금 형식 결과가 최근이어야 함(옛 결과가 최근일 때는 바로 위에서 봄)
+    const old12 = await js('document.querySelector("#dg-badge").textContent');
+    await js('load()');
+    await new Promise((r) => setTimeout(r, 300));
     const h12 = await js(`(() => { const home = document.querySelector('#home'); const first = [...home.children].find((e) => e.offsetParent !== null);
       const d = document.querySelector('#diag'); const q = (x) => [...d.querySelectorAll(x)];
       return { first: first && first.id, title: (d.querySelector('h3') || {}).textContent || '', badge: (d.querySelector('#dg-badge') || {}).textContent || '', one: (d.querySelector('#dg-one') || {}).textContent || '',
@@ -1218,10 +1222,11 @@ async function selftest(outFile) {
         share: !!document.querySelector('#h-share') && document.querySelector('#h-share').offsetParent !== null, extraClosed: !!document.querySelector('#dg-extra') && !document.querySelector('#dg-extra').open }; })()`);
     const s12 = state();
     const v12 = Verdict.verdict(s12.plan, s12.diag, s12.ignore.ids);   // 전제: 이 가짜 PC에는 조치 필요가 있어 진단서 할 일보다 많아야 함
+    ok('B12a', '최근 결과가 예전 버전이면 홈 배지는 "다시 검사 필요"(빈칸 아님)', old12.includes('다시 검사 필요'), old12);
     ok('B12', '검사 뒤 홈 맨 위는 "오늘의 결론" 한 장: 배지(검사 결과와 합친 결론 하나, 아래 카드에는 판정 그림 없음)·결론·효과 줄(진단서와 같은 줄)·할 일·진단서 열기·공유하기, 사용량이 드는 추가 분석은 접힌 칸',
       h12.first === 'diag' && /오늘의 결론/.test(h12.title) && h12.badge.includes(v12.badge) && v12.badge.length > 0 && !(await js('document.querySelector("#shield").offsetParent !== null')) && h12.one === sm12.one && h12.eff.length === (sm12.eff || []).length && h12.eff.length >= 2
       && (sm12.eff || []).every((e, i) => h12.eff[i] && h12.eff[i].includes(e.k) && h12.eff[i].includes(e.v)) && h12.todo === v12.todo.length && v12.todo.length > (sm12.todo || []).length && h12.open && h12.share && h12.extraClosed,
-      JSON.stringify({ h12, effN: (sm12.eff || []).length, badge: sm12.badge }).slice(0, 500));
+      JSON.stringify({ v12: [v12.badge, v12.todo.length, (sm12.todo || []).length], h12, effN: (sm12.eff || []).length, badge: sm12.badge }).slice(0, 500));
     writeJSON(mp12, meta12);
     await js('load()');
     lastOpened = '';
