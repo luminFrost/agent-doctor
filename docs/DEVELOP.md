@@ -29,7 +29,7 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 | 점검 | 구분 | 바꿀 수 있는 것 |
 |---|---|---|
 | 쓰지 않음 | **필수**(끌 수 없음) | `min_sessions`·`min_replies`(근거가 이보다 적으면 판정하지 않음) |
-| 중복 | **필수** | `threshold`(같다고 볼 비율, 기본 0.6), `min_chars`(비교할 최소 글자, 기본 25), `min_same`(글자가 똑같은 규칙 줄은 이보다 짧지 않으면 잡음, 기본 10 — 진단서와 같은 기준) |
+| 중복 | **필수** | `threshold`(같다고 볼 비율, 기본 0.6), `min_chars`(비교할 최소 글자, 기본 25), `min_same`(글자가 똑같은 규칙 줄은 이보다 짧지 않으면 잡음, 기본 10), `min_rule`(늘 읽는 규칙 파일의 줄은 이만큼만 길어도 잡음, 기본 6 — 진단서와 같은 기준) |
 | 정확하지 않음 | **필수** | — |
 | 모호함 | 선택, 기본 끔(정밀도 40~60%) | 켜기, `words_add`·`words_remove` |
 | 정리 후보 | 선택 | 끄기, `max_rule_lines`(기본 200), `history_pattern` |

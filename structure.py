@@ -74,6 +74,29 @@ def key_pattern(keys):
     return re.compile(emit(trie) + r'(?![A-Za-z0-9_-])')
 
 
+RULE_SAME_MIN = 6   # 늘 읽는 규칙 파일의 줄은 기호·띄어쓰기를 뺀 글자가 이만큼이면 통째로 같을 때 겹친 것으로 본다
+
+
+def scope_dir(p):
+    """그 지시 문서가 읽히는 폴더: 계정 것은 '' (모든 곳), 프로젝트 것은 그 폴더, 어디서 읽히는지 모르는 문서는 None"""
+    p = os.path.abspath(os.path.expanduser(p)).replace(os.sep, '/')
+    home = os.path.abspath(os.path.expanduser('~')).replace(os.sep, '/')
+    if p.startswith(home + '/.claude/'):
+        return None if p.startswith(home + '/.claude/projects/') else ''
+    if '/.claude/' in p:
+        return p.split('/.claude/')[0]
+    return os.path.dirname(p) if os.path.basename(p) in ('CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md') else None
+
+
+def apart(paths):
+    """같은 규칙이 적힌 파일들이 서로 따로 읽히나: 한 곳에만 남기면 다른 곳에서는 그 규칙을 못 읽게 되면 True.
+    한 파일의 폴더가 나머지를 모두 품으면(계정 공통, 위 폴더) 한 곳에 남겨도 된다. 모르는 문서가 섞이면 False"""
+    ds = {scope_dir(p) for p in paths}
+    if None in ds or len(ds) < 2:
+        return False
+    return not any(all(d == '' or x == d or x.startswith(d + '/') for x in ds) for d in ds)
+
+
 def dup_pairs(gs, threshold, cap=2000, progress=None):
     """거의 같은 줄의 짝 (n, m, 비율) — n < m, n·m 순서. gs: 줄마다 글자 3개 묶음 집합.
     조건(예전과 같음): 너무 흔한 묶음(cap 줄 이상에 나옴)을 뺀 공유 묶음 수가 기준×줄 묶음 수×0.5 이상이고, 묶음 비율(Jaccard)이 기준 이상.

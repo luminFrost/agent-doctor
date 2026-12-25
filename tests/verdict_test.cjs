@@ -67,8 +67,33 @@ const w = v(plan([], { unread: ['~/a.json', '~/b.json'], unread_why: { '~/a.json
 ok('V17', '읽지 못한 파일마다 어디가 왜 깨졌는지와 열 파일을 줌', w.todo.length === 2 && /a\.json — 3번째 줄 근처가 깨짐/.test(w.todo[0].t) && w.todo[0].open === '~/a.json' && w.todo[1].open === '~/b.json', w);
 const at = (days) => V.nextCheck({ now: '2026-12-01T09:00' }, new Date(2026, 11, 1 + days, 9, 0).getTime());
 ok('N01', '다시 열 때를 말하고, 한 달이 지나면 지난 날수와 함께 다시 검사하라고 말함', /플러그인을 새로/.test(at(3).text) && !at(3).due && at(31).due && /31일/.test(at(31).text), [at(3), at(31)]);
-const one = V.reportLine({ now: '2026-12-25T10:00' }, { badge: '고칠 곳이 없습니다' }, { text: 'mega 끔 · 고칠 곳 3건 → 1건' }, { eff: [{ k: '끈 효과', v: '첫 답 전에 읽는 양 −41%', src: '실측' }] });
-ok('N02', '보고용 한 줄: 날짜·결론·지난 검사와 견준 말·효과(출처 포함), 없는 것은 뺌', one === 'Claude Code 점검(2026-12-25): 고칠 곳이 없습니다 / 지난 검사보다: mega 끔 · 고칠 곳 3건 → 1건 / 첫 답 전에 읽는 양 −41%(실측)' && V.reportLine({ now: '2026-12-25T10:00' }, { badge: '끝' }, null, null) === 'Claude Code 점검(2026-12-25): 끝'
-  && !/몫/.test(V.reportLine({ now: '2026-12-25T10:00' }, { badge: '끝' }, null, { eff: [{ k: '사용량', v: '몫 98%', src: '계산' }] })), one);
+// ---- 0.8.3(실사용 후기 3회차)
+const oldD0 = { plan_now: '2026-12-24T09:00', summary: { badge: '검토할 것', todo: [], eff: [] } };
+const PL = { now: '2026-12-25T10:00', ntr: 14, days: 26 };
+const fresh = (o) => ({ plan_now: PL.now, sessions: 14, summary: { days: 15, ...o } });
+const CH = { from: '2026-12-24T09:00', text: 'mega 끔 · 고칠 곳 3건 → 1건' };
+const r1 = V.reportLine(PL, { badge: '고칠 곳이 없습니다', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: '첫 답 전에 읽는 양 −41%', src: '실측' }] }));
+ok('N02', '보고용 글: 근거(기간·세션 수)·결론·한 일·효과·다음 할 일을 줄로 나눔', /최근 15일·사람 세션 14개/.test(r1) && /\n결론: 고칠 곳이 없습니다/.test(r1) && /\n한 일[^\n]*mega 끔 · 고칠 곳 3건 → 1건/.test(r1) && /\n효과: 첫 답 전에 읽는 양 −41%\(실측\)/.test(r1) && /\n다음 할 일: 없음/.test(r1), r1);
+const r2 = V.reportLine(PL, { badge: '정리하면 좋은 것 있음', todo: [{ t: 'mega 끄기' }] }, null, fresh({ big: { name: 'mega' }, eff: [{ k: '사용량', v: '첫 답 전에 읽는 양 −41%', src: '실측' }] }));
+ok('N03', '아직 켜 둔 플러그인의 실측은 한 일이 아니라 예상으로 적음', /\n예상 효과\(아직 켜 둠\): mega 플러그인을 끄면 첫 답 전에 읽는 양 −41%\(실측\)/.test(r2) && !/\n효과:/.test(r2) && !/한 일/.test(r2) && /\n다음 할 일: mega 끄기/.test(r2), r2);
+const okOld = v(plan([], { now: '2026-12-25T10:00' }), oldD0);
+ok('V21', '진단서가 오래됐으면 "이대로 쓰시면 됩니다"라고 하지 않고, 할 일에 다시 만들기가 있음', !/이대로 쓰시면/.test(okOld.text) && okOld.todo.some((t) => /진단서만 다시 만들기/.test(t.t)) && !v(plan([]), diag()).todo.length, okOld);
+const r5 = V.reportLine(PL, { badge: '끝', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: '읽는 양 −41%(실측) · 막힘은 앞으로 사라질 것으로 예상', src: '실측' }] }));
+ok('N06', '실측 표시는 잰 값 옆에만(예상 문장 뒤에 붙지 않음)', /−41%\(실측\) · /.test(r5) && !/예상\(실측\)/.test(r5), r5);
+ok('N05', '끈 뒤 잰 값이 없으면 효과가 아니라 예상 효과', /\n예상 효과\(이제 막 끔\): mega를 껐습니다/.test(V.reportLine(PL, { badge: '끝', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: 'mega를 껐습니다', src: '계산' }] }))), 0);
+ok('N04', '잰 값이 없으면 효과 줄이 없고, 파일 이름은 넣지 않음', !/몫|효과/.test(V.reportLine(PL, { badge: '끝', todo: [] }, null, fresh({ eff: [{ k: '사용량', v: '몫 98%', src: '계산' }] })))
+  && !/a\.json|shop/.test(V.reportLine(PL, v(plan([{ ...row(1, 0), where_short: 'shop · CLAUDE.md 3번째 줄' }], { unread: ['~/shop/a.json'] }), null), null, null)), 0);
+const red = v(plan([{ ...row(1, 0), where_short: 'shop · CLAUDE.md 3번째 줄', fails: 5 }, row(2, 0)]), null);
+ok('V18', '조치 필요면 어느 파일이 몇 번 실패했는지와 나머지 수를 결론에 적음', /shop · CLAUDE\.md 3번째 줄/.test(red.text) && /5번/.test(red.text) && /외 1곳/.test(red.text), red.text);
+const np = plan([row(9, 1, 'plugin')], { now: '2026-12-25T10:00' });
+const oldD = { plan_now: '2026-12-24T09:00', summary: { badge: '크게 정리할 플러그인 없음', todo: ['옛 할 일'], eff: [] } };
+const st1 = v(np, oldD);
+ok('V19', '검사보다 오래된 진단서의 할 일·판정은 새 결론에 섞지 않음', st1.stale && st1.level === 'yel' && !st1.todo.some((t) => /옛 할 일/.test(t.t)) && st1.todo.some((t) => /안 쓰는 플러그인 1개/.test(t.t)), st1);
+ok('V20', '같은 검사로 만든 진단서는 오래됐다고 하지 않음, 검사 번호가 없는 옛 진단서는 만든 시각으로 봄', !V.stale(np, { plan_now: np.now }) && V.stale(np, { at: new Date(2026, 11, 25, 9, 0).toISOString() }) && !V.stale(np, { at: new Date(2026, 11, 25, 10, 0, 30).toISOString() }) && !V.stale(np, null), 0);
+const h0 = plan([row(1, 0), row(2, 0)]), h1 = plan([row(2, 0)], { ignored_ids: [1] });
+const b1 = d(h0, h1, []);
+ok('C18', '그 검사 때 숨긴 것은 나중에 예외에서 되돌려도 고친 것으로 세지 않음', /숨김 1건/.test(b1.text) && !/→/.test(b1.text) && !b1.better && d(h0, h1, []).text === d(h0, h1, [1]).text, b1);
+const b2 = d(plan([dup(1)]), plan([], { ignored_ids: [1] }), []);
+ok('C19', '겹친 줄도 마찬가지', !b2.better && !/묶음 →/.test(b2.text), b2);
 console.log(`${n - bad}/${n} 통과`);
 process.exit(bad ? 1 : 0);

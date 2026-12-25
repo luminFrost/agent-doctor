@@ -286,9 +286,11 @@ ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
   if (diagCancelled) return fail({ code: -1, err: '' });  // 셸을 기다리는 동안 멈춤
   const r1 = await runPy(args, env);
   if (r1.code !== 0 || diagCancelled) return fail(r1);
+  let planNow = null;   // 어느 검사와 함께 만든 진단서인지(검사만 새로 하면 화면이 옛 진단서를 섞지 않게)
   const st = state();   // 진단서가 홈과 같은 결론을 내도록 마지막 검사의 건수와 전후 한 줄을 건넨다(플러그인 이름과 건수만 — 공유용에도 쓰이므로 파일 이름·경로·프로젝트 이름은 넣지 않음)
   if (st.plan && st.plan.rows && st.plan.format === Verdict.PLAN_FORMAT) {   // 예전 버전 결과의 건수는 넘기지 않음
     const v = Verdict.verdict(st.plan, null, st.ignore.ids);
+    planNow = st.plan.now;
     writeJSON(path.join(dir, 'app.json'), { red: v.red, yellow: v.yellow, idle: v.idle, unread: v.unread, change: st.change ? st.change.text : '', change_from: st.change ? st.change.from : '', better: !!(st.change && st.change.better) });
   }
   const r2 = await runPy([DIAG_REPORT, res, html], env);
@@ -296,7 +298,7 @@ ipcMain.handle('diag-run', withLock(async (_e, kind, opts) => {
   const R = readJSON(res, {}) || {};
   const S = R.scan || {};
   const meta = {
-    at: new Date().toISOString(), secs: Math.round((Date.now() - started) / 1000), sessions: S.sessions, days: S.days,
+    at: new Date().toISOString(), plan_now: planNow, secs: Math.round((Date.now() - started) / 1000), sessions: S.sessions, days: S.days,
     measure_at: (R.measure || {}).at || null, review_at: (R.review || {}).at || null, review_error: (R.review || {}).error || null,
     review_n: R.review && Array.isArray(R.review.suggestions) ? R.review.suggestions.length : null,
     review_last_try: (R.review || {}).last_try || null, review_kept: !!(R.review || {}).kept,
@@ -322,7 +324,7 @@ function shareOf() {
   const sh = sm.share || {};
   const f = sh.file && path.join(d.dir, path.basename(sh.file));
   if (!f || !fs.existsSync(f)) return { ok: false, error: '공유용 파일이 없습니다 — "진단서만 다시 만들기"를 누르세요' };
-  return { ok: true, dir: d.dir, path: f, file: path.basename(f), hidden: sh.hidden || {} };
+  return { ok: true, dir: d.dir, path: f, file: path.basename(f), hidden: sh.hidden || {}, at: d.at, stale: Verdict.stale(state().plan, d) };
 }
 ipcMain.handle('diag-share', withLock(async (_e, op) => {
   const s0 = shareOf();
@@ -623,8 +625,10 @@ ipcMain.handle('ai-report', async (_e, { dir, filter }) => {
   // 엔진은 앱 데이터 폴더에 쓰고, 사람이 저장 창에서 고른 자리로는 앱이 옮긴다(다운로드·문서 폴더 접근 허용 창이 python 몫으로 따로 뜨지 않게)
   const tmp = path.join(DATA, `ai-report-${process.pid}.tmp.md`);
   lastReportOut = tmp;
+  const dg = lastDiag();   // 지시서도 진단서와 같은 권고를 하게(지금 검사로 만든 진단서일 때만)
+  const summaryArgs = dg && !Verdict.stale(readJSON(path.join(dir, 'plan.json'), null), dg) ? ['--diag-summary', path.join(dg.dir, 'summary.json')] : [];
   fs.mkdirSync(DATA, { recursive: true });
-  const r = spawnSync(py, ['-B', ENGINE, '--ai-report', dir, '--scope', scope, '--report-out', tmp, '--ignore', IGNORE, '--progress-json'], { env, encoding: 'utf8', timeout: 60000 });
+  const r = spawnSync(py, ['-B', ENGINE, '--ai-report', dir, '--scope', scope, '--report-out', tmp, '--ignore', IGNORE, '--progress-json', ...summaryArgs], { env, encoding: 'utf8', timeout: 60000 });
   try {
     if (r.status !== 0) return { ok: false, error: (r.stderr || '').trim().split('\n').pop() || `엔진 종료 코드 ${r.status}` };
     let out;
@@ -1273,7 +1277,7 @@ async function selftest(outFile) {
     ok('D10', '다시 "진단서 만들기": claude는 더 부르지 않고 지난 내용 분석을 그 시각 그대로(이어 씀 표시) 이어 씀', d3.dir !== d2.dir && calls().length === 1 && (r3.review || {}).at === (r2.review || {}).at && (r3.review || {}).kept === true, `새 폴더 ${d3.dir !== d2.dir} claude ${calls().length} at ${(r3.review || {}).at}/${(r2.review || {}).at} kept ${(r3.review || {}).kept}`);
     await js('document.querySelector("#dg-m-plan").click()');
     await wait('!document.querySelector("#dg-plan").hidden && document.querySelector("#dg-plan-t").textContent.length > 0', 60000);
-    ok('D11', '실측할 플러그인이 없으면(이 가짜 홈) 실측 계획에 그렇게 쓰고 "동의하고 실행"은 잠김', (await js('document.querySelector("#dg-plan-t").textContent')).includes('잴 대상이 없습니다') && await js('document.querySelector("#dg-yes").disabled'), await js('document.querySelector("#dg-plan-t").textContent'));
+    ok('D11', '실측할 플러그인이 없으면(이 가짜 홈) 실측 계획에 그렇게 쓰고 실행 단추 없이 닫기만 있음', (await js('document.querySelector("#dg-plan-t").textContent')).includes('지금은 잴 것이 없습니다') && await js('document.querySelector("#dg-yes").hidden'), await js('document.querySelector("#dg-plan-t").textContent'));
     await js('document.querySelector("#dg-no").click()');
     const keepC = process.env.AD_CLAUDE;
     process.env.AD_CLAUDE = path.join(DATA, 'no-such-claude');

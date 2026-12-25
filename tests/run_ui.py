@@ -89,7 +89,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const R = (id, g, kind = 'missing') => ({ id, g, kind, k: 'f' + id, title: '제목' + id, name: 'p / x', where_short: 'p · x', todo_line: '', guide_html: `<h1>안내${id}</h1>`, guide_page: '' });
     const P = (rows, o = {}) => ({ format: 1, version: '0.8.1', now: '2026-12-24T23:05', ntr: 5, days: 16, rows, plugins: [], unread: [], targets: [], ...o });
     const D = (sm) => ({ at: '2026-12-24T00:00:00Z', dir: '/d/x', sessions: 3, days: 30, summary: { one: '결론 글', badge: '크게 정리할 플러그인 없음', todo: [], eff: [], days: 16, ...sm } });
-    const show = async (plan, sm, o = {}) => { base.state = async () => ({ python: '/p', version: '0.8.1', plan, lastDir: '/r', diag: D(sm), reports: [], config: {}, ignore: { ids: [], items: [] }, ...o }); current = null; await load(); setFilter('all'); };
+    const show = async (plan, sm, o = {}) => { base.state = async () => ({ python: '/p', version: '0.8.1', plan, lastDir: '/r', diag: { ...D(sm), plan_now: plan && plan.now }, reports: [], config: {}, ignore: { ids: [], items: [] }, ...o }); current = null; await load(); setFilter('all'); };
     const tx = (q) => document.querySelector(q).textContent; const vis = (q) => !document.querySelector(q).hidden;
     await show(P([R(1, 0)]), {});
     ok('U11', '조치 필요가 있으면 홈에 판정이 하나(빨강)뿐: 아래 카드의 판정 그림은 숨고 "고칠 곳 없음"이라는 말이 어디에도 없음', /조치가 필요한 곳 1곳/.test(tx('#dg-badge')) && !vis('#shield') && !/고칠 곳 없음|고칠 곳이 없습니다/.test(tx('#home')), tx('#home').slice(0, 300));
@@ -107,7 +107,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     // 검사 끝: 화면을 끌고 가지 않음 · 끝난 글 · 단계 · 멈추기
     await show(P([R(1, 0)]), {});
     go('result'); showDetail(1); const old17 = tx('#detail');
-    base.state = async () => ({ python: '/p', version: '0.8.1', plan: P([{ ...R(1, 0), guide_html: '<h1>새 안내</h1>' }]), lastDir: '/r', diag: D({}), reports: [], config: {}, ignore: { ids: [], items: [] } });
+    base.state = async () => ({ python: '/p', version: '0.8.1', plan: P([{ ...R(1, 0), guide_html: '<h1>새 안내</h1>' }]), lastDir: '/r', diag: { ...D({}), plan_now: P([]).now }, reports: [], config: {}, ignore: { ids: [], items: [] } });
     ok('U17', '전제: 옛 해결 방법이 열려 있음', old17.includes('안내1'), old17);
     over.scan = () => hold('scan'); over.diagRun = async () => ({ ok: true });
     const p18 = scan(); await tick(); const c18 = dis('#cancel-btn'); go('settings'); gate.scan.ok({ ok: true }); await p18; await tick();
@@ -117,7 +117,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     progress({ stage: 'done' }); const t20 = [...document.querySelectorAll('#scan tr[data-st]')].map((x) => x.lastElementChild.textContent);
     ok('U20', '검사가 끝났다는 소식이 오면 앞 네 단계는 "끝남"(대기로 돌아가지 않음)', t20.slice(0, 4).every((x) => x.includes('끝남')), t20);
     // 앱 시험(0.8.1)에서 나온 것
-    base.state = async () => ({ python: '/p', version: '0.8.1', plan: P([R(1, 0)]), lastDir: '/r', diag: D({}), reports: [], config: {}, ignore: { ids: [], items: [] } });
+    base.state = async () => ({ python: '/p', version: '0.8.1', plan: P([R(1, 0)]), lastDir: '/r', diag: { ...D({}), plan_now: P([]).now }, reports: [], config: {}, ignore: { ids: [], items: [] } });
     await load(); const a21 = dis('#cancel-btn'); dgBusy(true, '만드는 중'); const b21 = dis('#cancel-btn'); dgBusy(false); const c21 = dis('#cancel-btn');
     ok('U21', '검사 화면의 멈추기는 진단서만 만드는 중에도 눌리고, 아무것도 안 돌 때만 잠김', a21 && !b21 && c21, [a21, b21, c21]);
     await show({ ...P([R(1, 0)]), format: undefined }, {});
@@ -147,7 +147,23 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U29', '진단서·내용 분석이 도는 동안 검사 화면에 버튼이 잠긴 까닭이 보이고 끝나면 사라짐', l29 && !vis('#s-lock'), l29);
     let cp = ''; over.copy = async (t) => { cp = t; return true; };
     await show(P([]), { eff: [{ k: '끈 효과', v: 'mega를 꺼서: −41%', src: '실측' }] }, { change: { text: 'mega 끔', better: true, from: '2026-12-23T10:00' } }); await document.querySelector('#h-line').onclick();
-    ok('U30', '보고용 한 줄 복사: 결론·지난 검사와 견준 말·효과, 홈에 다시 열 때', /고칠 곳이 없습니다/.test(cp) && /mega 끔/.test(cp) && /−41%\(실측\)/.test(cp) && /복사했습니다/.test(tx('#h-line')) && /다음에 열 때|일 전입니다/.test(tx('#h-next')), [cp, tx('#h-next')]);
+    ok('U30', '보고용 글 복사: 결론·지난 검사와 견준 말·효과, 홈에 다시 열 때', /고칠 곳이 없습니다/.test(cp) && /mega 끔/.test(cp) && /−41%\(실측\)/.test(cp) && /복사했습니다/.test(tx('#h-line')) && /다음에 열 때|일 전입니다/.test(tx('#h-next')), [cp, tx('#h-next')]);
+    // ---- 실사용 후기 3회차(0.8.3)
+    const PL = R(7, 1); PL.kind = 'plugin';
+    await show(P([R(1, 0), PL]), { one: '옛 결론', todo: ['옛 할 일'], eff: [{ k: '사용량', v: '옛 효과', src: '계산' }] }, { diag: { ...D({ one: '옛 결론', todo: ['옛 할 일'], eff: [{ k: '사용량', v: '옛 효과', src: '계산' }] }), plan_now: '2020-01-01T00:00' } });
+    ok('U31', '검사보다 오래된 진단서: 홈에서 옛 결론·할 일·효과를 숨기고 오래됐다고 밝히며 다시 만들기를 권함, 결과 화면 맨 위에도 적고 플러그인 묶음의 "진단서 개선안 보기"는 없음', !/옛 할 일|옛 결론|옛 효과/.test(document.querySelector('#diag').textContent) && !document.querySelector('#dg-old').hidden && /진단서만 다시 만들기/.test(tx('#dg-old')) && /옛 진단서 열기/.test(tx('#dg-open')) && /진단서/.test(tx('#r-top')) && /다시 만들/.test(tx('#r-top')) && !document.querySelector('.dgopen'), [tx('#dg-old'), tx('#r-top')]);
+    await show(P([R(1, 0), PL]), { one: '새 결론' });
+    ok('U32', '같은 검사로 만든 진단서면 알림이 없고 진단서의 결론과 묶음이 보임', document.querySelector('#dg-old').hidden && /새 결론/.test(tx('#dg-one')) && !!document.querySelector('.dgopen') && !/다시 만들려면/.test(tx('#r-top')), tx('#r-top'));
+    over.diagPlan = async () => ({ ok: true, kind: 'measure', text: 'x', claude: '/c', canRun: false, empty: true, runs: 0, target_names: [] });
+    await diagPlan('measure', '');
+    const e1 = [document.querySelector('#dg-yes').hidden, tx('#dg-no'), tx('#dg-plan-t')];
+    delete over.diagPlan; await diagPlan('measure', '');
+    ok('U33', '잴 것이 없으면 실행 단추 없이 닫기만 있고 끄기 전에 재라고 알림, 잴 것이 있으면 실행 단추가 다시 보임', e1[0] && e1[1] === '닫기' && /끄기 전에/.test(e1[2]) && !document.querySelector('#dg-yes').hidden && tx('#dg-no') === '취소', e1);
+    over.diagShare = async () => ({ ok: true, file: 's.html', hidden: {}, at: '2026-12-20T00:00:00Z', stale: true });
+    await openShare(); const s1 = tx('#share-at');
+    over.diagShare = async () => ({ ok: true, file: 's.html', hidden: {}, at: '2026-12-20T00:00:00Z', stale: false });
+    await openShare();
+    ok('U34', '공유하기 창에 만든 때가 있고, 오래된 진단서면 다시 만들라고 알림', /만든 때/.test(s1) && /오래된/.test(s1) && /만든 때/.test(tx('#share-at')) && !/오래된/.test(tx('#share-at')), s1);
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();

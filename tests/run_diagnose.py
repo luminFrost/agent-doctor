@@ -338,6 +338,11 @@ def main():
     tops = D.measure_top(dict(start_size=PSx), PLx)
     cases.append(('M08', '실측 대상(기준 Q3): 사용자 범위로 켠 플러그인 중 세션마다 목록 글자가 가장 큰 것 하나(프로젝트·관리자 범위·접두 없는 것 제외)',
                   tops == (['plugin:big'] if D.MANAGED else ['plugin:man'])))
+    PSu = {'per_source': {'plugin:git': dict(chars=360), 'plugin:mid': dict(chars=9000)}}
+    PLu = {n_: dict(ids=[n_ + '@m'], user_on=True, enabled_by=['/u/settings.json']) for n_ in ('git', 'mid')}
+    cases.append(('M12', '잘 쓰는 작은 플러그인은 재지 않음(큰 것을 끈 뒤 엉뚱한 것을 재지 않게), 쓰더라도 크면 잼',
+                  D.measure_top(dict(start_size=dict(per_source={'plugin:git': dict(chars=360)}), uses={'plugin:git': 9}), PLu) == [] and D.measure_top(dict(start_size=PSu, uses={'plugin:git': 9, 'plugin:mid': 3}), PLu) == ['plugin:mid']
+                  and D.measure_top(dict(start_size=dict(per_source={'plugin:git': dict(chars=360)}), uses={}), PLu) == ['plugin:git']))
     U2 = lambda v: json.dumps({'type': 'assistant', 'message': {'usage': U(v)}})
     calls2, seq = [], iter([41000, 37000, 47000, 37100, 44000, 36900])
     def alt_runner(st):

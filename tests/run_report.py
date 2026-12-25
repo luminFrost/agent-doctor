@@ -392,7 +392,7 @@ def main():
     s3 = h60.split('<h2 id="s3">3.')[1][:3000] if '<h2 id="s3">3.' in h60 else ''
     cases.append(('R60', '3절에 설정 밖 도구(앱·다른 플러그인이 넣어 끄는 곳을 모름)를 셈에서 뺀 까닭과 이름·실린 세션을 따로 보임(이름은 escape)',
                   ('설정 밖 도구 %d개' % (base60 + 2)) in s3 and 'easel(11세션)' in s3 and '끄는 곳을 몰라' in s3 and '<i>악성</i>' not in h60 and '&lt;i&gt;악성' in s3))
-    o61 = h6 if 'h6' in dir() else report.render(R6, out)
+    o61 = h   # 훅이 있는 플러그인(pl)이 개선안 1인 결과
     cases.append(('R61', '훅 개수는 "등록 N개 — 이 기간에 돈 것 M개"로 함께 적어(근거 24개 vs 잃는 것 18개처럼) 어긋나 보이지 않게',
                   bool(re.search(r'훅 \d+개 등록 — 이 기간에 돈 것 \d+개', o61)) and bool(re.search(r'이 기간에 돈 훅 \d+개\(등록 \d+개 중\)', o61))))
     R62 = copy.deepcopy(R6)
@@ -424,7 +424,7 @@ def main():
     cases.append(('R66', '순서: "한눈에"가 맨 위(쓰는 이유 상자·낱말 풀이보다 앞)', 0 <= h.find('id="sum"') < h.find('이 진단서를 쓰는 이유') and h.find('id="sum"') < h.find('낱말 풀이')))
     f67 = first(h51b)
     cases.append(('R67', '실측이 있으면 맨 위 큰 칸은 실측 "첫 답 전 토큰 −N%"(● 실측), 효과 네 줄(사용량·기다림·끊김·잃는 것), 목록 막대는 "효과가 아니라 몫"(옛 "효과" 막대 제목 없음)',
-                  '<div class="kv">−30%</div>' in f67 and '● 실측' in f67 and all(('<b>%s</b>' % x) in f67 for x in ('사용량', '잃는 것')) and (('<b>기다림</b>' in f67) == any(hh['plugin'] == 'pl' and hh['runs'].get('ms') for hh in R51b['structure']['hook_list']))
+                  '<div class="kv">−30%</div>' in f67 and '● 실측' in f67 and all(('<b>%s</b>' % x) in f67 for x in ('사용량', '잃는 것')) and (('<b>기다림</b>' in f67) == (sum(hh['runs'].get('ms') or 0 for hh in R51b['structure']['hook_list'] if hh['plugin'] == 'pl') / 60000.0 / (R51b['scan']['days'] or 30) >= 0.05))
                   and '효과가 아니라 몫' in f67 and '— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황' not in h51b))
     f68 = first(h)
     cases.append(('R68', '실측이 없으면 큰 칸은 "잰 값 없음"과 실측으로 확인하는 곳(숫자를 지어내지 않음), 상한 말은 상한에 걸렸을 때만', 'class="kpi none"' in f68 and (('상한 때문에' in f68) == bool(((R['scan'].get('start_size') or {}).get('cap') or {}).get('hit'))) and '잰 값 없음' in f68 and '끈 효과 실측' in f68))
@@ -1161,6 +1161,26 @@ def main():
     cases.append(('R171', '끈 뒤에도 실측 효과(−41%)와 끄기 전 막힘이 결론과 앱 홈 줄에 남음, 끈 것이 없으면 그 줄도 없음', '−41%' in e_.get('v', '') and '60번' in e_.get('v', '') and e_.get('src') == '실측' and '끈 효과' in first(ho_) and not any(x['k'] == '끈 효과' for x in empty_s['eff'])))
     hu = draw(dict(copy.deepcopy(R3), app=dict(red=0, yellow=0, idle=0, unread=1)))[0]
     cases.append(('R172', '빨간 배지는 조치 필요일 때만, 정리 권장·읽지 못한 파일은 황토색', 'badge mid">! 읽지 못한' in hu and 'badge mid">! 정리 권장' in b1 and 'badge warn">! 조치 필요' in ha))
+    # ---- 실사용 후기 3회차(0.8.3)
+    top_ = lambda h_: first(h_).split('<details class="more" id="more">')[0]
+    cases.append(('R174', '첫 화면은 결론·근거 숫자 셋까지·할 일만(0은 뺌), 그림·효과·믿을 근거는 접은 칸 안', all('<details class="more" id="more">' in first(x_) and top_(x_).count('class="t4"') <= 3 and '<figure' not in top_(x_) and 'class="eff"' not in top_(x_) and '<b class="tv">0</b>' not in top_(x_)
+                  and '할 일</div>' in top_(x_) and '근거: 이 PC의 최근' in top_(x_) for x_ in (empty_h, b1, ho_, h)) and '<figure' in first(b1)))
+    noh = first(b1) + b1.split('id="concl"')[1].split('id="trust"')[0]
+    cases.append(('R175', '0뿐인 문장("훅이 0번"·"훅 0개"·"하루 약 0.0번"), 그림 없는 색 설명, 없는 "개선안 2" 번호가 없음(전제: 훅 없는 플러그인)', not re.search(r'훅이 <b>0번|훅 0개|돈 훅 0개|하루 약 0\.0[번분]|막힘 0번|따로 실행 0번|그 밖 0개', noh) and ('개선안 2' not in noh or 'id="opt2"' in b1) and '초록 안 부른 다른 것' not in first(draw(dict(copy.deepcopy(R3), scan=dict(copy.deepcopy(R3['scan']), listing_series=[], start_size=dict(per_source={}, skill_chars_median=0))))[0])))
+    qh = used('big', 6300, 0); qh['structure']['plugins'][-1]['paths'] = ['/없는/big']
+    qh['scan']['hook_runs'] = [dict(event='PreToolUse', command='node /없는/big/x.js', cwd='', runs=3, ms=900, days={'2026-12-20': 900})]
+    qh['hooks'] = (qh.get('hooks') or []) + [dict(event='PreToolUse', command='node /없는/big/x.js', plugin='big', matcher='', path='/없는/big/hooks.json')]
+    hh = first(draw(qh)[0])
+    cases.append(('R180', '하루 0.0분으로 보일 만큼 짧은 훅 시간은 "기다림" 줄을 만들지 않음', '하루 약 0.0분' not in hh and '하루 약 0.0분' not in json.dumps(report.render.summary, ensure_ascii=False)))
+    cases.append(('R176', '몫(%) 옆에 전체 읽는 양과 판정을 함께(진단서와 앱 홈 요약 모두)', all(re.search(r'모두 합쳐 약 [\d.]+만 토큰으로 (가벼운|보통|무거운)', draw(x_)[1]['one']) for x_ in (used('big', 6300, 0), R3)) and '모두 합쳐 약' in top_(b1)))
+    cases.append(('R177', '끈 뒤의 막힘은 사라졌다가 아니라 앞으로의 예상으로 적고, "끄기 전 N일 동안 막힘"으로 끝나지 않음', '껐습니다' in e_.get('v', '') and '예상' in e_.get('v', '') and '−41%(실측)' in e_.get('v', '') and '끄기 전' not in e_.get('v', '')))
+    b_s = draw(used('big', 6300, 0))[1]['big']
+    cases.append(('R178', '앱에 넘기는 요약에 진단서가 다룬 플러그인(이름·부른 횟수·막힘·훅)이 있음, 없으면 빈 값', b_s and b_s['name'] == 'big' and b_s['uses'] == 0 and set(b_s) == {'name', 'uses', 'blocks', 'hooks', 'days'} and empty_s['big'] is None))
+    dq = copy.deepcopy(R3); it_ = lambda p_: dict(path=p_, line=2, text='따로 여는 규칙 한 줄')
+    dq['content'] = dict(docs=[], dups=[dict(kind='same', score=1.0, copies=False, one_file=False, apart=True, items=[it_('/w/a/CLAUDE.md'), it_('/w/b/CLAUDE.md')])])
+    dh, ds = draw(dq)
+    dq['content']['dups'][0]['apart'] = False
+    cases.append(('R179', '따로 여는 프로젝트끼리 같은 줄은 "한 곳으로 모으기" 할 일이 아니라 그대로 둬도 된다고 적음(같은 곳에서 읽히면 할 일)', not any('한 곳으로' in t_ for t_ in ds['todo']) and '그대로 둬도 됩니다' in dh and any('한 곳으로' in t_ for t_ in draw(dq)[1]['todo'])))
     cases.append(('R173', '언제 다시 검사하면 되는지 적음', '다시 검사할 때:' in first(empty_h)))
     figs = lambda h_: re.findall(r'<figcaption>([①②③④⑤])', h_)
     cases.append(('R162', '그림 번호는 보이는 것만 차례로(가운데 것이 없어도 건너뛰지 않음)', all(figs(x) == list('①②③④⑤')[:len(figs(x))] for x in (b1, h5, h, h74)) and len(figs(b1)) >= 1))
