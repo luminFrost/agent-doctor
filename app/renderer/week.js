@@ -1,0 +1,55 @@
+// 주간 보고 글: 일마다 넣고 빼기, 사람이 고친 글 지키기. PC에 닿지 않는 순수 계산만 둔다(화면 app.js와 시험이 함께 쓴다).
+(function (root) {
+  const ETC = '그 밖에 한 일';
+  const REL = '- 내보낸 버전: ';
+  // 한 주의 일을 글의 차례(먼저 한 것부터)로. id는 다시 모아도 같다
+  function items(w) {
+    const out = [];
+    const seen = {};
+    const add = (x) => { const k = x.id; seen[k] = (seen[k] || 0) + 1; out.push(seen[k] > 1 ? { ...x, id: `${k}#${seen[k]}` } : x); };   // 제목이 같은 일이 둘이어도 따로 센다
+    for (const p of w.projects) {
+      p.done.slice().reverse().forEach((x) => add({ id: `${p.key}|${x.n || x.t}`, key: p.key, sec: p.name, line: `- ${x.t}${x.n ? ` (#${x.n})` : ''}`, day: x.day }));
+      p.rel.slice().reverse().forEach((v) => add({ id: `${p.key}|버전|${v}`, key: p.key, sec: p.name, line: `${REL}${v}`, rel: v }));
+    }
+    w.talks.forEach((x) => add({ id: `talks|${x.t}`, key: 'talks', sec: ETC, line: `- ${x.t}`, act: x.act }));
+    return out;
+  }
+  const isHead = (l) => /^\[.+\]$/.test(l);
+  // 글에 한 줄 더하기: 그 칸이 있으면 칸 끝에, 없으면 글 끝에 새 칸으로. 내보낸 버전은 한 줄에 잇는다
+  function put(text, x) {
+    const ls = text.split('\n');
+    const h = ls.indexOf(`[${x.sec}]`);
+    if (h < 0) return `${text.replace(/\s+$/, '')}\n\n[${x.sec}]\n${x.line}`;
+    let end = ls.findIndex((l, i) => i > h && isHead(l));
+    if (end < 0) end = ls.length;
+    let at = end;
+    while (at > h + 1 && !ls[at - 1].trim()) at -= 1;
+    const r = ls.findIndex((l, i) => i > h && i < at && l.startsWith(REL));
+    if (x.rel !== undefined && r > 0) ls[r] += `, ${x.rel}`;
+    else ls.splice(x.rel === undefined && r > 0 ? r : at, 0, x.line);
+    return ls.join('\n');
+  }
+  // 글에서 한 줄 빼기: 앱이 쓴 그대로인 줄만. 사람이 고친 줄은 건드리지 않고 false로 알린다
+  function cut(text, x) {
+    const ls = text.split('\n');
+    const h = ls.indexOf(`[${x.sec}]`);
+    if (h < 0) return { text, ok: false };
+    let end = ls.findIndex((l, i) => i > h && isHead(l));
+    if (end < 0) end = ls.length;
+    const inside = (l, i) => i > h && i < end;
+    if (x.rel !== undefined) {
+      const r = ls.findIndex((l, i) => inside(l, i) && l.startsWith(REL) && l.slice(REL.length).split(', ').includes(x.rel));
+      if (r < 0) return { text, ok: false };
+      const left = ls[r].slice(REL.length).split(', ').filter((v) => v !== x.rel);
+      if (left.length) ls[r] = REL + left.join(', '); else { ls.splice(r, 1); end -= 1; }
+    } else {
+      const r = ls.findIndex((l, i) => inside(l, i) && l === x.line);
+      if (r < 0) return { text, ok: false };
+      ls.splice(r, 1); end -= 1;
+    }
+    if (!ls.slice(h + 1, end).some((l) => l.trim())) ls.splice(h, end - h);   // 빈 칸이 된 제목도 뺀다
+    return { text: ls.join('\n').replace(/\s+$/, ''), ok: true };
+  }
+  const build = (head, xs) => (xs.length ? xs.reduce(put, head) : '');
+  root.week = { items, put, cut, build };
+}(typeof module !== 'undefined' && module.exports ? module.exports : window));

@@ -105,7 +105,8 @@
     const out = (level, badge, text) => ({ level, badge, text, todo, tasks, checks, nums, red, yellow, gray, idle, hidden, unread: un.n, stale: old, partial: !sm });
     const reds = rows.filter((r) => r.g === 0).sort((x, y) => (y.fails || 0) - (x.fails || 0));   // 많이 실패한 곳부터
     const at0 = reds.length && reds[0].where_short ? ` ${reds[0].where_short}${reds[0].fails ? `(최근 기록에서 ${reds[0].fails}번 실패)` : ''}${reds.length > 1 ? ` 외 ${reds.length - 1}곳` : ''}.` : '';
-    if (red) return out('red', red === n ? `개선할 점 ${n}건, 급합니다` : `개선할 점 ${n}건, 그중 ${red}건은 급합니다`, 'Claude가 그대로 따라 하면 실패하는 곳이 있습니다.' + (at0 ? ` 어디:${at0}` : '') + ' 먼저 고치세요.');
+    const also = un.n ? `. 읽지 못한 설정 파일도 ${un.n}개` : '';
+    if (red) return out('red', red === n ? `개선할 점 ${n}건, 급합니다${also}` : `개선할 점 ${n}건, 그중 ${red}건은 급합니다${also}`, 'Claude가 그대로 따라 하면 실패하는 곳이 있습니다.' + (at0 ? ` 어디:${at0}` : '') + ' 먼저 고치세요.');
     if (un.n) return out('yel', `읽지 못한 설정 파일 ${un.n}개가 있습니다`, '이 파일은 검사하지 못했습니다. 파일을 고친 뒤 다시 검사하세요.');
     if (!plan.ntr) return out('none', '검사할 대화 기록을 찾지 못했습니다', '기록이 없어 판단하지 못했습니다.');
     if (yellow) return out('yel', `개선할 점 ${n}건, 급하지 않습니다`, tidy ? '안 쓰는데 Claude가 매번 읽는 것이 있습니다. 끄면 그만큼 가벼워집니다.' : '당장 실패하는 곳은 없습니다. 시간 날 때 살펴보세요.');
@@ -119,7 +120,9 @@
   }
 
   // 지난 검사와 견준 말. 고친 것만 "나아짐"으로 세고, 숨긴 것·검사한 곳이 바뀐 것은 따로 말한다
-  function change(prev, now, ignoreIds) {
+  // rules: 이 검사에서 처음 알아본, 규칙으로 넣은 말. fixed는 화면에만 쓰는 이름 목록(글 text에는 건수만 — 공유용에도 들어간다)
+  const rulesBetween = (rules, from, to) => (rules || []).filter((r) => { const t = new Date(r.at).getTime(); return t >= new Date(from).getTime() && !(to && t >= new Date(to).getTime()); });
+  function change(prev, now, ignoreIds, rules) {
     if (!prev || !now) return null;
     const seen = ignoreIds || [];
     const ig = seen.concat(now.ignored_ids || []);                                     // 그 검사 때 숨긴 것도: 나중에 되돌려도 고친 것이 되지 않게
@@ -144,9 +147,13 @@
     const fresh = came.length - edited;
     const places = (p) => (p.targets || []).filter((t) => t.included).map((t) => t.name).sort().join('|');
     const parts = [];
+    const learned = rules || [];
+    const real = gone.filter((r) => r.kind !== 'plugin' && !came.some((x) => keyOf(x) === keyOf(r)));     // 끈 플러그인과 일부만 고친 파일은 따로 말한다
+    const fixed = off.map((n) => ({ t: `${n} 플러그인을 끔` })).concat(real.map((r) => ({ t: `고침: ${r.title}`, why: r.where_short || '' })), learned.map((r) => ({ t: `규칙으로 넣음: ${r.title}` })));
     if (off.length) parts.push(`${off.join(', ')} 끔`);
     if (on.length) parts.push(`${on.join(', ')} 켬`);
     if (gone.length || came.length) parts.push(`개선할 점 ${before}건 → ${b.length}건`);
+    if (learned.length) parts.push(`규칙 ${learned.length}줄 넣음`);
     if (fresh) parts.push(`새로 ${fresh}건${un1 < un0 ? '(이제 읽은 파일에서 나온 것일 수 있음)' : ''}`);
     if (edited) parts.push(`일부만 고침 ${edited}건`);
     if (un0 !== un1) parts.push(`읽지 못한 설정 파일 ${un0}개 → ${un1}개`);
@@ -156,7 +163,7 @@
     const moved = parts.length > 0;
     if (moved && places(prev) !== places(now)) parts.push('검사한 곳이 달라 그대로 비교하기 어려움');
     if (moved && prev.version && now.version && prev.version !== now.version) parts.push(`버전이 달라(${prev.version} → ${now.version}) 기준이 바뀌었을 수 있음`);
-    return { text: parts.join(' · ') || '변화 없음', better: off.length > 0 || b.length < before || un1 < un0 || dup1 < dup0, off, on, from: prev.now };
+    return { text: parts.join(' · ') || '변화 없음', better: off.length > 0 || b.length < before || un1 < un0 || dup1 < dup0 || learned.length > 0, off, on, fixed, from: prev.now };
   }
 
   // 다시 열 때: 자주 볼 도구가 아니므로 언제 열면 되는지 말해 준다(실사용 후기 2회차)
@@ -180,7 +187,7 @@
     return [`Claude Code 점검 ${String(plan.now).slice(0, 10)} (${base} 기준)`,
       `결론: ${v.badge}${part}`,
       change ? `한 일(지난 검사 ${String(change.from || '').slice(0, 10)} 뒤 바뀐 것): ${change.text}` : '',
-      done ? `${done.src === '실측' ? '효과' : '예상 효과(이제 막 끔)'}: ${tag(done)}` : '',
+      done ? `${done.src === '실측' ? '효과' : '예상 효과(이미 끔)'}: ${tag(done)}` : '',
       plan1 ? `예상 효과(아직 켜 둠): ${sm.big ? `${sm.big.name} 플러그인을 끄면 ` : ''}${tag(plan1)}` : '',
       `다음 할 일: ${next.length ? next.join(' / ') : '없음'}`,
       dup ? `참고: 여러 파일에 똑같이 적힌 겹친 규칙 ${dup}묶음` : ''].filter(Boolean).join('\n');
@@ -189,6 +196,7 @@
   root.PLAN_FORMAT = 1;   // 엔진(agent_doctor.py PLAN_FORMAT)과 같아야 함
   root.verdict = verdict;
   root.change = change;
+  root.rulesBetween = rulesBetween;
   root.stale = stale;
   root.nextCheck = nextCheck;
   root.reportLine = reportLine;

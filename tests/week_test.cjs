@@ -1,0 +1,23 @@
+// 주간 보고 글(app/renderer/week.js) 시험: node tests/week_test.cjs
+const { week: W } = require('../app/renderer/week.js');
+let bad = 0, n = 0;
+const ok = (id, desc, pass, note) => { n += 1; if (!pass) bad += 1; console.log(`${pass ? '통과' : '실패'} ${id} ${desc}${pass ? '' : ' | ' + JSON.stringify(note)}`); };
+const w = { projects: [{ key: 'k1', name: 'shop', done: [{ t: '나중', n: 12 }, { t: '같은 말' }, { t: '같은 말' }, { t: '먼저' }], rel: ['v2', 'v1'] }, { key: 'k2', name: 'api', done: [{ t: '하나' }], rel: [] }], talks: [{ t: '기획서' }] };
+const xs = W.items(w), by = (t) => xs.find((x) => x.line.includes(t));
+const all = W.build('머리', xs);
+ok('W01', '먼저 한 것부터, 버전은 한 줄, 대화는 맨 뒤', all === '머리\n\n[shop]\n- 먼저\n- 같은 말\n- 같은 말\n- 나중 (#12)\n- 내보낸 버전: v1, v2\n\n[api]\n- 하나\n\n[그 밖에 한 일]\n- 기획서', all);
+ok('W02', '제목이 같은 일도 따로 셈', new Set(xs.map((x) => x.id)).size === xs.length, xs.map((x) => x.id));
+ok('W03', '고른 것이 없으면 빈 글', W.build('머리', []) === '', 0);
+const mine = all.replace('- 먼저', '- 먼저(내가 고침)').replace('머리', '내 머리');
+const c1 = W.cut(mine, by('나중'));
+ok('W04', '하나를 빼도 고친 줄은 그대로', c1.ok && c1.text === mine.replace('- 나중 (#12)\n', ''), c1);
+const c2 = W.cut(mine, by('먼저'));
+ok('W05', '고친 줄은 지우지 않고 못 지웠다고 알림', !c2.ok && c2.text === mine, c2);
+ok('W06', '다시 넣으면 그 칸 끝(버전 줄 앞)에', W.put(c1.text, by('나중')) === mine, W.put(c1.text, by('나중')));
+const c3 = W.cut(mine, by('v1')), c4 = W.cut(c3.text, by('v2'));
+ok('W07', '버전은 하나씩 빠지고 다 빠지면 줄이 없어짐', /버전: v2/.test(c3.text) && !/v1/.test(c3.text) && !/내보낸/.test(c4.text), [c3, c4]);
+const c5 = W.cut(mine, by('하나'));
+ok('W08', '칸이 비면 제목도 빠지고, 다시 넣으면 칸이 생김', !/api/.test(c5.text) && /\n\n\[api\]\n- 하나$/.test(W.put(c5.text, by('하나'))), c5);
+ok('W09', '다른 칸의 같은 줄은 건드리지 않음', W.cut('[a]\n- 하나\n\n[api]\n- 하나', by('하나')).text === '[a]\n- 하나', 0);
+console.log(`${n - bad}/${n} 통과`);
+process.exit(bad ? 1 : 0);

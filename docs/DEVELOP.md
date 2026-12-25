@@ -74,6 +74,7 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 | `node tests/verdict_test.cjs` | 결론·전후 비교 시험(1초) — 홈·개선할 점·지난 검사·진단서가 함께 쓰는 `app/renderer/verdict.js` |
 | `node tests/since_test.cjs` | 마지막 검사 뒤 바뀐 것(`app/since.js`) — 켠·끈 플러그인, 규칙·훅의 바뀜, 저절로 바뀌는 설정은 빼기(1초) |
 | `node tests/tidy_test.cjs` | 앱이 쌓아 둔 것 정리(`app/tidy.js`) — 최근 셋과 건수는 남기고, 링크 밖은 건드리지 않음(1초) |
+| `node tests/week_test.cjs` | 주간 보고 글(`app/renderer/week.js`) — 일마다 넣고 빼기, 고친 줄은 그대로(1초) |
 | `python3 tests/app_e2e.py [--packaged]` | 앱을 숨긴 창으로 띄워 사람이 누르는 순서대로(검사·결과·AI 보고서·보안·오류·업데이트 확인·문제 알리기) |
 | `python3 tests/check_public.py` | 공개 전 개인정보(개인 경로·메일·`~/.config/agent-doctor/private-words.txt`의 낱말) |
 | `python3 tests/check_docs.py` | README가 사용자 순서·필요한 사실·옛 문구 없음·링크 |

@@ -138,6 +138,8 @@ t0 = time.time()
 while not (os.path.exists(kt) and open(kt).read().strip()) and time.time() - t0 < 90:
     time.sleep(0.3)
 kc, ka = (int(x) for x in (open(kt).read().split() if os.path.exists(kt) else ['0', '0']))
+stop_txt = open(kt + '.stop', encoding='utf8').read() if os.path.exists(kt + '.stop') else ''
+steps.append({'id': 'E13', 'desc': '분석 도중에 앱을 평소처럼 꺼도(강제 종료가 아니어도) 다시 열면 홈이 끝나지 않은 분석을 알림', 'ok': '내용 분석' in stop_txt and '끝나지 않았습니다' in stop_txt, 'note': stop_txt[:120]})
 # 앱은 하나만: 첫 앱이 떠 있는 동안 같은 데이터 폴더로 둘째를 열면 곧바로 닫히고 시험을 돌리지 않는다
 res2 = os.path.join(WORK, 'second.json')
 t2 = time.time()

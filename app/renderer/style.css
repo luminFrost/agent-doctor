@@ -55,13 +55,13 @@ code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; }
 .item:hover { background: #f7f9fc; } .item.on { background: #eef4ff; box-shadow: inset 4px 0 #2f6fd6; }
 .ic { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 14px; }
 .ic.r { background: #d64545; } .ic.y { background: #e0a02b; } .ic.g { background: #9aa3af; }
-.item .t { font-weight: 600; line-height: 1.4; } .item .w { color: #6b7280; font-size: 12px; margin-top: 2px; word-break: break-all; } .item .s { font-size: 12px; margin-top: 3px; color: #2f6fd6; }
+.item .t { font-weight: 600; line-height: 1.4; } .item .w { color: #6b7280; font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; } .item .s { font-size: 12px; margin-top: 3px; color: #2f6fd6; }
 .lfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 18px; border-top: 1px solid #eef0f3; } .lfoot .btn { padding: 6px 12px; font-size: 13px; white-space: nowrap; flex: 0 0 auto; }
 .lfoot #ai-scope { flex: 1 0 100%; font-size: 11.5px; color: #6b7280; }   /* 범위 안내는 단추 아래 한 줄로(단추를 늘리지 않게) */
 .detail { flex: 1; overflow: auto; padding: 18px 26px 40px; }
 .dbar { display: flex; gap: 10px; align-items: center; justify-content: flex-end; } .dbar .btn { padding: 6px 12px; font-size: 13px; }
 .gbadge{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:600}.gbadge.r{background:#fde7e7;color:#c03a3a}.gbadge.y{background:#fff3d6;color:#a77300}.gbadge.g{background:#eceff3;color:#555}
-.gt{font-size:21px;margin:6px 0 4px;line-height:1.35}.gmeta{color:#6b7280;font-size:13px;word-break:break-all}
+.gt{font-size:21px;margin:6px 0 4px;line-height:1.35}.gmeta{color:#6b7280;font-size:13px;overflow-wrap:anywhere}
 .gsec{background:#fff;border:1px solid #e1e4ea;border-radius:10px;padding:12px 16px;margin-top:12px}.gsec h3{margin:0 0 6px;font-size:15px}.gsec p{margin:4px 0}.gsec ol{margin:4px 0;padding-left:20px}.gsec li{margin:4px 0}
 .gsec.ok{background:#f3faf5;border-color:#cde9d6}.gnote{font-size:12px;color:#6b7280}
 .gcode{font:12.5px/1.7 ui-monospace,monospace;background:#f6f7f9;border:1px solid #e6e8ec;border-radius:8px;padding:6px 10px;overflow:auto;max-height:260px}
@@ -79,7 +79,7 @@ code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; }
 .dgover { background: #f7f8fa; }
 .ghead { display: flex; gap: 12px; padding: 13px 18px; cursor: pointer; align-items: flex-start; }
 .ghead:hover { background: #f7f9fc; }
-.ghead .t { font-weight: 600; line-height: 1.4; } .ghead .w { color: #6b7280; font-size: 12px; margin-top: 2px; word-break: break-all; }
+.ghead .t { font-weight: 600; line-height: 1.4; } .ghead .w { color: #6b7280; font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .ghead .cnt { display: inline-block; background: #eceff3; color: #374151; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; margin-left: 4px; }
 .ghead .chev { margin-left: auto; color: #6b7280; transition: transform .15s; } .grp.open .ghead .chev, .dgover.open .ghead .chev { transform: rotate(90deg); }
 .gbody { display: none; background: #fafbfc; } .grp.open .gbody, .dgover.open .gbody { display: block; }
@@ -106,8 +106,8 @@ details.adv { margin-top: 18px; } details.adv > summary { cursor: pointer; font-
 .eff .src { font-size: 11.5px; color: #1b4f9c; white-space: nowrap; }
 
 .plan-t { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
-.plan-t th { text-align: left; white-space: nowrap; vertical-align: top; padding: 5px 10px 5px 0; color: #374151; width: 64px; }
-.plan-t td { padding: 5px 0; border-bottom: 1px solid #eef0f3; }
+.plan-t th { text-align: left; white-space: nowrap; vertical-align: top; padding: 7px 14px 7px 0; color: #374151; width: 64px; }
+.plan-t td { padding: 7px 0; border-bottom: 1px solid #eef0f3; }
 #dg-plan-list { max-height: 180px; overflow: auto; font-size: 12.5px; list-style: none; padding-left: 0; }
 #dg-plan-t { margin-top: 8px; }
 
@@ -169,3 +169,8 @@ button.w { border: 0; border-bottom: 2px dotted #2f6fd6; background: none; paddi
 #rp-sheet details { margin-top: 10px; font-size: 13px; }
 #rp-text { max-height: 220px; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; background: #f6f7f9; border-radius: 8px; padding: 8px 10px; }
 #wk-tabs button { border: 1px solid #c9cfd8; background: #fff; border-radius: 16px; font-size: 13px; padding: 5px 14px; margin-right: 6px; cursor: pointer; } #wk-tabs button.on { background: #1f3a5f; color: #fff; border-color: #1f3a5f; }
+
+.chg ul { margin: 4px 0; padding-left: 20px; } .gask { margin: 10px 0 0; } details.gnote summary { cursor: pointer; }
+.rp ul.pick { list-style: none; padding: 0; margin: 8px 0 0; } .rp ul.pick li { margin: 0; } .rp ul.pick label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 0; padding: 4px 0; cursor: pointer; }
+#wk-kept { margin: 0 0 10px; } #wk-kept .row { margin-top: 8px; }
+.gask .gcopy{background:#2f6fd6;color:#fff;border-color:#2f6fd6;font-weight:600}

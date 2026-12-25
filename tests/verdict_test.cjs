@@ -45,6 +45,16 @@ ok('C09', '플러그인을 새로 켠 것도 말함(나아진 것은 아님)', /
 const d11 = d(plan([row(1, 0, 'missing', 'same')]), plan([row(7, 0, 'missing', 'same')]));
 ok('C11', '한 파일에서 일부만 고쳐 번호가 바뀐 것은 "새로"가 아니라 "일부만 고침"', /일부만 고침 1건/.test(d11.text) && !/새로/.test(d11.text), d11);
 ok('C10', '비교할 검사가 없으면 null', d(null, plan([])) === null, 0);
+const RL = [{ title: '답은 한국어로', at: '2026-12-24T23:30' }];
+const f1 = V.change(plan([row(1, 0), row(2, 0)], { plugins: ['mega'] }), plan([row(2, 0)], { plugins: [] }), [], RL);
+ok('C20', '고친 것을 이름으로(끈 플러그인·고친 항목·넣은 규칙), 글에는 건수만', f1.fixed.map((x) => x.t).join('|') === 'mega 플러그인을 끔|고침: t1|규칙으로 넣음: 답은 한국어로' && /규칙 1줄 넣음/.test(f1.text) && !/한국어로|t1/.test(f1.text) && f1.better, f1);
+const f2 = V.change(big, big, [], RL);
+ok('C21', '규칙만 넣었어도 "변화 없음"이 아니라 나아진 것', f2.better && !/변화 없음/.test(f2.text), f2);
+ok('C22', '숨긴 것·일부만 고친 것·검사한 곳이 바뀐 것은 고쳤다고 이름 붙이지 않음', !d(plan([row(1, 0)]), plan([]), [1]).fixed.length && !d(plan([row(1, 0, 'missing', 'same')]), plan([row(7, 0, 'missing', 'same')])).fixed.length, 0);
+const rb = (at, to) => V.rulesBetween([{ title: 'x', at }], '2026-12-24T10:00', to).length;
+ok('C23', '넣은 규칙은 그것을 알아본 검사에만(다음 검사부터는 세지 않음)', rb('2026-12-24T10:00:30') === 1 && rb('2026-12-24T09:59') === 0 && rb('2026-12-24T12:00', '2026-12-24T11:00') === 0 && rb('2026-12-24T12:00') === 1, 0);
+const f5 = v(plan([row(1, 0), row(2, 1)], { unread: ['~/x', '~/y'] }), diag());
+ok('V14', '급한 문제와 읽지 못한 파일이 함께면 결론에 둘 다', /1건은 급합니다. 읽지 못한 설정 파일도 2개/.test(f5.badge) && /1건, 급합니다. 읽지 못한 설정 파일도 1개/.test(v(plan([row(1, 0)], { unread: ['~/x'] }), diag()).badge), f5.badge);
 // ---- 0.8.2(실사용 후기 2회차)
 const dup = (id, o = {}) => ({ ...row(id, 3, 'dup'), ...o });
 const e1 = d(plan([dup(1), dup(2)]), plan([dup(2)]));
@@ -80,7 +90,7 @@ const okOld = v(plan([], { now: '2026-12-25T10:00' }), oldD0);
 ok('V21', '진단서가 오래됐으면 "이대로 쓰시면 됩니다"라고 하지 않고, 할 일에 다시 만들기가 있음', !/이대로 쓰시면/.test(okOld.text) && okOld.todo.some((t) => /진단서 다시 만들기/.test(t.t)) && !v(plan([]), diag()).todo.length, okOld);
 const r5 = V.reportLine(PL, { badge: '끝', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: '읽는 양 −41%(실측) · 막힘은 앞으로 사라질 것으로 예상', src: '실측' }] }));
 ok('N06', '실측 표시는 잰 값 옆에만(예상 문장 뒤에 붙지 않음)', /−41%\(실측\) · /.test(r5) && !/예상\(실측\)/.test(r5), r5);
-ok('N05', '끈 뒤 잰 값이 없으면 효과가 아니라 예상 효과', /\n예상 효과\(이제 막 끔\): mega를 껐습니다/.test(V.reportLine(PL, { badge: '끝', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: 'mega를 껐습니다', src: '계산' }] }))), 0);
+ok('N05', '끈 뒤 잰 값이 없으면 효과가 아니라 예상 효과', /\n예상 효과\(이미 끔\): mega를 껐습니다/.test(V.reportLine(PL, { badge: '끝', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: 'mega를 껐습니다', src: '계산' }] }))), 0);
 ok('N04', '잰 값이 없으면 효과 줄이 없고, 파일 이름은 넣지 않음', !/몫|효과/.test(V.reportLine(PL, { badge: '끝', todo: [] }, null, fresh({ eff: [{ k: '사용량', v: '몫 98%', src: '계산' }] })))
   && !/a\.json|shop/.test(V.reportLine(PL, v(plan([{ ...row(1, 0), where_short: 'shop · CLAUDE.md 3번째 줄' }], { unread: ['~/shop/a.json'] }), null), null, null)), 0);
 const red = v(plan([{ ...row(1, 0), where_short: 'shop · CLAUDE.md 3번째 줄', fails: 5 }, row(2, 0)]), null);
