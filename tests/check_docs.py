@@ -40,7 +40,8 @@ def main():
     devneed = ['명령줄', '점검 기준', '시험', '내보내기', 'release.sh', 'run_golden.py']
     res.append(('D5', '개발자 문서(docs/DEVELOP.md)에 명령줄·점검 기준·시험·내보내기', bool(dev) and all(k in dev for k in devneed), '빠짐: ' + ', '.join(k for k in devneed if k not in dev)))
     # 부르는 말(0.9.0): 옛말이 앱·진단서·지시서·문서·시험 어디에도 남지 않게. 띄어쓰기가 달라도 잡는다
-    old_words = re.compile(r'고칠\s*곳|고칠\s*계획|고칠\s*것|예외\s*목록|계속\s*무시|진단서만\s*다시|오늘의\s*결론|검사\s*결과\s*(?:화면|메뉴|›)|›\s*검사\s*결과')
+    old_words = re.compile(r'고칠\s*곳|고칠\s*계획|고칠\s*것|예외\s*목록|계속\s*무시|진단서만\s*다시|오늘의\s*결론|검사\s*결과\s*(?:화면|메뉴|›)|›\s*검사\s*결과'
+                           r'|\*\*(?:다시 말한 것|잃은 시간|이번 주 한 일)\*\*|메뉴의 \*\*(?:개선할 점|플러그인|숨긴 항목|지난 검사)\*\*|바꿔 달라는 말 복사')   # 0.17.0 메뉴 이름
     left = []
     for f in subprocess.run(['git', 'ls-files', '-co', '--exclude-standard'], cwd=ROOT, capture_output=True, text=True).stdout.splitlines():
         if f in ('tests/check_docs.py', 'tests/expected_ids.txt') or not f.endswith(('.md', '.py', '.js', '.cjs', '.html', '.css', '.sh', '.yml', '.json')) or not os.path.exists(os.path.join(ROOT, f)):

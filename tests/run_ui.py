@@ -14,12 +14,13 @@ const DOCS = ['/h/CLAUDE.md', '/h/a.md', '/h/b.md'];
 const plan = (kind, o) => { const ex = (o && o.exclude) || []; return { ok: true, kind, text: '계획 글', claude: '/c/claude', canRun: true, docs: 3 - ex.length, chars: 100, doc_chars: 50, est_tokens: 28100, runs: 2, target_names: ['x'],
   doc_list: DOCS.filter((d) => !ex.includes(d)).map((d) => ({ path: d, label: d, chars: 5 })), excluded: ex.map((d) => ({ path: d, label: d })) }; };
 const over = {};
-const base = { state: async () => ({ python: '/usr/bin/python3', plan: null, diag: { at: '2026-12-24T00:00:00Z', dir: '/d/x', sessions: 3, days: 30, summary: { one: '결론' } }, config: {}, history: [], ignore: [] }), diagPlan: async (k, o) => plan(k, o) };
+const base = { claudeLink: async () => true, claudeOpen: async () => ({ ok: true }), since: async () => [], state: async () => ({ python: '/usr/bin/python3', plan: null, diag: { at: '2026-12-24T00:00:00Z', dir: '/d/x', sessions: 3, days: 30, summary: { one: '결론' } }, config: {}, history: [], ignore: [] }), diagPlan: async (k, o) => plan(k, o) };
 window.api = new Proxy({}, { get: (_t, k) => (...a) => { if (k === 'onProgress') { progress = a[0]; return undefined; } calls.push([k, ...a]); if (over[k]) return over[k](...a); if (base[k]) return base[k](...a); return k.startsWith('on') ? undefined : Promise.resolve({}); } });
 '''
 TEST = r'''
 const out = []; const ok = (id, desc, pass, note) => out.push({ id, desc, ok: !!pass, note: JSON.stringify(note === undefined ? '' : note) });
 const tick = (n = 5) => new Promise((r) => setTimeout(r, n));
+const task = (k) => homeTasks().find((x) => x.k.startsWith(k)) || null;
 const dis = (q) => document.querySelector(q).disabled;
 const ALL = ['#scan-btn', '#rescan', '#dg-remake', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#h-share'];
 const locks = () => ALL.map(dis);
@@ -167,10 +168,10 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U34', '공유하기 창에 만든 때가 있고, 오래된 진단서면 다시 만들라고 알림', /만든 때/.test(s1) && /오래된/.test(s1) && /만든 때/.test(tx('#share-at')) && !/오래된/.test(tx('#share-at')), s1);
     // ---- 0.9.0(새 홈)
     await show(null, {}, { diag: null });
-    ok('U35', '처음: 할 일은 "지금 검사" 하나, 세 걸음 안내, 진단서·보고 단추와 숫자·메뉴 건수는 없음', /점검해 드립니다/.test(tx('#h-title')) && document.querySelectorAll('#h-steps li').length === 3 && vis('#h-steps') && tx('#scan-btn') === '지금 검사' && !vis('#dg-open') && !vis('#h-rep') && !vis('#h-nums') && !vis('#nav-n') && !vis('#nav-ig'), tx('#home').slice(0, 200));
+    ok('U35', '처음: 할 일은 "지금 검사" 하나, 세 걸음 안내, 진단서·보고 단추와 숫자·메뉴 건수는 없음', /점검해 드립니다/.test(tx('#h-hi-t')) && document.querySelectorAll('#h-steps li').length === 3 && vis('#h-hi') && vis('#h-steps') && !vis('#h-now') && !vis('#h-ck') && tx('#scan-btn') === '지금 검사' && !vis('#dg-open') && !vis('#h-rep') && !vis('#h-nums') && !vis('#nav-n') && !vis('#nav-ig'), tx('#home').slice(0, 200));
     await show(P([R(1, 0), R(2, 0), R(3, 2), R(4, 2), R(5, 3)]), { start: 20000, start_word: '가벼움', blocks: 64 });
     const li36 = [...document.querySelectorAll('#dg-todo li')], more36 = tx('#h-rest');
-    ok('U36', '할 일은 셋까지, 첫째 단추만 파랑, 나머지는 "나머지 1건 보기"(결론의 건수와 맞음), 숫자 셋, 다시 검사', li36.length === 3 && document.querySelectorAll('#dg-todo .btn:not(.g)').length === 1 && /나머지 1건 보기/.test(more36) && /개선할 점 4건, 그중 2건/.test(tx('#h-title')) && /2\.0만/.test(tx('#h-nums')) && /64번/.test(tx('#h-nums')) && /0개/.test(tx('#h-nums')) && tx('#scan-btn') === '다시 검사' && !vis('#h-steps') && !vis('#h-checks'), [li36.length, more36, tx('#h-nums')]);
+    ok('U36', '할 일은 셋까지, 첫째 단추만 파랑, 나머지는 "나머지 1건 보기"(결론의 건수와 맞음), 숫자 셋, 다시 검사', li36.length === 3 && document.querySelectorAll('#dg-todo .btn:not(.g)').length === 1 && /나머지 1건 보기/.test(more36) && /개선할 점 4건, 그중 2건/.test(tx('#h-title')) && /2\.0만/.test(tx('#h-nums')) && /64번/.test(tx('#h-nums')) && /0개/.test(tx('#h-nums')) && tx('#scan-btn') === '다시 검사' && !vis('#h-hi') && !vis('#h-checks'), [li36.length, more36, tx('#h-nums')]);
     document.querySelector('#h-rest button').click();
     ok('U37', '"나머지 보기"는 목록으로', document.querySelector('#result').classList.contains('on') && filter === 'all', filter);
     go('home'); const w38 = document.querySelector('#h-nums .w'); w38.click(); const t38 = tx('#tip'), v38 = vis('#tip'), x38 = w38.getAttribute('aria-expanded');
@@ -208,11 +209,11 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const vis = (q) => { const e = document.querySelector(q); return !!e && e.checkVisibility(); };
     over.repeatsView = async () => rv;
     await load(); go('repeats');
-    ok('U47', '다시 말한 것: 모은 적이 없으면 "지금 검사"를 하라고 하고 보낼 단추·홈 줄·메뉴 수가 없음', /지금 검사/.test($t('#rp-top')) && !vis('#rp-plan') && document.querySelector('#h-rp').hidden && document.querySelector('#nav-rp').hidden, $t('#rp-top'));
+    ok('U47', '다시 말한 것: 모은 적이 없으면 "지금 검사"를 하라고 하고 보낼 단추·홈 줄·메뉴 수가 없음', /지금 검사/.test($t('#rp-top')) && !vis('#rp-plan') && !task('repeats') && !task('hints') && document.querySelector('#nav-rp').hidden, $t('#rp-top'));
     rv = RV; await load(); go('repeats');
     ok('U48', '묶기 전: "어림"이라 밝히고 후보를 보이며(셋 뒤는 접음), 친 말 속 태그는 글자로 보임', /4개/.test($t('#rp-top')) && /어림/.test($t('#rp-top')) && document.querySelectorAll('#rp-top > blockquote').length === 3 && !document.querySelector('#rp-top blockquote b') && $t('#rp-top').includes('<b>굵게</b>') && vis('#rp-plan'), $t('#rp-top'));
     go('home');
-    ok('U49', '홈에 한 줄이 생기고 누르면 그 화면으로', vis('#h-rp') && (document.querySelector('#h-rp [data-rp]').click(), document.querySelector('#repeats').classList.contains('on')), $t('#h-rp'));
+    ok('U49', '홈의 할 일에 들고 누르면 그 화면으로', /4개 있습니다\(어림\)/.test((task('hints') || {}).why) && (task('hints').act[1](), document.querySelector('#repeats').classList.contains('on')), task('hints'));
     calls.length = 0; over.repeats = async (op) => (op === 'plan' ? RPLAN : { ok: true, view: rv });
     document.querySelector('#rp-plan').click(); await tick();
     const sh = $t('#rp-sheet');
@@ -230,7 +231,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     gate.rp.ok({ ok: true, view: { ...RV, at: '2026-12-05T00:00:00+00:00', new: 0, hints: [], groups: [G1, G2] } }); await tick();
     const cards = [...document.querySelectorAll('.rp')];
     ok('U54', '동의하면 한 번 보내고, 도는 동안 다른 단추를 잠그고 멈추기를 보이며, 끝나면 묶음마다 횟수·친 말·규칙이 보임', mid.every(Boolean) && rops().length === 1 && rops()[0][0] === 'run' && cards.length === 2 && /3번/.test(cards[0].textContent) && cards[0].querySelector('.rule').textContent === G1.rule && /규칙 파일에서 찾지 못했습니다/.test(cards[0].textContent) && /비슷한 규칙이 이미 있는지는 앱이 알지 못해/.test(cards[0].textContent) && every(false) && !vis('#rp-cancel') && $t('#nav-rp') === '2', { mid, r: rops(), n: cards.length });
-    calls.length = 0; over.copy = async () => true; cards[0].querySelector('[data-op=ask]').click(); cards[1].querySelector('[data-op=rule]').click(); await tick();
+    calls.length = 0; over.copy = async () => true; cards[0].querySelector('[data-op=ask]').click(); await tick(); document.querySelector('#cl-copy').click(); clClose(); cards[1].querySelector('[data-op=rule]').click(); await tick();
     const cp = calls.filter((c) => c[0] === 'copy').map((c) => c[1]);
     ok('U55', '복사: 맡길 말에는 넣을 파일·"바꾸기 전에 보여 줘"·규칙이 들고, 규칙만 복사는 그 한 줄', cp.length === 2 && cp[0].includes('~/.claude/CLAUDE.md') && cp[0].includes('바꾸기 전에') && cp[0].includes(G1.rule) && cp[1] === `- ${G2.rule}`, cp);
     const st = async (x) => { rv = { ...RV, at: '2026-12-05T00:00:00+00:00', groups: [{ ...G1, added: '2026-12-06T00:00:00+00:00', file: '/h/CLAUDE.md', ...x }] }; await load(); return [$t('.rp .st'), document.querySelector('#nav-rp').hidden, !!document.querySelector('.rp [data-op=ask]')]; };
@@ -243,21 +244,21 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U57', '보내려는 사이 말이 바뀌면 까닭과 함께 새 계획을 보임(저절로 보내지 않음)', noPlan && vis('#rp-sheet') && /보내지 않았습니다/.test($t('#rp-note')), $t('#rp-note'));
     document.querySelector('#rp-no').click();
     rv = { ...RV, at: '2026-12-05T00:00:00+00:00', new: 0, hints: [], groups: [{ ...G1, hidden: true }] }; await load(); go('repeats');
-    ok('U58', '숨긴 묶음은 목록·메뉴 수·홈에서 빠지고 "숨긴 것"에서 되돌림', !document.querySelector('.rp') && document.querySelector('#nav-rp').hidden && document.querySelector('#h-rp').hidden && !document.querySelector('#rp-hidden').hidden && !!document.querySelector('#rp-hidden-list button'));
+    ok('U58', '숨긴 묶음은 목록·메뉴 수·홈에서 빠지고 "숨긴 것"에서 되돌림', !document.querySelector('.rp') && document.querySelector('#nav-rp').hidden && !task('repeats') && !task('hints') && !document.querySelector('#rp-hidden').hidden && !!document.querySelector('#rp-hidden-list button'));
     // 규칙이 있는데 또 말한 것(0.16.0)
     const LK = { file: '/h/w/shop/CLAUDE.md', line: 2, text: '문서는 <b>결론부터</b> 쓴다', project: 'shop', gone: false };
     const GL = { ...G1, title: '결론부터', rule: '첫 줄에 결론 한 문장을 쓴다', like: LK, compared: true, unliked: false };
     rv = { ...RV, at: '2026-12-05T00:00:00+00:00', new: 1, hints: [], groups: [GL, { ...G2, like: null, compared: true, unliked: false }] }; await load(); go('repeats');
     const lc = [...document.querySelectorAll('#rp-list .rp')], t111 = lc[0].textContent;
-    ok('U112', '비슷한 규칙이 있으면 어디 몇째 줄인지·지금 글·바꿀 글을 보이고(태그는 글자로), 찾지 못했으면 견준 결과라고 말함', /비슷한 규칙이 이미 있습니다/.test(t111) && /shop · CLAUDE\.md 2번째 줄/.test(t111) && t111.includes('<b>결론부터</b>') && !lc[0].querySelector('.like b b') && lc[0].querySelector('.rule').textContent === GL.rule && /바꿔 달라는 말 복사/.test(t111) && /이 규칙이 아님/.test(t111) && /비슷한 규칙을 찾지 못했습니다/.test(lc[1].textContent) && !/알지 못해/.test(lc[1].textContent), [t111, lc[1].textContent]);
-    calls.length = 0; over.copy = async () => true; over.openPath = async () => ({ ok: true }); lc[0].querySelector('[data-op=ask]').click(); await tick(); lc[0].querySelector('[data-op=file]').click(); await tick();
+    ok('U112', '비슷한 규칙이 있으면 어디 몇째 줄인지·지금 글·바꿀 글을 보이고(태그는 글자로), 찾지 못했으면 견준 결과라고 말함', /비슷한 규칙이 이미 있습니다/.test(t111) && /shop · CLAUDE\.md 2번째 줄/.test(t111) && t111.includes('<b>결론부터</b>') && !lc[0].querySelector('.like b b') && lc[0].querySelector('.rule').textContent === GL.rule && /Claude Code로 바꾸기/.test(t111) && /이 규칙이 아님/.test(t111) && /비슷한 규칙을 찾지 못했습니다/.test(lc[1].textContent) && !/알지 못해/.test(lc[1].textContent), [t111, lc[1].textContent]);
+    calls.length = 0; over.copy = async () => true; over.openPath = async () => ({ ok: true }); lc[0].querySelector('[data-op=ask]').click(); await tick(); document.querySelector('#cl-copy').click(); clClose(); lc[0].querySelector('[data-op=file]').click(); await tick();
     const a113 = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
     ok('U113', '바꿔 달라는 말: 새로 넣지 말고 그 파일 그 줄을, 지금 글과 바꿀 글을 적고 먼저 보여 달라고 함. 파일 열기는 그 규칙의 파일', a113.includes('/h/w/shop/CLAUDE.md') && a113.includes('2번째 줄') && a113.includes(LK.text) && a113.includes(GL.rule) && /새로 넣지 말고/.test(a113) && /먼저 보여/.test(a113) && (calls.find((c) => c[0] === 'openPath') || [])[1] === LK.file, a113);
     calls.length = 0; over.repeats = async (op) => ({ ok: true, view: { ...rv, groups: [{ ...GL, like: op === 'unlike' ? null : LK, unliked: op === 'unlike' }] } }); lc[0].querySelector('[data-op=unlike]').click(); await tick();
     const u114 = $t('#rp-list .rp'), k114 = rops(); document.querySelector('#rp-list [data-op=like]').click(); await tick();
     ok('U114', '"이 규칙이 아님"을 누르면 그 규칙을 떼고, 되돌릴 수 있음', JSON.stringify(k114) === '[["unlike","k1"]]' && !/비슷한 규칙이 이미 있습니다/.test(u114) && /아니라고 하신/.test(u114) && /비슷한 규칙이 이미 있습니다/.test($t('#rp-list .rp')), [k114, u114]);
     rv = { ...rv, groups: [{ ...GL, like: { ...LK, gone: true } }] }; await load(); const g115 = $t('#rp-list .rp');
-    ok('U115', '그 규칙 줄이 바뀌었거나 없어졌으면 그렇게 말하고, 없는 줄을 바꾸라고 하지 않음', /바뀌었거나 없어졌습니다/.test(g115) && !/바꿔 달라는 말/.test(g115) && !/이미 있습니다/.test(g115), g115);
+    ok('U115', '그 규칙 줄이 바뀌었거나 없어졌으면 그렇게 말하고, 없는 줄을 바꾸라고 하지 않음', /바뀌었거나 없어졌습니다/.test(g115) && !/Claude Code로 바꾸기/.test(g115) && !/이미 있습니다/.test(g115), g115);
     const RL = { ...RPLAN, rules: 12, rules_found: 12, rules_chars: 900, text: '규칙 든 글' }; calls.length = 0;
     over.repeats = async (op, arg) => (arg.rules ? RL : { ...RL, rules: 0, rules_chars: 0, text: '규칙 뺀 글' }); document.querySelector('#rp-plan').click(); await tick();
     const w116 = $t('#rp-rows'), c116 = document.querySelector('#rp-norules'), v116 = vis('#rp-norules') && !c116.checked; c116.click(); await tick();
@@ -275,22 +276,22 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const gops = () => calls.filter((c) => c[0] === 'gains').map((c) => c.slice(1));
     const gcards = () => [...document.querySelectorAll('#gn-list .rp')];
     await load(); go('time');
-    ok('U60', '잃은 시간: 잰 적이 없으면 "지금 검사"를 하라고 하고 홈 줄·메뉴 수·고친 뒤 칸이 없음', /지금 검사/.test($t('#gn-top')) && !gcards().length && document.querySelector('#h-gn').hidden && document.querySelector('#nav-gn').hidden && !vis('#gn-after'), $t('#gn-top'));
+    ok('U60', '잃은 시간: 잰 적이 없으면 "지금 검사"를 하라고 하고 홈 줄·메뉴 수·고친 뒤 칸이 없음', /지금 검사/.test($t('#gn-top')) && !gcards().length && !task('gain') && !vis('#h-win') && document.querySelector('#nav-gn').hidden && !vis('#gn-after'), $t('#gn-top'));
     gv = GV; await load(); go('time');
     ok('U61', '전체 시간·비율과 큰 원인부터: 되찾을 시간·횟수·잃는 것을 함께 말하고, 기록 속 태그는 글자로 보임', /3시간 18분/.test($t('#gn-top')) && /약 5%/.test($t('#gn-top')) && gcards().length === 2 && /최대 1시간 44분/.test(gcards()[0].textContent) && /388번/.test(gcards()[0].textContent) && /잃는 것/.test(gcards()[0].textContent) && !gcards()[0].querySelector('h3 b') && /최대 54분/.test(gcards()[1].textContent), gcards().map((x) => x.textContent));
-    ok('U62', '이미 껐거나 바꿀 수 없거나 작은 원인은 할 일로 세지 않고 작은 글로만', $t('#nav-gn') === '2' && /old 플러그인의 훅을 기다림 15분\(이미 끔\)/.test($t('#gn-small')) && /예전 것/.test($t('#gn-small')) && /한국어/.test($t('#gn-small')), $t('#gn-small'));
+    ok('U62', '이미 끈 원인은 "이미 줄인 것"에, 바꿀 수 없거나 작은 원인은 작은 글로. 둘 다 할 일로 세지 않음', $t('#nav-gn') === '2' && !/old/.test($t('#gn-small')) && /old 플러그인/.test($t('#gn-off')) && /기다림 15분/.test($t('#gn-off')) && /예전 것/.test($t('#gn-small')) && /한국어/.test($t('#gn-small')), $t('#gn-small'));
     go('home');
-    ok('U63', '홈: 잃은 시간과 되찾을 시간 한 줄, 누르면 그 화면으로', vis('#h-gn') && /3시간 18분/.test($t('#h-gn')) && /최대 1시간 44분/.test($t('#h-gn')) && (document.querySelector('#h-gn [data-gn]').click(), document.querySelector('#time').classList.contains('on')), $t('#h-gn'));
-    calls.length = 0; over.copy = async () => true; gcards()[0].querySelector('[data-op=ask]').click(); await tick();
+    ok('U63', '홈의 할 일: 가장 큰 원인 하나와 되찾을 시간, 자세히를 누르면 그 화면으로', /최대 1시간 44분/.test((task('gain') || {}).t) && homeTasks().filter((x) => x.k.startsWith('gain')).length === 1 && (task('gain').more[0][1](), document.querySelector('#time').classList.contains('on')), task('gain'));
+    calls.length = 0; over.copy = async () => true; gcards()[0].querySelector('[data-op=ask]').click(); await tick(); document.querySelector('#cl-copy').click(); await tick();
     const ga = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
-    over.copy = async () => false; gcards()[0].querySelector('[data-op=ask]').click(); await tick();
-    ok('U64', '맡길 말: 무엇을 지키는 훅인지·잃는 것·되돌리는 방법을 묻고, 허락 뒤에만 바꾸게 하며, 복사가 실패하면 실패라고 함', ga.includes('388번') && ga.includes('무엇을 지키려고') && ga.includes('잃는 것') && ga.includes('되돌리는 방법') && ga.includes('내가 좋다고 하면') && $t('#gn-msg').includes('복사하지 못했습니다'), ga);
+    over.copy = async () => false; document.querySelector('#cl-copy').click(); await tick(); const m64 = $t('#cl-msg'); clClose();
+    ok('U64', '맡길 말: 무엇을 지키는 훅인지·잃는 것·되돌리는 방법을 묻고, 허락 뒤에만 바꾸게 하며, 복사가 실패하면 실패라고 함', ga.includes('388번') && ga.includes('무엇을 지키려고') && ga.includes('잃는 것') && ga.includes('되돌리는 방법') && ga.includes('내가 좋다고 하면') && m64.includes('복사하지 못했습니다'), ga);
     calls.length = 0; over.gains = () => hold('gn'); gcards()[0].querySelector('[data-op=mark]').click(); await tick(); const gm = every(true);
     const S0 = (cause, lost, start) => ({ act: 40000, lost, cause, n: 1, start });
     const M = { id: 'm1', kind: 'mark', name: '사실', key: 'block|사실', day: '2026-12-12', state: 'wait', before: S0(19.5, 41, 31000), after: S0(null, null, null), left: 10800, others: 0, words: {} };
     gate.gn.ok({ ok: true, view: { ...GV, changes: [M], causes: GV.causes.map((c, i) => (i ? c : { ...c, marked: '2026-12-12' })) } }); await tick();
     ok('U65', '"바꿨습니다": 도는 동안 단추를 잠그고, 표시한 뒤 할 일 수에서 빠지며, 뒤가 모자라면 좋아졌다고 하지 않고 얼마나 더 일해야 하는지 알림', gm && every(false) && JSON.stringify(gops()) === JSON.stringify([['mark', GV.causes[0].key]]) && $t('#nav-gn') === '1' && !gcards()[0].querySelector('[data-op=mark]') && /아직 견주기 이릅니다/.test($t('#gn-changes')) && /3시간쯤/.test($t('#gn-changes')) && !/줄었습니다/.test($t('#gn-changes')), $t('#gn-changes'));
-    const gch = async (...cs) => { gv = { ...GV, changes: cs }; await load(); return [$t('#gn-changes'), $t('#h-gn')]; };
+    const gch = async (...cs) => { gv = { ...GV, changes: cs }; await load(); return [$t('#gn-changes'), $t('#h-win')]; };
     const OKM = { ...M, state: 'ok', after: S0(1.2, 20, 26000), left: 0, others: 1, words: { cause: 'less', lost: 'less', start: 'less' } };
     const g1 = await gch(OKM), g2 = await gch({ ...OKM, after: S0(30, 60, 1), words: { cause: 'more', lost: 'more', start: 'same' } }), g3 = await gch({ ...OKM, kind: 'off', name: 'big', key: null, words: { cause: null, lost: 'same', start: 'less' } }), g4 = await gch({ ...OKM, state: 'no_before', words: {} }, { ...OKM, id: 'x', state: 'no_after', words: {} }), g5 = await gch({ ...OKM, kind: 'on', name: 'big', key: null });
     ok('U66', '바꾼 뒤: 앞뒤 값과 줄었음·늘었음을 그대로 말하고, 함께 바꾼 것이 있으면 나누지 못한다고 함', /19.5분/.test(g1[0]) && /1.2분/.test(g1[0]) && /줄었습니다/.test(g1[0]) && /1가지 더 있어/.test(g1[0]) && /고친 뒤 좋아졌습니다/.test(g1[1]) && /늘었습니다/.test(g2[0]) && !/좋아졌습니다/.test(g2[1]), { g1, g2 });
@@ -301,11 +302,11 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U68', '그대로 두기로 한 것은 할 일·메뉴 수에서 빠지고 되돌릴 수 있으며, 실패하면 까닭을 말함', kp[0] === 1 && kp[1] === '1' && kp[2] && JSON.stringify(gops()) === JSON.stringify([['unkeep', GV.causes[0].key]]) && /까닭/.test($t('#gn-msg')) && gcards().length === 1, { kp, o: gops() });
     ok('U69', '규칙으로 넣은 말도 "고친 뒤"에 함께 보임', /규칙 넣음: 영어로 답함/.test($t('#gn-changes')) && /12개에서는 다시 나오지 않았/.test($t('#gn-changes')), $t('#gn-changes'));
     gv = { ...GV, act: 0, lost: 0, causes: [] }; await load(); const z1 = $t('#gn-top'); gv = { ...GV, lost: 20, causes: [] }; await load();
-    ok('U70', '일한 기록이 없으면 0%라 하지 않고, 거의 없으면 없다고 함', /잴 것이 없습니다/.test(z1) && !/NaN|%/.test(z1) && /거의 없습니다/.test($t('#gn-top')) && /1% 미만/.test($t('#gn-top')) && document.querySelector('#h-gn').hidden, { z1, z: $t('#gn-top') });
+    ok('U70', '일한 기록이 없으면 0%라 하지 않고, 거의 없으면 없다고 함', /잴 것이 없습니다/.test(z1) && !/NaN|%/.test(z1) && /거의 없습니다/.test($t('#gn-top')) && /1% 미만/.test($t('#gn-top')) && !task('gain'), { z1, z: $t('#gn-top') });
     delete over.gains; gv = null; rv = null;
     // 이번 주 한 일
     let kv = null; over.workView = async () => kv; await load(); go('work');
-    ok('U72', '이번 주 한 일: 모은 적이 없으면 모으라고 하고 보고 글·홈 줄·"내가 얻는 것" 칸이 없음', /아직 모은 것이 없습니다/.test($t('#wk-top')) && !vis('#wk-out') && document.querySelector('#h-gain').hidden && $t('#wk-again') === '모으기', $t('#wk-top'));
+    ok('U72', '한 일: 모은 적이 없으면 모으라고 하고 보고 글·고를 목록·홈 줄이 없음', /아직 모은 것이 없습니다/.test($t('#wk-top')) && !vis('#wk-out') && document.querySelector('#h-wk').hidden && document.querySelector('#wk-pick').hidden && $t('#wk-again') === '모으기', $t('#wk-top'));
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return iso(d); };
     const off = (new Date().getDay() + 6) % 7, D1 = (t, n) => ({ t, n, day: ago(0) });
     const PJ = (o) => ({ key: 'k1', name: 'shop', act: 7200, me: true, done: [], doing: [], rel: [], ...o });
@@ -330,9 +331,10 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U74', '뺀 저장소는 글에서 빠지고 주를 바꿔도 빠진 채, 지난주를 고르면 지난주 글', !/secret|비밀/.test(t74) && /먼저 한 일/.test(t74) && /지난주 일/.test(l74) && !/먼저 한 일/.test(l74) && !/secret/.test(txt()), { t74, l74 });
     calls.length = 0; document.querySelector('#wk-text').value = '고친 글'; over.copy = async () => true; document.querySelector('#wk-copy').click(); await tick(); const c75 = (calls.find((c) => c[0] === 'copy') || [])[1], m75 = $t('#wk-msg'); over.copy = async () => false; document.querySelector('#wk-copy').click(); await tick();
     ok('U75', '사람이 고친 글 그대로 복사하고, 실패하면 실패라고 함', c75 === '고친 글' && /복사했습니다/.test(m75) && /복사하지 못했습니다/.test($t('#wk-msg')), [c75, m75, $t('#wk-msg')]);
-    const pos = () => document.querySelector('#h-gain').compareDocumentPosition(document.querySelector('#h-title')) & Node.DOCUMENT_POSITION_FOLLOWING ? '위' : '아래';
-    const st76 = base.state; await show(P([R(1, 1)]), {}); const o76 = [pos(), vis('#h-gain'), $t('#h-wk')]; await show(P([R(1, 0)]), {}); const r76 = [pos(), vis('#h-gain')]; await show(P([R(1, 1)]), {}); const b76 = pos();
-    ok('U76', '홈: "내가 얻는 것"이 점검 결과보다 먼저, 급한 문제가 있을 때만 그 아래로, 다시 위로', o76[0] === '위' && o76[1] && /이번 주 끝낸 일 3건, 내보낸 버전 2개/.test(o76[2]) && r76[0] === '아래' && r76[1] && b76 === '위', { o76, r76, b76 }); base.state = st76;
+    const st76 = base.state; await show(P([R(1, 1)]), {}); go('home'); calls.length = 0; over.copy = async () => true; const o76 = $t('#h-wk'); document.querySelector('#h-wk [data-wkcopy]').click(); await tick(); const c76 = (calls.find((c) => c[0] === 'copy') || [])[1];
+    ok('U76', '홈의 한 일은 한 줄이고, 거기서 바로 보고 글 전체를 복사함', /이번 주 끝낸 일 3건, 내보낸 버전 2개/.test(o76) && c76 === txt() && /먼저 한 일/.test(c76), { o76, c76 });
+    go('work'); const w76 = [document.querySelector('#wk-out').compareDocumentPosition(document.querySelector('#wk-pick')) & Node.DOCUMENT_POSITION_FOLLOWING, vis('#wk-pick'), $t('#wk-pick-t')];
+    ok('U121', '한 일: 보고 글이 먼저, 넣을 일 고르기는 아래에 몇 개 넣었는지와 함께', !!w76[0] && w76[1] && /7개 중 6개 넣음|\d개 중 \d개 넣음/.test(w76[2]), w76); base.state = st76;
     kv = { ...KV, weeks: [{ ...WT, projects: [], talks: [] }, WL] }; await load(); const a77 = $t('#h-wk'); document.querySelector('#h-wk [data-wk]').click(); const g77 = [txt(), document.querySelector('#work').classList.contains('on')];
     kv = { ...KV, weeks: [{ ...WT, first: ago(off + 7), last: ago(off + 3) }, WL] }; await load(); document.querySelector('#wk-tabs [data-w=this]').click();
     ok('U77', '이번 주에 아직 없으면 홈은 지난주 것을 지난주라고 말하고 그 글을 엶, 지난주에 모은 것을 "이번 주"라고 하지 않음', /지난주 끝낸 일 1건/.test(a77) && /지난주 일/.test(g77[0]) && g77[1] && document.querySelector('#h-wk').hidden && /다시 모으기/.test($t('#wk-top')), { a77, g77, t: $t('#wk-top') });
@@ -340,16 +342,16 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U78', '모으는 동안 단추를 잠그고, 실패하면 까닭을 말하며 앞의 결과는 남김', k78 && every(false) && !dis('#wk-again') && /까닭/.test($t('#wk-msg')) && /먼저 한 일/.test(txt()), $t('#wk-msg'));
     delete over.work; kv = null;
     // 바뀐 것 · 끄기 명령 · 명령에 막힌 말
-    let sv = []; over.since = async () => sv; await show(P([R(1, 1)]), {}); const n81 = vis('#h-since');
-    sv = [{ t: 'on', name: 'design-pack' }, { t: 'edit', name: '<b>shop</b>의 CLAUDE.md' }, { t: 'hooks', name: '계정의 settings.json' }, { t: 'gone', name: 'x' }, { t: 'new', name: 'y' }, { t: 'off', name: 'z' }]; await load(); const t81 = tx('#h-since'), l81 = document.querySelectorAll('#h-since li').length;
-    ok('U81', '마지막 검사 뒤 바뀐 것: 없으면 안 보이고, 있으면 넷까지와 나머지 수, 이름 속 태그는 글자로', !n81 && vis('#h-since') && /design-pack 플러그인을 켬/.test(t81) && /내용이 바뀜: <b>shop/.test(t81) && /훅이 바뀜/.test(t81) && /그 밖에 2가지/.test(t81) && l81 === 5, t81);
-    over.scan = () => hold('scan'); document.querySelector('#h-since-b').click(); await tick(); const k82 = every(true) && dis('#h-since-b'); gate.scan.ok({ ok: false, cancelled: true }); await tick();
-    await show(null, {}); const e82 = vis('#h-since'); delete over.since;
-    ok('U82', '"다시 검사"로 바로 검사하고 도는 동안 잠김, 검사한 적이 없으면 보이지 않음', k82 && !dis('#h-since-b') && !e82, { k82, e82 });
+    let sv = []; over.since = async () => sv; await show(P([R(1, 1)]), {}); const n81 = !!task('since');
+    sv = [{ t: 'on', name: 'design-pack' }, { t: 'edit', name: '<b>shop</b>의 CLAUDE.md' }, { t: 'hooks', name: '계정의 settings.json' }, { t: 'gone', name: 'x' }, { t: 'new', name: 'y' }, { t: 'off', name: 'z' }]; await load(); go('home'); const t81 = tx('#h-one'), l81 = !document.querySelector('#h-one b, #h-one shop');
+    ok('U81', '마지막 검사 뒤 바뀐 것: 없으면 안 보이고, 있으면 넷까지와 나머지 수, 이름 속 태그는 글자로', !n81 && vis('#h-one') && /design-pack 플러그인을 켬/.test(t81) && /내용이 바뀜: <b>shop/.test(t81) && /훅이 바뀜/.test(t81) && /그 밖에 2가지/.test(t81) && l81, t81);
+    over.scan = () => hold('scan'); document.querySelector('#h-one [data-act]').click(); await tick(); const k82 = every(true) && dis('#h-one [data-act]'); gate.scan.ok({ ok: false, cancelled: true }); await tick();
+    await show(null, {}); const e82 = vis('#h-now'); await show(P([R(1, 1)]), {}); const f82 = dis('#h-one [data-act]'); delete over.since;
+    ok('U82', '"다시 검사"로 바로 검사하고 도는 동안 잠김, 검사한 적이 없으면 보이지 않음', k82 && !f82 && !e82, { k82, e82, f82 });
     gv = { ...GV, causes: [{ key: 'hook|plugin:gate', kind: 'hook', owner: 'plugin:gate', id: "ga'te@team", s: 900, x: 900, n: 9, last: '', keep: false, marked: null, off: false }, { key: 'wait|', kind: 'wait', title: '', owner: null, s: 791, x: 791, n: 3, last: '', keep: false, marked: null }] }; await load(); go('time');
     calls.length = 0; over.copy = async () => true; document.querySelectorAll('#gn-list [data-op=cmd]').forEach((b) => b.click()); await tick(); const c83 = calls.filter((c) => c[0] === 'copy').map((c) => c[1]);
     ok('U83', '플러그인 원인에는 끄기·되돌리기 명령(이름을 안전하게 감쌈)과 함께 꺼지는 것, 다른 원인에는 없음', JSON.stringify(c83) === JSON.stringify(["claude plugin disable 'ga'\\''te@team' --scope user", "claude plugin enable 'ga'\\''te@team' --scope user"]) && /다른 기능도 함께 꺼집니다/.test(gcards()[0].textContent) && !gcards()[1].querySelector('[data-op=cmd]'), c83);
-    calls.length = 0; gcards()[1].querySelector('[data-op=ask]').click(); await tick(); const a84 = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
+    calls.length = 0; gcards()[1].querySelector('[data-op=ask]').click(); await tick(); document.querySelector('#cl-copy').click(); clClose(); await tick(); const a84 = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
     ok('U84', '명령에 막힌 말: Ctrl+B를 알려 주고, 맡길 말은 규칙 한 줄(먼저 보여 달라고)', /Ctrl\+B/.test(gcards()[1].textContent) && /3번/.test(gcards()[1].textContent) && /264초/.test(gcards()[1].textContent) && a84.includes('run_in_background') && a84.includes('먼저 보여') && !/undefined|훅/.test(gcards()[1].textContent + a84), [gcards()[1].textContent, a84]);
     gv = null; await load();
     // 플러그인 · 추이
@@ -396,8 +398,8 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U95', '막힘 평균은 뒤에 시간이 흐른 것만으로 나누고, 뺀 횟수를 말하며, 하나도 없으면 평균을 말하지 않음', /평균 100초/.test(t95) && /6번은 빼고/.test(t95) && /3번 막았습니다/.test(z95) && !/평균|NaN|undefined/.test(z95), [t95, z95]);
     const o96 = [tx('#gn-top'), tx('#rp-top')]; ok('U96', '검사보다 먼저 모은 것이면 두 화면이 그렇다고 밝힘, 되풀이는 규칙으로 넣은 수도 말함', o96.every((x) => /마지막 검사 전에 모은 것/.test(x)) && /2가지, 그중 1가지는 규칙으로 넣음/.test(o96[1]), o96);
     rv = { ...rv, made: '2030-01-01T00:00:00+00:00' }; await load(); ok('U97', '새로 모았으면 그 말이 없음', !/마지막 검사 전에/.test(tx('#rp-top')), tx('#rp-top'));
-    over.copy = async () => true; go('time'); gcards()[0].querySelector('[data-op=ask]').click(); await tick(); const m98 = tx('#gn-msg'); go('home'); go('time');
-    ok('U98', '다른 화면에 다녀오면 "복사했습니다"가 남지 않음', /복사했습니다/.test(m98) && !tx('#gn-msg'), m98);
+    over.copy = async () => true; go('time'); gcards()[0].querySelector('[data-op=ask]').click(); await tick(); clClose(); const m98 = tx('#gn-msg'); go('home'); go('time');
+    ok('U98', '다른 화면에 다녀오면 지난 안내가 남지 않음', /정말 줄었는지/.test(m98) && !tx('#gn-msg'), m98);
     gv = null; rv = null;
     // 보고 글: 일마다 넣고 빼기, 고친 글 지키기
     localStorage.removeItem('wkReport'); Object.keys(wkAll).forEach((k) => delete wkAll[k]); kv = KV; await load(); go('work');
@@ -412,6 +414,47 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     document.querySelector('#wk-reset').click();
     ok('U103', '고친 것을 지우면 글을 새로 만듦(뺀 것은 뺀 채)', !/고침/.test(txt()) && /새 일/.test(txt()) && !vis('#wk-kept'), txt());
     kv = null; await load();
+    // 할 일 하나 · 이미 얻은 것 · Claude Code 열기(0.17.0)
+    ['homeLater', 'homeKeep'].forEach((k) => localStorage.removeItem(k)); gv = null; rv = null; over.since = async () => [];
+    const PN = (rows, o) => ({ ...P(rows, o), scan: 's1' }); const TG = [{ name: 'shop', top: '/h/w/shop', included: true }];
+    const SM = { start: 1, blocks: 0, start_word: '가벼움' }; const VS = { version: '0.8.1', home: '/h' };
+    const OL = [{ name: 'mega', id: 'mega@m', uses: 0, projects: ['/h/w/shop'] }];
+    const h2 = () => (document.querySelector('#h-one h2') || {}).textContent; const press = async (q) => { document.querySelector(q).click(); await tick(); };
+    await show(PN([], { targets: TG }), { ...SM, only: OL, todo: ['<i>진단서</i> 일 — 까닭', 'mega를 shop에서도 끌지 정하기(선택) — x'] }, VS); go('home');
+    const a122 = [h2(), tx('#h-one'), document.querySelectorAll('#h-one .btn:not(.g)').length]; calls.length = 0; await press('#h-one [data-act="-1"]'); const b122 = [vis('#cl-sheet'), tx('#cl-at'), tx('#cl-text')]; await press('#cl-go'); const c122 = calls.filter((c) => c[0] === 'claudeOpen').map((c) => c[1]);
+    ok('U122', '한 프로젝트에만 켜진 플러그인: 그 프로젝트 이름을 말하고, 누르면 그 폴더와 보낼 말을 먼저 보인 뒤 그대로 엶(계정 설정은 바꾸지 말라고, 바꾸기 전에 보여 달라고)', a122[0] === 'shop에서도 mega 플러그인을 끌까요?' && /계정에서는 이미 껐고/.test(a122[1]) && a122[2] === 1 && b122[0] && b122[1] === '/h/w/shop'.replace('/h', '~') && c122.length === 1 && c122[0].cwd === '/h/w/shop' && c122[0].text === b122[2] && /mega@m/.test(b122[2]) && /계정 설정은 바꾸지 마/.test(b122[2]) && /먼저 보여/.test(b122[2]) && !vis('#cl-sheet'), [a122, b122, c122]);
+    await press('#h-one [data-act="0"]'); const a123 = h2(); await load(); const b123 = h2(); await press('#h-one [data-later]'); const c123 = [h2(), tx('#h-one'), !!document.querySelector('#h-one [data-act]')]; await press('#h-one [data-unlater]'); const d123 = h2();
+    ok('U123', '"일부러 켠 것"은 다시 열어도 묻지 않고, 다음 할 일이 나오며, "나중에"로 모두 미루면 할 일이 없다고 하되 미룬 것을 되돌릴 수 있음', a123 === '<i>진단서</i> 일' && b123 === a123 && c123[0] === '지금 할 일은 없습니다' && /1가지/.test(c123[1]) && !c123[2] && d123 === '<i>진단서</i> 일', [a123, b123, c123, d123]);
+    keepSet('homeLater', { [task('dg').k]: Date.now() - 8 * 864e5 }); renderHome(); const a124 = h2(); keepSet('homeLater', { [task('dg').k]: Date.now() + 864e5 }); renderHome(); const b124 = h2(); localStorage.removeItem('homeLater');
+    ok('U124', '미룬 일은 이레가 지나면 다시 나오고, 시계가 어긋난 값은 믿지 않음', a124 === '<i>진단서</i> 일' && b124 === a124, [a124, b124]);
+    const ASK = (i) => `<div class="gbtns gask"><button class="gcopy p" data-copy="맡길 말 ${i}">Claude에게 맡길 말 복사</button></div><p class="gnote">Claude Code에 붙여 넣으면</p>`; const RA = (i, g) => ({ ...R(i, g), name: 'shop / x', guide_html: ASK(i) });
+    localStorage.removeItem('homeKeep'); gv = { ...GV }; over.since = async () => [{ t: 'plug', name: 'a' }]; const ord = []; const step = () => { const x = homeTasks().find((y) => !isLater(y.k)); if (x) { ord.push(x.k.split('|')[0]); keepSet('homeLater', { ...homeLater(), [x.k]: Date.now() }); } return !!x; };
+    await show(PN([RA(1, 1), RA(2, 0)], { targets: TG, unread: ['~/a.json'], version: '0.8.0' }), { ...SM, only: OL }, VS); while (step() && ord.length < 20);
+    ok('U125', '할 일의 순서: 바뀐 것 확인 → 급한 것 → 읽지 못한 파일 → 새 버전 → 한 프로젝트에만 켜진 것 → 시간을 가장 많이 잃게 한 것 → 급하지 않은 것', ord.join() === 'since,row,file,ver,only,gain,row', ord); localStorage.removeItem('homeLater'); over.since = async () => [];
+    await show(PN([RA(2, 0)], { targets: TG }), SM, VS); go('home'); await press('#h-one [data-act="-1"]'); const a126 = [tx('#cl-at'), tx('#cl-text')]; clClose(); await press('#h-one [data-act="0"]'); const b126 = [document.querySelector('#result').classList.contains('on'), tx('#detail .gask') + tx('#detail .gask + .gnote')]; await press('#detail .gask .gcopy'); const c126 = tx('#cl-text') + tx('#cl-at'); clClose();
+    ok('U126', '급한 것도 홈과 해결 방법에서 그 프로젝트 폴더로 맡기고, 해결 방법을 볼 수 있음', a126.join() === '~/w/shop,맡길 말 2' && b126[0] && /Claude Code로 고치기/.test(b126[1]) && !/붙여 넣/.test(b126[1]) && c126 === '맡길 말 2~/w/shop', [a126, b126, c126]);
+    const FX0 = { text: 'x', better: true, from: '2026-12-20T10:00', fixed: [{ t: 'mega 플러그인을 끔' }, { t: '고침: <b>긴 규칙</b>' }] }; const BK = 'block|x'; const DONE = { ...GV, causes: [C(BK, { title: 'x', s: 6420, x: 6400, plugin: 'mega', off: true }), C('hook|plugin:mega', { owner: 'plugin:mega', s: 4920, x: 4000, off: true }), C('wait|', { kind: 'wait', s: 860, x: 860 })], changes: [{ ...M, kind: 'off', name: 'mega', key: null, day: '2026-12-26' }] };
+    gv = DONE; await show(PN([], { targets: TG }), { ...SM, only: OL }, VS); go('home'); const a127 = tx('#h-win'); go('time'); const b127 = [tx('#gn-off'), tx('#gn-top'), tx('#gn-small'), document.querySelector('#gn-after').compareDocumentPosition(document.querySelector('#gn-list')) & Node.DOCUMENT_POSITION_FOLLOWING, tx('#gn-changes')];
+    ok('U127', '이미 끈 가장 큰 원인을 홈 맨 위에서 알아주고(막힘·기다림을 나눠), 아직 줄었다고 하지 않음. 되찾은 시간에는 이미 줄인 것이 먼저, 아직 켜진 프로젝트도 말함', /가장 큰 원인을 이미 끄셨습니다: mega/.test(a127) && /막힘 1시간 47분, 기다림 1시간 22분/.test(a127) && /3시간쯤 더 일하고/.test(a127) && !/줄었습니다/.test(a127) && /12월 26일에 끔/.test(b127[0]) && /shop에는 아직 켜져/.test(b127[0]) && /3시간 9분은 이미 끈/.test(b127[1]) && !/mega/.test(b127[2]) && !!b127[3] && !/mega/.test(b127[4]), [a127, b127]);
+    gv = { ...DONE, causes: DONE.causes.map((c) => ({ ...c, off: false })) }; await load(); const a128 = vis('#h-win'); go('home'); const b128 = vis('#h-win'); gv = { ...DONE, causes: DONE.causes.map((c) => ({ ...c, s: 200, x: 200 })) }; await load(); const c128 = vis('#h-win');
+    ok('U128', '끈 것이 없거나 작은 것이면 자랑하지 않음', !a128 && !b128 && !c128, [a128, b128, c128]);
+    gv = { ...DONE, changes: DONE.changes.concat(['p1', 'p2'].map((n) => ({ ...M, id: n, kind: 'off', name: n, key: null, day: '2026-12-26' }))) }; await show(PN([], { targets: TG }), SM, { ...VS, change: FX0 }); go('home'); const a133 = [vis('#h-change'), tx('#h-win')]; go('time'); const b133 = [document.querySelectorAll('#gn-after .rp').length, tx('#gn-changes')];
+    ok('U133', '이미 얻은 것은 한 칸에: 고친 것도 거기에 이름으로(끈 플러그인은 되풀이하지 않음). 끈 플러그인 가운데 견줄 것이 없는 것은 한 칸에 이름으로', !a133[0] && /1가지를 고치셨습니다: <b>긴 규칙<\/b>/.test(a133[1]) && !document.querySelector('#h-win b b') && b133[0] === 2 && /그 밖에 끈 플러그인 2개/.test(b133[1]) && /p1/.test(b133[1]) && /p2/.test(b133[1]), [a133, b133]);
+    over.claudeLink = async () => false; gv = { ...GV }; await load(); go('time'); calls.length = 0; await press('#gn-list [data-op=ask]'); const a129 = [vis('#cl-go'), vis('#cl-no'), tx('#cl-no'), document.activeElement.id]; await press('#cl-copy'); const b129 = calls.map((c) => c[0]); clClose(); over.claudeLink = async () => true;
+    over.claudeOpen = async () => ({ ok: false, error: '까닭' }); await press('#gn-list [data-op=ask]'); await press('#cl-go'); const c129 = [vis('#cl-sheet'), tx('#cl-msg')]; document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); const d129 = vis('#cl-sheet'); clOpen({ text: 'a'.repeat(5001), cwd: '/h' }); await tick(); const e129 = [vis('#cl-go'), tx('#cl-no')]; clClose(); delete over.claudeOpen;
+    ok('U129', '열 수 없는 PC·너무 긴 글: 여는 단추 없이 복사와 까닭. 여는 데 실패하면 창을 닫지 않고 까닭을 말함. Esc로 닫힘', !a129[0] && a129[1] && /복사/.test(a129[2]) && a129[3] === 'cl-copy' && b129.includes('copy') && !b129.includes('claudeOpen') && c129[0] && /까닭/.test(c129[1]) && !d129 && !e129[0] && /글이 길어/.test(e129[1]), [a129, b129, c129, d129, e129]);
+    let sn = []; over.since = async () => sn; clAway = false; gv = null; await show(PN([], { targets: TG }), SM, VS); go('work'); sn = [{ t: 'off', name: 'mega' }]; window.dispatchEvent(new Event('focus')); await tick(); const a130 = [!!task('since'), vis('#note2')];
+    await clOpen({ text: 'x', cwd: '/h' }); await press('#cl-go'); keepSet('homeLater', { since: Date.now() }); window.dispatchEvent(new Event('focus')); await tick(); const b130 = [vis('#note2'), tx('#note2')]; document.querySelector('#note2').click(); const c130 = [h2(), tx('#h-one')]; go('work'); window.dispatchEvent(new Event('focus')); await tick(); const d130 = vis('#note2');
+    ok('U130', 'Claude Code를 열고 돌아오면 바뀐 것을 저절로 알아보고 다시 검사를 권함(열지 않았으면 보지 않고, 같은 것을 두 번 알리지 않음)', !a130[0] && !a130[1] && b130[0] && /바뀐 것이 있습니다/.test(b130[1]) && /나아졌는지/.test(c130[0]) && /mega 플러그인을 끔/.test(c130[1]) && !d130, [a130, b130, c130, d130]); over.since = async () => []; clAway = false; localStorage.removeItem('homeLater');
+    const nav = [...document.querySelectorAll('.side a')].filter((a) => !a.hidden).map((a) => a.querySelector('span').textContent); const tabs = [...document.querySelectorAll('#ctabs a')].map((a) => a.dataset.s); const tb = tabs.map((t) => { document.querySelector(`#ctabs a[data-s=${t}]`).click(); return document.querySelector(`#${t}`).classList.contains('on') && vis('#ctabs') && document.querySelector('.side a.on').dataset.s === 'check' && document.querySelectorAll('#ctabs a.on').length === 1; }); go('home');
+    ok('U131', '메뉴는 여섯, 점검 아래에 요약·개선할 점·플러그인·지난 검사·숨긴 항목이 모두 있고 다른 화면에서는 탭이 없음', nav.join() === '홈,한 일,되찾은 시간,같은 말 줄이기,점검,설정' && tabs.join() === 'check,result,plugs,history,ignore' && tb.every(Boolean) && !vis('#ctabs'), [nav, tabs, tb]);
+    await show(PN([R(1, 3), R(2, 4)], { targets: TG }), SM, VS); go('result'); const a132 = [document.querySelectorAll('#rows .item').length, tx('#rows')]; await press('#gray-open'); const b132 = document.querySelectorAll('#rows .item').length; grayOpen = false; await show(PN([R(1, 3), R(3, 1)], { targets: TG }), SM, VS); const c132 = document.querySelectorAll('#rows .item').length; await show(PN([R(1, 3)], { targets: TG }), SM, VS); setFilter('gray'); const d132 = document.querySelectorAll('#rows .item').length; setFilter('all');
+    ok('U132', '조치·확인할 것이 없으면 참고는 접어 두고 고치지 않아도 된다고 하며, 그래도 보기·참고 탭·조치할 것이 있을 때는 보임', a132[0] === 0 && /참고 2건/.test(a132[1]) && /고치지 않아도 됩니다/.test(a132[1]) && b132 === 2 && c132 === 2 && d132 === 1, [a132, b132, c132, d132]);
+    gv = DONE; await show(PN([], { targets: TG, ntr: 0, projects_dir: '~/.claude/projects', version: '0.8.0' }), { ...SM, only: OL }, VS); go('home'); const a134 = [vis('#h-win'), tx('#h-one'), homeTasks().length]; gv = null;
+    ok('U134', '대화 기록을 찾지 못했으면 홈의 할 일은 그것 하나: 어디를 찾아봤는지와 다시 검사. 얻은 것을 말하지 않음', !a134[0] && /대화 기록을 찾지 못했습니다/.test(a134[1]) && a134[1].includes('~/.claude/projects') && /다시 검사/.test(a134[1]) && a134[2] === 1, a134);
+    await show(PN([{ ...R(1, 0), title: '없는 파일을 가리켜요', where_short: 'shop · CLAUDE.md 2번째 줄', fails: 5 }], { targets: TG }), SM, VS); go('home'); const a135 = [h2(), tx('#h-one p')];
+    ok('U135', '급한 할 일의 제목은 파일 이름이 아니라 무엇이 문제인지, 그 아래에 어디인지와 실패한 횟수', a135[0] === '없는 파일을 가리켜요' && /shop · CLAUDE\.md 2번째 줄/.test(a135[1]) && /5번 실패/.test(a135[1]), a135);
+    go('home');
     // 고친 것을 이름으로
     const FX = { text: '개선할 점 5건 → 1건', better: true, from: '2026-12-20T10:00', fixed: [{ t: 'mega 플러그인을 끔' }, { t: '고침: <b>x</b>', why: '계정' }, { t: 'c' }, { t: 'd' }] };
     await show(P([R(1, 1)]), {}, { change: FX }); const t104 = tx('#h-change'), n104 = document.querySelectorAll('#h-change li').length, b104 = !!document.querySelector('#h-change li b');

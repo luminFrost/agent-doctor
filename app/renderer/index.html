@@ -12,14 +12,11 @@
     <div class="logo"><svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="#1f5fc4"/><path d="M28 18h32l14 14v50H28z" fill="#fff"/><path d="M60 18v14h14z" fill="#b9d0f5"/><path d="M34 56h9l6-15 8 27 6-12h6" fill="none" stroke="#d64545" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg>AI 설정 진단</div>
     <a data-s="home" class="on" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9.5 10 3.5l7 6M5 8.5V16.5h10V8.5"/></svg><span>홈</span></a>
     <a data-s="scan" href="#" hidden><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v3M10 14v3M3 10h3M14 10h3M5 5l2 2M13 13l2 2M5 15l2-2M13 7l2-2"/></svg><span>검사 중</span></a>
-    <a data-s="result" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9M3 5l1 1 2-2M3 10l1 1 2-2M3 15l1 1 2-2"/></svg><span>개선할 점</span><b class="c" id="nav-n" hidden></b></a>
-    <a data-s="work" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12v12H4zM4 8.5h12M7 3v3M13 3v3M7.5 12.5l2 2 3.5-3.5"/></svg><span>이번 주 한 일</span></a>
-    <a data-s="time" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10M5 17h10M6 3v2.5L10 10l4-4.5V3M6 17v-2.5L10 10l4 4.5V17"/></svg><span>잃은 시간</span><b class="c" id="nav-gn" hidden></b></a>
-    <a data-s="repeats" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 9a6 6 0 0 1 10.5-3.5L16 7M16 3.5V7h-3.5M16 11a6 6 0 0 1-10.5 3.5L4 13M4 16.5V13h3.5"/></svg><span>다시 말한 것</span><b class="c" id="nav-rp" hidden></b></a>
-    <a data-s="plugs" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v3"/></svg><span>플러그인</span></a>
-    <a data-s="history" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/></svg><span>지난 검사</span></a>
-    <a data-s="ignore" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10s2.5-4.5 7-4.5S17 10 17 10s-2.5 4.5-7 4.5S3 10 3 10zM4 16 16 4"/></svg><span>숨긴 항목</span><b class="c" id="nav-ig" hidden></b></a>
-    <a data-s="settings" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg><span>설정</span></a>
+    <a data-s="work" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12v12H4zM4 8.5h12M7 3v3M13 3v3M7.5 12.5l2 2 3.5-3.5"/></svg><span>한 일</span></a>
+    <a data-s="time" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10M5 17h10M6 3v2.5L10 10l4-4.5V3M6 17v-2.5L10 10l4 4.5V17"/></svg><span>되찾은 시간</span><b class="c" id="nav-gn" hidden></b></a>
+    <a data-s="repeats" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 9a6 6 0 0 1 10.5-3.5L16 7M16 3.5V7h-3.5M16 11a6 6 0 0 1-10.5 3.5L4 13M4 16.5V13h3.5"/></svg><span>같은 말 줄이기</span><b class="c" id="nav-rp" hidden></b></a>
+    <a data-s="check" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9M3 5l1 1 2-2M3 10l1 1 2-2M3 15l1 1 2-2"/></svg><span>점검</span><b class="c" id="nav-n" hidden></b></a>
+    <a data-s="settings" href="#" class="last"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg><span>설정</span></a>
     <div class="ver">Claude 설정 파일은 바꾸지 않습니다</div>
   </nav>
   <main class="main">
@@ -28,50 +25,30 @@
       <b>python3가 필요합니다.</b> 이 앱은 Mac의 python3(3.9 이상)로 검사합니다. 터미널에서 <code>xcode-select --install</code>을 실행해 설치한 뒤 앱을 다시 여세요.
     </div>
 
+    <div id="stat"><span class="muted" id="dg-msg" role="status"></span> <button class="btn g" id="dg-cancel" hidden>멈추기</button>
+      <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
+    </div>
+    <nav class="ctabs" id="ctabs" aria-label="점검" hidden><a data-s="check" href="#">요약</a><a data-s="result" href="#">개선할 점</a><a data-s="plugs" href="#">플러그인</a><a data-s="history" href="#">지난 검사</a><a data-s="ignore" href="#">숨긴 항목 <b class="c" id="nav-ig" hidden></b></a></nav>
+
     <section class="scr on" id="home">
-      <div class="chg" id="h-change" hidden></div>
-      <div class="note old" id="dg-old" hidden><b>진단서를 다시 만들어야 합니다</b><div id="dg-old-t"></div><button class="btn" id="dg-remake">진단서 다시 만들기</button></div>
-      <div class="note" id="h-oldver" hidden></div>
-      <div class="note" id="h-stop" hidden><b>지난 분석은 끝나지 않았습니다</b><p id="h-stop-t"></p><button class="btn g" id="h-stop-b">계획부터 다시 보기</button> <button class="btn g" id="h-stop-x">닫기</button></div>
-      <div class="note" id="h-since" hidden><b>마지막 검사 뒤 바뀐 것이 있습니다</b><ul id="h-since-l"></ul><button class="btn g" id="h-since-b">다시 검사</button></div>
-      <div id="h-gain" hidden><h2>내가 얻는 것</h2>
-        <ol class="tl" id="h-wk" hidden aria-label="끝낸 일"></ol>
-        <ol class="tl" id="h-gn" hidden aria-label="되찾을 수 있는 시간"></ol>
-        <ol class="tl" id="h-rp" hidden aria-label="같은 말 되풀이하지 않기"></ol>
-      </div>
-      <h1 class="v" id="h-title">Claude Code 설정을 점검해 드립니다</h1>
-      <p class="mm" id="h-sub">보통 1분 안팎 걸립니다(기록이 아주 많으면 몇 분)</p>
-      <p class="mm" id="h-text" hidden></p>
+      <div id="h-hi"><h1 class="v" id="h-hi-t">Claude Code 설정을 점검해 드립니다</h1>
+        <p class="mm" id="h-hi-s">보통 1분 안팎 걸립니다(기록이 아주 많으면 몇 분)</p>
       <ol class="tl" id="h-steps">
         <li><i>1</i><div><b>설정과 대화 기록을 읽습니다</b><span>이 PC 안에서만 읽고, 밖으로 보내지 않습니다</span></div></li>
         <li><i>2</i><div><b>개선할 점을 급한 순서로 보여 줍니다</b><span>해결 방법과 그대로 둬도 되는 경우까지 알려 줍니다</span></div></li>
         <li><i>3</i><div><b>직접 고친 뒤 다시 검사합니다</b><span>앱은 Claude 설정 파일을 바꾸지 않습니다. 사용량이 드는 분석은 동의할 때만 합니다</span></div></li>
       </ol>
-      <ol class="tl" id="dg-todo"></ol>
-      <div class="row" id="h-rest" hidden></div>
-      <ul class="tl" id="h-checks" hidden aria-label="확인한 것"></ul>
-      <p class="mm" id="h-next" hidden></p>
-      <div class="nums" id="h-nums" hidden></div>
-      <div class="row"><button class="btn g" id="dg-open" hidden>진단서 열기</button><button class="btn g" id="h-rep" hidden aria-expanded="false" aria-controls="rep-box">보고·공유</button><button class="btn" id="scan-btn">지금 검사</button><button class="btn g" id="dg-cancel" hidden>멈추기</button></div>
-      <div class="note" id="rep-box" hidden><b>보고·공유</b><div class="row"><button class="btn g" id="h-line">보고용 글 복사</button><button class="btn g" id="h-share">가린 공유용 파일 보내기</button></div></div>
-      <div class="muted" id="dg-msg" role="status"></div>
-      <div class="muted small" id="dg-err" hidden>자세한 오류 기록: <code id="dg-err-path"></code> <button class="btn g" id="dg-err-open">Finder에서 보기</button></div>
-      <details id="h-more"><summary>더 보기</summary>
-        <div id="h-more-diag" hidden>
-        <h3 id="dg-one-t">매번 읽는 것과 끄면 달라지는 것</h3>
-        <div id="dg-one"></div>
-        <div class="eff" id="dg-eff"></div>
-        <h3>사용량이 드는 추가 분석 <span class="muted small">— 누를 때만. 계획을 보고 동의해야 실행합니다</span></h3>
-        <table>
-          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. <b>플러그인을 끄기 전에</b> 재세요(끈 뒤에는 잴 수 없습니다). 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
-          <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
-        </table>
-        <h3>진단서</h3>
-        <div class="muted small" id="dg-last"></div>
-        <div class="row"><button class="btn g" id="dg-make">진단서 다시 만들기</button></div>
-        </div>
+      </div>
+      <div class="note" id="h-stop" hidden><b>지난 분석은 끝나지 않았습니다</b><p id="h-stop-t"></p><button class="btn g" id="h-stop-b">계획부터 다시 보기</button> <button class="btn g" id="h-stop-x">닫기</button></div>
+      <div class="win" id="h-win" hidden></div>
+      <div class="chg" id="h-change" hidden></div>
+      <div id="h-now" hidden><h1 class="lab">지금 하면 좋은 것</h1><div class="one" id="h-one"></div></div>
+      <ol class="tl mini" id="h-wk" hidden aria-label="끝낸 일"></ol>
+      <ol class="tl mini" id="h-ck" hidden aria-label="설정 점검"></ol>
+      <div class="row"><button class="btn" id="scan-btn">지금 검사</button></div>
+      <details id="h-more"><summary>무엇을 읽고 보내지 않나 · 낱말 풀이</summary>
         <h3>무엇을 읽고 무엇을 보내지 않나</h3>
-        <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦), "다시 말한 것" 묶기에 동의할 때(이때 내가 Claude Code에 친 말과 내 규칙 줄이 Claude로 감)만 씁니다</div>
+        <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦), 되풀이한 말 묶기에 동의할 때(이때 내가 Claude Code에 친 말과 내 규칙 줄이 Claude로 감)만 씁니다 · "Claude Code 열기"는 말을 채워 열기만 하고, Enter를 눌러야 Claude로 갑니다</div>
         <h3>낱말 풀이</h3>
         <ul class="small" id="h-gloss">
             <li data-w="세션"><b>세션</b> — Claude Code를 한 번 열어 나눈 대화 하나</li>
@@ -85,9 +62,39 @@
       </details>
     </section>
 
+    <section class="scr" id="check">
+      <div class="note old" id="dg-old" hidden><b>진단서를 다시 만들어야 합니다</b><div id="dg-old-t"></div><button class="btn" id="dg-remake">진단서 다시 만들기</button></div>
+      <div class="note" id="h-oldver" hidden></div>
+      <h1 class="v" id="h-title">아직 검사 결과가 없습니다</h1>
+      <p class="mm" id="h-sub"></p>
+      <p class="mm" id="h-text" hidden></p>
+      <ol class="tl" id="dg-todo"></ol>
+      <div class="row" id="h-rest" hidden></div>
+      <ul class="tl" id="h-checks" hidden aria-label="확인한 것"></ul>
+      <p class="mm" id="h-next" hidden></p>
+      <div class="nums" id="h-nums" hidden></div>
+      <div class="row"><button class="btn g" id="dg-open" hidden>진단서 열기</button><button class="btn g" id="h-rep" hidden aria-expanded="false" aria-controls="rep-box">보고·공유</button><button class="btn g" id="ck-scan">다시 검사</button></div>
+      <div class="note" id="rep-box" hidden><b>보고·공유</b><div class="row"><button class="btn g" id="h-line">보고용 글 복사</button><button class="btn g" id="h-share">가린 공유용 파일 보내기</button></div></div>
+      <details id="c-more"><summary>더 보기: 효과와 추가 분석</summary>
+        <div id="h-more-diag" hidden>
+        <h3 id="dg-one-t">매번 읽는 것과 끄면 달라지는 것</h3>
+        <div id="dg-one"></div>
+        <div class="eff" id="dg-eff"></div>
+        <h3>사용량이 드는 추가 분석 <span class="muted small">— 누를 때만. 계획을 보고 동의해야 실행합니다</span></h3>
+        <table>
+          <tr><th>끈 효과 실측</th><td>목록이 가장 큰 플러그인을 끈 설정과 지금 설정으로 Claude를 번갈아 몇 번 돌려, 세션을 열 때 읽는 양이 실제로 얼마나 주는지 잽니다. <b>플러그인을 끄기 전에</b> 재세요(끈 뒤에는 잴 수 없습니다). 사용량이 조금 듭니다. 설정 파일은 바꾸지 않습니다.<div class="muted small" id="dg-m-at"></div></td><td><button class="btn g" id="dg-m-plan">계획 보기</button></td></tr>
+          <tr><th>내 문서 내용 분석</th><td>내 지시 문서·기억을 Claude에게 한 번 보내 합치기·옮기기·줄이기 제안을 받습니다. 문서 내용이 Claude(Anthropic)로 갑니다 — Claude Code를 쓸 때와 같은 길입니다.<div class="muted small" id="dg-r-at"></div></td><td><button class="btn g" id="dg-r-plan">계획 보기</button></td></tr>
+        </table>
+        <h3>진단서</h3>
+        <div class="muted small" id="dg-last"></div>
+        <div class="row"><button class="btn g" id="dg-make">진단서 다시 만들기</button></div>
+        </div>
+      </details>
+    </section>
+
     <section class="scr" id="scan">
       <h2>검사</h2>
-      <div class="note" id="s-lock" hidden>진단서나 추가 분석이 돌고 있어 검사 버튼이 잠겨 있습니다. 끝나면 저절로 풀립니다(홈에서 진행을 보거나 여기서 멈출 수 있음).</div>
+      <div class="note" id="s-lock" hidden>진단서나 추가 분석이 돌고 있어 검사 버튼이 잠겨 있습니다. 끝나면 저절로 풀립니다(점검에서 진행을 보거나 여기서 멈출 수 있음).</div>
       <div class="muted" id="s-msg">아직 검사를 시작하지 않았습니다.</div>
       <div class="row" id="s-done" hidden><button class="btn" data-go="home">결과 보기</button></div>
       <div class="muted small" id="s-err" hidden>자세한 오류 기록: <code id="s-err-path"></code> <button class="btn g" id="s-err-open">Finder에서 보기</button> <button class="btn g" id="s-report">문제 알리기</button></div>
@@ -98,7 +105,7 @@
         <tr data-st="transcripts"><td>대화 기록 읽기</td><td>대기</td></tr>
         <tr data-st="check"><td>규칙·문서·skill·훅 점검</td><td>대기</td></tr>
         <tr data-st="render"><td>해결 계획 만들기</td><td>대기</td></tr>
-        <tr data-st="gain"><td>한 일·잃은 시간·다시 말한 것 모으기</td><td>대기</td></tr>
+        <tr data-st="gain"><td>한 일·잃은 시간·되풀이한 말 모으기</td><td>대기</td></tr>
         <tr data-st="diag"><td>진단서 만들기(결론·개선안)</td><td>대기</td></tr>
       </table>
       <div class="row"><button class="btn" id="scan-start">지금 검사</button> <button class="btn g" id="cancel-btn" disabled>멈추기</button><span class="muted">Claude 설정 파일은 바꾸지 않습니다</span></div>
@@ -127,17 +134,17 @@
     </section>
 
     <section class="scr" id="work">
-      <h2>이번 주 한 일</h2>
-      <p class="mm">Claude와 일해 끝낸 것을 모아, 주간 보고에 붙여 넣을 글로 만듭니다.</p>
+      <h2>한 일</h2>
+      <p class="mm">Claude와 일해 끝낸 것을 주간 보고에 붙여 넣을 글로 만들어 둡니다. 넣고 뺄 것은 글 아래에서 고릅니다.</p>
       <div class="row"><div id="wk-tabs"><button data-w="this" class="on" aria-pressed="true">이번 주</button><button data-w="last" aria-pressed="false">지난주</button></div><button class="btn g" id="wk-again">다시 모으기</button></div>
       <div id="wk-top"></div>
       <div class="muted" id="wk-msg" role="status"></div>
-      <div id="wk-list"></div>
       <div id="wk-out" hidden><h2>보고 글</h2>
-        <p class="muted small">여기서 고친 뒤 복사하세요. 고친 글은 이 PC의 앱 안에 남습니다. 위에서 체크를 바꾸면 그 줄만 넣거나 뺍니다. 일한 시간은 넣지 않습니다.</p>
+        <p class="muted small">여기서 고친 뒤 복사하세요. 고친 글은 이 PC의 앱 안에 남습니다. 아래에서 체크를 바꾸면 그 줄만 넣거나 뺍니다. 일한 시간은 넣지 않습니다.</p>
         <div class="note" id="wk-kept" hidden><span id="wk-kept-t"></span><div class="row"><button class="btn g" id="wk-add" hidden>새로 나온 일 글에 넣기</button><button class="btn g" id="wk-reset">고친 것 지우고 새로 만들기</button></div></div>
-        <textarea id="wk-text" rows="12" aria-label="보고 글" placeholder="위에서 끝낸 일을 고르면 여기에 글이 만들어집니다"></textarea>
+        <textarea id="wk-text" rows="12" aria-label="보고 글" placeholder="아래에서 끝낸 일을 고르면 여기에 글이 만들어집니다"></textarea>
         <div class="row"><button class="btn" id="wk-copy">글 복사</button></div></div>
+      <details id="wk-pick" hidden><summary id="wk-pick-t">넣을 일 고르기</summary><div id="wk-list"></div></details>
       <details id="wk-how"><summary>어떻게 모았나</summary><ul class="small">
         <li><b>끝낸 일</b> — 기본 브랜치(main 등)에 들어간 PR과 커밋입니다. PR은 안의 커밋이 몇 개든 하나로 셉니다.</li>
         <li><b>내 것만</b> — 커밋의 이메일이 그 저장소의 git 설정과 같거나, 이 PC의 Claude Code 대화에서 올린 PR입니다. 남의 PR을 합쳐 준 것은 뺍니다.</li>
@@ -149,14 +156,15 @@
     </section>
 
     <section class="scr" id="time">
-      <h2>잃은 시간</h2>
-      <p class="mm">막히고 다시 하거나 기다리느라 쓴 시간을 원인별로 보이고, 고친 뒤 정말 줄었는지 견줍니다.</p>
+      <h2>되찾은 시간</h2>
+      <p class="mm">막히고 다시 하거나 기다리느라 잃던 시간에서 이미 줄인 것과 더 줄일 수 있는 것을 보여 줍니다.</p>
       <div id="gn-top"></div>
       <div class="muted" id="gn-msg" role="status"></div>
+      <div id="gn-after" hidden><h2>이미 줄인 것</h2><div id="gn-off"></div><div id="gn-changes"></div></div>
+      <h2 id="gn-more" hidden>더 줄일 수 있는 것</h2>
       <div id="gn-list"></div>
       <p class="muted small" id="gn-small" hidden></p>
       <details id="gn-keep" hidden><summary>그대로 두기로 한 것</summary><ul id="gn-keep-list"></ul></details>
-      <div id="gn-after" hidden><h2>고친 뒤 좋아졌나</h2><div id="gn-changes"></div></div>
       <details id="gn-how"><summary>어떻게 쟀나</summary><ul class="small">
         <li><b>막힘</b> — 훅이 도구를 막은 때부터 Claude가 같은 일을 다시 부르거나 다른 일을 부를 때까지입니다. 사람이 끼어들면 거기까지만 셉니다.</li>
         <li><b>훅 기다림</b> — 훅이 도는 동안입니다. 함께 돈 훅은 한 번만 셉니다.</li>
@@ -168,7 +176,7 @@
     </section>
 
     <section class="scr" id="repeats">
-      <h2>다시 말한 것</h2>
+      <h2>같은 말 줄이기</h2>
       <p class="mm">Claude에게 되풀이해 말한 것을 규칙 한 줄로 만들어, 같은 말을 또 하지 않게 합니다.</p>
       <div id="rp-top"></div>
       <div id="rp-list"></div>
@@ -186,8 +194,8 @@
       <details id="pl-how"><summary>숫자를 읽는 법</summary><ul class="small">
         <li><b>부른 횟수</b> — 대화 기록에서 skill·에이전트·MCP 도구를 부른 횟수입니다. 기록이 남지 않은 곳에서 쓴 것은 모릅니다.</li>
         <li><b>목록에서 차지하는 몫</b> — 대화를 열 때 실린 skill 목록의 글자 중 이 플러그인의 것입니다. 목록에는 상한이 있어, 꺼도 그만큼 줄지 않을 수 있습니다.</li>
-        <li><b>기다린 시간</b> — 이 플러그인의 훅이 도는 동안입니다. “잃은 시간”과 같은 값입니다.</li>
-        <li>꺼 둔 것은 계정 설정을 봅니다. 한 프로젝트에서만 켠 것도 “꺼 둔 것”에 나옵니다.</li>
+        <li><b>기다린 시간</b> — 이 플러그인의 훅이 도는 동안입니다. “되찾은 시간” 화면과 같은 값입니다.</li>
+        <li>꺼 둔 것은 계정 설정을 봅니다. 한 프로젝트에서만 켠 것은 “꺼 둔 것”에 그 프로젝트 이름과 함께 나옵니다.</li>
       </ul></details>
     </section>
 
@@ -242,6 +250,14 @@
   <label id="rp-norules-l"><input type="checkbox" id="rp-norules"> 규칙은 빼고 보내기 <span class="muted small">— 비슷한 규칙이 이미 있는지는 알 수 없습니다</span></label>
   <details><summary>보낼 글 그대로 보기</summary><pre id="rp-text" tabindex="0"></pre></details>
   <div class="row sh-btns"><button class="btn g" id="rp-no">취소</button><button class="btn" id="rp-yes">동의하고 보내기</button></div>
+</div></div>
+<div id="cl-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="cl-h"><div class="sheet-box">
+  <h3 id="cl-h">Claude Code가 이렇게 열립니다</h3>
+  <div class="cl-term"><div id="cl-at"></div><pre id="cl-text" tabindex="0"></pre></div>
+  <ul id="cl-how"><li>이 말이 채워진 채로 열리고, <b>Enter를 눌러야</b> 시작합니다. “외부 링크에서 온 말”이라는 안내가 보이는 것이 정상입니다.</li><li>무엇을 바꿀지 먼저 보여 달라고 적어 두었습니다.</li><li>끝나고 앱으로 돌아오면 바뀐 것이 있는지 저절로 확인합니다.</li></ul>
+  <div class="note" id="cl-no" hidden></div>
+  <div class="muted" id="cl-msg" role="status"></div>
+  <div class="row sh-btns"><button class="btn g" id="cl-x">닫기</button><button class="btn g" id="cl-copy">글만 복사</button><button class="btn" id="cl-go">Claude Code 열기</button></div>
 </div></div>
 <div id="share-sheet" class="sheet" hidden role="dialog" aria-labelledby="share-h"><div class="sheet-box">
   <h3 id="share-h">진단서 공유하기</h3>

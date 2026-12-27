@@ -431,7 +431,7 @@ def view(store, now, days, plugins, hooks):
             t['s'], t['x'], t['n'], t['w'], t['last'] = t['s'] + c['s'], t['x'] + c['x'], t['n'] + c['n'], t['w'] + c.get('w', c['n']), max(t['last'], d)
     cache, causes = {}, []
     marked = {c['key']: c['day'] for c in store['changes'] if c['kind'] == 'mark'}
-    on = {D.norm_server(n) for n, P in plugins.items() if P.get('enabled')}
+    on = {D.norm_server(n) for n, P in plugins.items() if D.live(P)}      # 계정에서 껐으면 한 프로젝트에 남아 있어도 끈 것
     for k, t in tot.items():
         i = store['info'].get(k) or {}
         c = dict(key=k, kind=k.split('|', 1)[0], title=i.get('title') or '', owner=i.get('owner'), s=round(t['s']), x=round(t['x']), n=t['n'], w=t['w'], last=t['last'], keep=k in store['keep'], marked=marked.get(k))

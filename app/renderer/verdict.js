@@ -124,6 +124,7 @@
   const rulesBetween = (rules, from, to) => (rules || []).filter((r) => { const t = new Date(r.at).getTime(); return t >= new Date(from).getTime() && !(to && t >= new Date(to).getTime()); });
   function change(prev, now, ignoreIds, rules) {
     if (!prev || !now) return null;
+    if (prev.ntr === 0 || now.ntr === 0) return null;                                  // 기록을 찾지 못한 검사: 사라진 항목이 고친 것이 아니다
     const seen = ignoreIds || [];
     const ig = seen.concat(now.ignored_ids || []);                                     // 그 검사 때 숨긴 것도: 나중에 되돌려도 고친 것이 되지 않게
     const a0 = todoRows(prev), b = todoRows(now).filter((r) => !seen.includes(r.id));
