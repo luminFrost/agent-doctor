@@ -31,6 +31,9 @@
   const man = (n) => (n >= 1e4 ? `약 ${(n / 1e4).toFixed(1)}만 토큰` : `약 ${Math.round(n).toLocaleString('ko-KR')} 토큰`);
   const plugName = (r) => String(r.name || '').replace(/^플러그인 /, '');
 
+  // 골라서 하는 정리: 쓰고 있는 플러그인의 검토와 (선택)이 붙은 것. 할 일로 권하지 않는다
+  const optional = (t) => /\(선택\)/.test(t) || / 켜 둘지 검토/.test(t);
+
   // 홈에 한 줄씩 보일 할 일: 급한 것(많이 실패한 순) → 읽지 못한 설정 파일 → 끌 플러그인 → 그 밖 → 진단서의 선택 할 일
   function tasksOf(rows, un, sm) {
     const big = (sm && sm.big && !sm.big.uses && sm.big) || null;
@@ -62,7 +65,7 @@
     else if (sm.start === null) add('?', '열 때 읽는 양은 확인 못 함', '대화 기록에 첫 답의 사용량이 없습니다');
     else if (sm.start !== undefined) {
       const w = sm.start_word;
-      add(w === '무거움' ? '!' : '✓', `열 때 읽는 양이 ${w === '가벼움' ? '가볍습니다' : w === '보통' ? '보통입니다' : '많은 편입니다'}`, `${man(sm.start)}입니다. ${w === '무거움' ? '5만을 넘으면 무거운 편입니다' : '2만 이하면 걱정할 크기가 아닙니다'}`);
+      add(w === '무거움' ? '!' : '✓', `열 때 읽는 양이 ${w === '가벼움' ? '가볍습니다' : w === '보통' ? '보통입니다' : '많은 편입니다'}`, `최근 ${sm.days || 30}일 가운데 값은 ${man(sm.start)}입니다. ${w === '무거움' ? '5만을 넘으면 무거운 편입니다' : '2만 이하면 걱정할 크기가 아닙니다'}`);
     }
     const none = Array.isArray(plan.plugins) && !plan.plugins.length;
     if (none) add('✓', '켜 둔 플러그인이 없습니다');
@@ -77,7 +80,7 @@
     return out;
   }
 
-  // level: red(조치 필요) · yel(확인·정리 권장, 읽지 못함) · rev(쓰는 플러그인 검토) · ok · none(기록 없음)
+  // level: red(조치 필요) · yel(확인·정리 권장, 읽지 못함) · opt(골라서 할 정리만) · rev(쓰는 플러그인 검토) · ok · none(기록 없음)
   function verdict(plan, diag, ignoreIds) {
     const rows = plan.rows.filter((r) => !(ignoreIds || []).includes(r.id));
     const red = rows.filter((r) => r.g === 0).length;
@@ -110,6 +113,7 @@
     if (un.n) return out('yel', `읽지 못한 설정 파일 ${un.n}개가 있습니다`, '이 파일은 검사하지 못했습니다. 파일을 고친 뒤 다시 검사하세요.');
     if (!plan.ntr) return out('none', '검사할 대화 기록을 찾지 못했습니다', '기록이 없어 판단하지 못했습니다.');
     if (yellow) return out('yel', `개선 항목 ${n}건, 급하지 않습니다`, tidy ? '안 쓰는데 Claude가 매번 읽는 것이 있습니다. 끄면 그만큼 가벼워집니다.' : '당장 실패하는 곳은 없습니다. 시간 날 때 살펴보세요.');
+    if (sm && sm.todo && sm.todo.length && (tidy || sm.badge === '검토할 것') && sm.todo.every(optional)) return out('opt', '고칠 항목이 없습니다. 골라서 할 정리만 있습니다', '급한 것도 확인할 것도 없습니다. 이대로 쓰셔도 됩니다.');
     if (tidy) return out('yel', '정리하면 좋은 것이 있습니다. 급하지 않습니다', '안 쓰는데 Claude가 매번 읽는 것이 있습니다. 끄면 그만큼 가벼워집니다.');
     if (sm && sm.badge === '검토할 것') return out('rev', '급한 것은 없습니다. 검토할 것이 있습니다', '쓰고 있는 것 중에 켜 둘지 검토할 것이 있습니다. 급하지 않습니다.');
     if (!sm) return out('ok', '개선 항목이 없습니다', `설정 검사만으로 낸 결론입니다. 켜 둔 플러그인을 정리할지는 진단서를 ${old ? '다시 ' : ''}만들어야 나옵니다.`);
@@ -206,6 +210,7 @@
 
   root.PLAN_FORMAT = 1;   // 엔진(agent_doctor.py PLAN_FORMAT)과 같아야 함
   root.verdict = verdict;
+  root.optional = optional;
   root.change = change;
   root.rulesBetween = rulesBetween;
   root.windows = windows;

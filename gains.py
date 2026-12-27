@@ -587,7 +587,7 @@ def trend(store):
         s = side(store, xs, None)
         n = sum(len(store['days'][d].get('first') or []) for d in xs)
         out.append(dict(at=k, start=s['start'] if n >= TREND_MIN else None, n=n, lost=s['lost'] if s['act'] >= ENOUGH else None, act=s['act'],
-                        changes=[dict(kind=c['kind'], name=c['name'], key=c.get('key'), auto=bool(c.get('auto'))) for c in store['changes'] if of(c['day']) == k]))
+                        changes=[dict(kind=c['kind'], name=c['name'], key=c.get('key'), auto=bool(c.get('auto')), edit=c.get('edit')) for c in store['changes'] if of(c['day']) == k]))
     a = [x for x in out if x['start'] is not None]
     return dict(by=by, from_day=ds[0], rows=out, word=word(a[0]['start'], a[-1]['start']) if len(a) > 1 else None)
 

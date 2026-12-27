@@ -42,7 +42,7 @@
       <div class="note" id="h-stop" hidden><b>지난 분석은 끝나지 않았습니다</b><p id="h-stop-t"></p><button class="btn g" id="h-stop-b">계획부터 다시 보기</button> <button class="btn g" id="h-stop-x">닫기</button></div>
       <div class="win" id="h-win" hidden></div>
       <div class="chg" id="h-change" hidden></div>
-      <div id="h-now" hidden><h1 class="lab">추천 작업</h1><div class="one" id="h-one"></div></div>
+      <div id="h-now" hidden><h1 class="lab" id="h-lab">추천 작업</h1><div class="one" id="h-one"></div></div>
       <ol class="tl mini" id="h-wk" hidden aria-label="끝낸 일"></ol>
       <ol class="tl mini" id="h-ck" hidden aria-label="검사 결과"></ol>
       <div class="row"><button class="btn" id="scan-btn">지금 검사</button></div>
@@ -124,7 +124,7 @@
             <li><b>이 앱</b> — 대화 기록에서 잃은 시간, 되풀이해 말한 것, 이번 주 한 일을 재고, 고친 뒤 정말 나아졌는지 견줍니다. 검사에는 사용량이 들지 않고, 파일을 바꾸지 않습니다.</li>
             <li>함께 쓰면 좋습니다. 여기서 무엇이 큰지 보고, 고치는 일은 /doctor에 맡길 수 있습니다.</li>
           </ul></details>
-          <div class="lfoot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">해결 계획 열기</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI 지시서 만들기</button><span class="muted small" id="ai-scope">전체 탭에서는 조치 필요·확인 권장만 담습니다(참고 제외)</span></div>
+          <div class="lfoot" id="r-foot"><button class="btn g" id="rescan">다시 검사</button><button class="btn g" id="report-btn">해결 계획 열기</button><button class="btn" id="ai-btn" title="지금 보는 묶음의 항목을 AI(Claude Code·Cursor 등)가 읽고 처리할 지시서 파일로 만들어 다운로드 폴더에 둡니다. 붙여 넣을 문장은 오른쪽에 나옵니다">AI 지시서 만들기</button><span class="muted small" id="ai-scope">전체 탭에서는 조치 필요·확인 권장만 담습니다(참고 제외)</span></div>
         </div>
         <div class="detail">
           <div class="dbar"><button class="btn g" id="browser-btn" disabled>브라우저로 크게 보기</button><span class="muted" id="toast"></span></div>
@@ -160,7 +160,7 @@
       <p class="mm">막히고 다시 하거나 기다리느라 잃는 시간을 줄입니다. 변경 내역과 개선 대상을 보여 줍니다.</p>
       <div id="gn-top"></div>
       <div class="muted" id="gn-msg" role="status"></div>
-      <div id="gn-after" hidden><h2>변경 내역</h2><div id="gn-off"></div><div id="gn-changes"></div></div>
+      <div id="gn-after" hidden><h2>변경 내역</h2><p class="mm" id="gn-wait" hidden></p><div id="gn-off"></div><div id="gn-changes"></div></div>
       <h2 id="gn-more" hidden>개선 대상</h2>
       <div id="gn-list"></div>
       <p class="muted small" id="gn-small" hidden></p>
