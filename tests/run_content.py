@@ -509,6 +509,15 @@ def main():
     w(os.path.join(DL, 'projects', '-w', 'd.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in rows56))
     S56 = D.scan(os.path.join(DL, 'projects'), 30, '2026-12-21T12:00:00Z')
     ser56 = (S56.get('listing_series') or [{}])[0]
+    DM = os.path.join(root, 'daymix')      # 같은 날 연 세 창: 파일 이름 순서와 연 순서가 반대
+    for f_, at_, n_ in (('a', '09', 3), ('b', '01', 1), ('c', '05', 2)):
+        km = dict(kd, sessionId=f_)
+        w(os.path.join(DM, 'projects', '-w', f_ + '.jsonl'), '\n'.join(json.dumps(x, ensure_ascii=False) for x in [
+            dict(type='user', timestamp='2026-12-10T%s:00:00Z' % at_, uuid=f_ + '1', message=dict(role='user', content='첫 말 ' + f_), **km),
+            dict(type='attachment', timestamp='2026-12-10T%s:00:00Z' % at_, uuid=f_ + '2', attachment=dict(type='skill_listing', content='\n'.join('- p:%d: 설명' % i for i in range(n_))), **km),
+            dict(type='assistant', timestamp='2026-12-10T%s:00:01Z' % at_, uuid=f_ + '3', message=dict(role='assistant', id=f_, content=[dict(type='text', text='네')], usage=dict(input_tokens=3, cache_creation_input_tokens=900, cache_read_input_tokens=0)), **km)]))
+    items_m = [x['items'] for x in D.scan(os.path.join(DM, 'projects'), 30, '2026-12-21T12:00:00Z')['listing_series']]
+    cases.append(('C62', '같은 날 연 창의 목록은 연 시각 순서로: 마지막 것이 정말 가장 최근 창', items_m == [1, 2, 3]))
     want56 = ['- a:x: 설명 x', '- b: 비', '- new:z: 새 것', '- a:y: 이제 설명']
     cases.append(('C56', '덧붙임 목록(isInitial=false)은 마지막 전체 목록에 더함(같은 이름은 새것으로 바꿈) — 덧붙임 하나를 세션의 목록으로 보지 않음',
                   ser56.get('items') == 4 and ser56.get('chars') == sum(len(x) + 1 for x in want56) and ser56.get('name_only') == 0))
