@@ -7,7 +7,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def clone(tmp, name):
     d = os.path.join(tmp, name)
-    subprocess.run(['git', 'clone', '-q', ROOT, d], check=True)
+    subprocess.run(['git', 'clone', '-q', '--no-tags', ROOT, d], check=True)
     subprocess.run(['git', '-C', d, 'config', 'user.email', 'test@example.com'], check=True)
     subprocess.run(['git', '-C', d, 'config', 'user.name', 'test'], check=True)
     return d
@@ -26,6 +26,9 @@ def main():
         d = clone(tmp, 'ok')
         r = rel(d, '--notes', notes)
         res.append(('R1', '깨끗한 저장소: 통과하고 만들 Release(태그 v버전, 자산 agent-doctor-버전-arm64.dmg)를 보여 줌', r.returncode == 0 and f'v{ver}' in r.stdout and f'agent-doctor-{ver}-arm64.dmg' in r.stdout, (r.stdout + r.stderr).strip()[-160:]))
+        line = next((l for l in open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf8') if l.startswith(f'- **{ver}**')), '') if os.path.exists(os.path.join(ROOT, 'CHANGELOG.md')) else ''
+        want = f"{ver} — {line.split(' — ', 1)[-1].strip()}"
+        res.append(('R6', 'Release 제목은 "버전 — 한 줄 요약"(CHANGELOG.md의 그 버전 줄)', bool(line) and f'--title {want} --notes-file' in r.stdout, r.stdout.strip()[-200:]))
         open(os.path.join(d, 'README.md'), 'a', encoding='utf8').write('\n고치다 만 줄\n')
         r = rel(d, '--notes', notes)
         res.append(('R2', '커밋하지 않은 고침이 있으면 멈춤', r.returncode != 0 and '커밋' in r.stderr, r.stderr.strip()[-120:]))
@@ -40,6 +43,14 @@ def main():
         d = clone(tmp, 'nonotes')
         r = rel(d)
         res.append(('R4', '바뀐 것 메모(--notes)가 없으면 멈춤', r.returncode != 0 and '바뀐 것' in r.stderr, r.stderr.strip()[-120:]))
+        d = clone(tmp, 'nolog')
+        p = os.path.join(d, 'CHANGELOG.md')
+        rows = [l for l in open(p, encoding='utf8') if not l.startswith(f'- **{ver}**')] if os.path.exists(p) else []
+        open(p, 'w', encoding='utf8').writelines(rows + ['\n'])
+        subprocess.run(['git', '-C', d, 'add', '-A'], check=True)
+        subprocess.run(['git', '-C', d, 'commit', '-qm', '요약 빠짐'], check=True)
+        r = rel(d, '--notes', notes)
+        res.append(('R7', 'CHANGELOG.md에 그 버전 줄이 없으면 멈춤', r.returncode != 0 and 'CHANGELOG' in r.stderr, r.stderr.strip()[-120:]))
         d = clone(tmp, 'tag')
         subprocess.run(['git', '-C', d, 'tag', f'v{ver}'], check=True)
         r = rel(d, '--notes', notes)

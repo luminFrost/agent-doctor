@@ -27,6 +27,8 @@ LV=$(python3 -c "import json;d=json.load(open('app/package-lock.json'));print(d[
 [ "$EV" = "$AV" ] && [ "$LV" = "$AV $AV" ] || fail "버전이 어긋난다: 엔진 $EV, 앱 $AV, 잠금 $LV — 세 곳을 같게 한다"
 TAG="v$AV"
 ASSET="agent-doctor-$AV-arm64.dmg"
+SUM=$(sed -n "s/^- \*\*${AV//./\\.}\*\* ([0-9-]*) — //p" CHANGELOG.md | head -1)
+[ -n "$SUM" ] || fail "CHANGELOG.md에 $AV 줄이 없다: - **$AV** (날짜) — 한 줄 요약 (Release 제목으로 쓴다)"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && fail "태그 ${TAG}가 이미 있다. 같은 판을 두 번 내지 않는다 — 버전을 올린다"
 if [ "$DRY" = 0 ]; then
   [ "$(git branch --show-current)" = main ] || fail "main 브랜치에서 내보낸다(지금: $(git branch --show-current))"
@@ -54,7 +56,7 @@ fi
 
 # 4. GitHub Release (시험판 표시를 하지 않는다 — 하면 앱의 '업데이트 확인'이 찾는 최신 판에서 빠진다)
 echo "만들 Release: $TAG, 자산 $ASSET"
-CMD=(gh release create "$TAG" "app/release.noindex/$ASSET" --title "agent-doctor $AV" --notes-file "$NOTES" --target "$(git rev-parse HEAD)")
+CMD=(gh release create "$TAG" "app/release.noindex/$ASSET" --title "$AV — $SUM" --notes-file "$NOTES" --target "$(git rev-parse HEAD)")
 if [ "$DRY" = 1 ]; then
   echo "(--dry-run) 실행할 명령: ${CMD[*]}"
   exit 0
