@@ -7,6 +7,7 @@
   - 규칙을 넣은 날 뒤에 같은 지적이 또 나왔는지 센다.
   python3 repeats.py --store repeats.json [--days 30] [--until ISO] [--no-rules] [--plan-json | --run --yes --expect 지문]"""
 import argparse
+import difflib
 import glob
 import hashlib
 import json
@@ -15,6 +16,7 @@ import re
 import signal
 import sys
 import tempfile
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import diagnose as D
@@ -40,6 +42,11 @@ MASKS = ((re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*P
 
 RULE_LINE = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+(?!\[[ xX]\])(.+)$')      # 목록 한 줄(할 일 목록은 아님)
 FENCE = re.compile(r'^\s*(```|~~~)')
+NEAR = 0.9             # 규칙 글의 이만큼이 한 줄에 그대로 있으면 문장을 다듬어 넣은 것으로 본다
+NEAR_MIN = 15          # 이보다 짧은 규칙은 글자가 똑같을 때만
+# 앱이 만든 글(app.js의 맡길 말, 해결 방법의 맡길 말, 진단서·지시서를 맡기는 말). 사람이 보냈어도 사람이 한 말이 아니다
+APP_SAID = re.compile(r'에 다음 규칙 한 줄을 넣어 줘\. 같은 뜻의 규칙이 이미 있으면|번째 줄의 규칙이 잘 지켜지지 않아 더 분명하게 바꾸려고 해|플러그인을 계정에서는 이미 껐는데 .{0,40}설정에는 아직 켜져'
+                      r'|어느 훅인지, 무엇을 지키려고 있는 것인지 찾아 줘|맨 위 "이 (?:보고서|지시서)를 받은 AI에게"|아래 진단서를 읽고 "한눈에"의|- 위치: .*- 까닭: |그대로 둬도 되는 경우면 그렇다고 말해 줘\. 아니면', re.S)
 
 
 def mask(t):
@@ -57,7 +64,7 @@ def clean(content):
     t = SYSTEM.sub(' ', PASTED.sub(' ', str(content or '')))
     t = re.sub(r'\[Image #\d+\]', ' ', t)
     t = re.sub(r'\s+', ' ', mask(t)).strip()
-    if len(t) < 5 or t.startswith(SKIP) or t.startswith('<'):
+    if len(t) < 5 or t.startswith(SKIP) or t.startswith('<') or APP_SAID.search(t):
         return None
     return t[:ASK_MAX]
 
@@ -132,6 +139,8 @@ def merge(store, found, now):
     """새로 모은 말을 더한다. 묶음에 든 말은 오래돼도 남긴다"""
     asks = {a['id']: a for a in store['asks']}
     asks.update({a['id']: a for a in found})
+    given = [r for r in (norm(str(g.get('rule') or '')) for g in store['groups']) if len(r) >= NEAR_MIN]
+    asks = {i: a for i, a in asks.items() if not APP_SAID.search(a['text']) and not any(r in norm(a['text']) for r in given)}      # 앱이 준 규칙을 그대로 붙여 넣은 것도 뺀다
     used = {i for g in store['groups'] for i in g['ids']}
     old = (now - timedelta(days=KEEP_DAYS)).isoformat(timespec='seconds')
     store['asks'] = sorted((a for a in asks.values() if a['at'] >= old or a['id'] in used), key=lambda a: (a['at'], a['id']))
@@ -157,7 +166,7 @@ LIKE_HOW = ('- "규칙"은 이 사람이 이미 적어 둔 규칙입니다. 이�
             '- like를 넣은 묶음의 rule은 그 규칙을 대신할 문장입니다. 규칙이 있는데도 지켜지지 않았으니, 뜻은 그대로 두고 무엇을 언제 어떻게 하는지 더 분명하게 쓰세요.\n')
 
 
-def rule_lines(path):
+def rule_lines(path, most=RULE_MAX):
     """규칙 파일의 목록 줄 (줄 번호, 가린 글). 코드·주석·머리말(paths 목록)·경로만 적은 줄은 뺀다"""
     try:
         t = open(path, encoding='utf8', errors='replace').read()
@@ -173,7 +182,7 @@ def rule_lines(path):
             continue
         m = None if fence else RULE_LINE.match(line)
         if m and len(re.sub(r'`[^`]*`|\]\([^)]*\)|\S*/\S*|\W', '', m.group(1))) >= 6:
-            out.append((n, one_line(mask(m.group(1)), RULE_MAX)))
+            out.append((n, one_line(mask(m.group(1)), most)))
     return out
 
 
@@ -282,16 +291,29 @@ def norm(t):
     return re.sub(r'[\s`*_"\'“”‘’.]+', '', t).lower()
 
 
-def rule_file(rule, config, cwds):
-    """규칙 글이 든 지시 문서(없으면 None)"""
-    want = norm(rule)
-    for p, _ in rule_paths(config, cwds):
+def alike(want, have):
+    """규칙 글(want) 가운데 이 줄(have)에 차례대로 그대로 있는 몫. 될 리 없는 줄은 세지 않고 0"""
+    if len(want) < NEAR_MIN or not set(re.findall(r'\d+', want)) <= set(re.findall(r'\d+', have)) or sum((Counter(want) & Counter(have)).values()) < NEAR * len(want):
+        return 0
+    return sum(m.size for m in difflib.SequenceMatcher(None, want, have, autojunk=False).get_matching_blocks() if m.size > 1) / len(want)
+
+
+def find_rule(rule, config, cwds, near=True, old=''):
+    """규칙이 든 지시 문서: dict(file, near). near: 글자는 달라도 다듬어 넣은 줄(똑같이 있으면 None). 바꾸기 전의 줄(old)은 넣은 것이 아니다"""
+    want, paths = norm(rule), rule_paths(config, cwds)
+    for p, _ in paths:
         try:
             if want and want in norm(open(p, encoding='utf8', errors='replace').read()):
-                return p
+                return dict(file=p, near=None)
         except OSError:
             continue
-    return None
+    best = (0, None)
+    for p, c in paths if near else ():
+        for n, t in rule_lines(p, 4 * RULE_MAX):
+            r = 0 if old and t[:RULE_MAX].strip() == old else alike(want, norm(t))
+            if r >= NEAR and r > best[0]:
+                best = (r, dict(file=p, near=dict(file=p, line=n, text=one_line(t, RULE_MAX), project=os.path.basename(c.rstrip('/')) if c else None)))
+    return best[1]
 
 
 def like_now(k):
@@ -307,7 +329,8 @@ def view(store, config, now, cwds=()):
     asks, sent = {a['id']: a for a in store['asks']}, set(store['sent'])
     groups = []
     for g in store['groups']:
-        f = rule_file(g['rule'], config, cwds)
+        hit = find_rule(g['rule'], config, cwds, not g.get('unliked'), (g.get('like') or {}).get('text') or '') or dict(file=None, near=None)
+        f = hit['file']
         if f and not g.get('added'):
             g['added'] = now.isoformat(timespec='seconds')
         elif not f:
@@ -316,7 +339,7 @@ def view(store, config, now, cwds=()):
         after = [a for a in said if g.get('added') and a['at'] > g['added']]
         checked = [a for a in store['asks'] if g.get('added') and a['at'] > g['added'] and a['id'] in sent]
         groups.append(dict(key=g['key'], title=g['title'], rule=g['rule'], scope=g['scope'], hidden=bool(g.get('hidden')), n=len(said), said=said,
-                           added=g.get('added'), file=f, after=len(after), checked=len(checked),
+                           added=g.get('added'), file=f, near=hit['near'], after=len(after), checked=len(checked),
                            like=None if g.get('unliked') else like_now(g.get('like')), unliked=bool(g.get('unliked')), compared=bool(g.get('compared'))))
     groups.sort(key=lambda g: (bool(g['added']) and not g['after'], -g['n'], g['title']))
     new = [a for a in store['asks'] if a['id'] not in sent]

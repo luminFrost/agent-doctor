@@ -129,6 +129,50 @@ def rules_case(ok):
     ok('R32', '규칙이 너무 많으면 정한 양까지만 담고 못 보낸 수를 알림', 0 < p['rules'] < p['rules_found'] and len(p['text']) < R.RULES_MAX + 6000, (p['rules'], p['rules_found'], len(p['text'])))
     v = run('--run', '--yes', '--expect', p['digest'], *ex)[1]
     ok('R33', '다 견주지 못했으면 견줬다고 하지 않음', next(g for g in v['groups'] if g['title'] == '결론부터')['compared'] is False, v['groups'])
+    # ---------- Claude가 문장을 다듬어 넣은 규칙, 앱이 만든 글
+    long_ = '사람에게 보이는 글(답, 질문, 결과 보고)은 보내기 전에 영어 문장이 없는지 확인하고 모두 한국어로 쓴다'
+    old = '사람에게 보이는 글(답, 질문, 보고)은 처음부터 끝까지 한국어로 쓴다'
+    put(acc, '# 규칙\n'); put(md, '# 규칙\n- %s. 권한은 실제 동작으로 확인한다\n' % old)
+    s = json.load(open(store, encoding='utf8'))
+    s['groups'] = [dict(s['groups'][0], key='kr', title='한국어', rule=long_, like=dict(file=md, line=2, text='%s. 권한은 실제 동작으로 확인한다' % old, project='shop'), unliked=False, hidden=False, added=None)]
+    json.dump(s, open(store, 'w', encoding='utf8'))
+    kr = lambda *a: run(*a)[1]['groups'][0]
+    a = kr()
+    ok('R34', '바꾸기 전의 옛 줄을 넣은 것으로 보지 않음', a['added'] is None and a['near'] is None and a['like']['gone'] is False, a)
+    put(md, '# 규칙\n- %s. 권한은 실제 동작으로 확인한다\n' % long_.replace('결과 보고', '보고'))
+    b = kr()
+    ok('R35', '문장을 조금 다듬어 넣었고 뒤에 다른 문장이 있어도 넣은 것으로 알아보고, 어디에 어떻게 들어갔는지 앎', b['added'] and b['file'] == md and b['near'] and b['near']['line'] == 2 and b['near']['project'] == 'shop' and '권한은' in b['near']['text'], b)
+    c, d = kr('--unlike', 'kr'), kr('--like', 'kr')
+    ok('R36', '"이 규칙이 아님"이라고 하면 넣은 것으로 보지 않고, 되돌리면 다시 알아봄', c['added'] is None and c['near'] is None and d['added'] and d['near'], (c, d))
+    put(md, '# 규칙\n- 사람에게 보이는 글은 짧게 쓴다\n- 답은 한국어로 쓴다\n- 사람에게 보이는 글(답, 질문, 결과 보고)은 처음부터 끝까지 확인하고 한국어로 쓴다\n')
+    ok('R37', '주제나 앞부분만 비슷한 줄은 넣은 것이 아님', kr()['added'] is None, kr())
+    s = json.load(open(store, encoding='utf8')); close = long_.replace('결과 보고', '보고'); s['groups'][0]['like'] = dict(file=md, line=1, text=close, project='shop'); json.dump(s, open(store, 'w', encoding='utf8'))
+    put(md, '- %s\n' % close)
+    x = kr()
+    ok('R41', '제안한 문장과 아주 비슷해도, 바꾸려던 바로 그 줄이 그대로면 아직 넣지 않은 것', x['added'] is None and x['like']['gone'] is False, x)
+    s = json.load(open(store, encoding='utf8')); s['groups'][0]['rule'] = '1분 넘게 걸릴 명령은 뒤에서 돌리고 그동안 다른 일을 이어 간다'; json.dump(s, open(store, 'w', encoding='utf8'))
+    put(md, '- 5분 넘게 걸릴 명령은 뒤에서 돌리고 그동안 다른 일을 이어 간다\n')
+    x = kr()
+    put(md, '- 1분 넘게 걸릴 명령은 뒤에서 돌리고, 그동안 다른 일을 이어서 한다\n')
+    ok('R38', '숫자가 다르면 같은 규칙이 아님', x['added'] is None and kr()['added'], x)
+    was = {a['id'] for a in json.load(open(store, encoding='utf8'))['asks']}
+    mine = ['~/.claude/CLAUDE.md에 다음 규칙 한 줄을 넣어 줘. 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n- 아무 규칙',
+            '/a/dev.md 파일 16번째 줄의 규칙이 잘 지켜지지 않아 더 분명하게 바꾸려고 해. 새로 넣지 말고 그 줄을',
+            'mega@m 플러그인을 계정에서는 이미 껐는데 이 프로젝트 설정에는 아직 켜져 있어.',
+            'Claude Code에서 내 설정에 넣은 훅이 최근 30일 동안 9번 돌아서 약 14분을 기다렸어.\n1. 어느 훅인지, 무엇을 지키려고 있는 것인지 찾아 줘.',
+            '/d/a.md 파일을 읽고, 맨 위 "이 지시서를 받은 AI에게" 규칙대로 해 줘.', '/d/a.md 파일을 읽고, 맨 위 "이 보고서를 받은 AI에게" 규칙대로 항목을 하나씩',
+            '아래 진단서를 읽고 "한눈에"의 할 일을 나와 같이 진행해 줘.', '긴 규칙을 나눠 줘.\n\n- 위치: ~/a/CLAUDE.md\n- 까닭: ' + '길다 ' * 300,
+            '이 항목을 봐 줘. ' + '자세한 내용 ' * 100 + '그대로 둬도 되는 경우면 그렇다고 말해 줘. 아니면 바뀔 내용을 먼저',
+            '- 1분 넘게 걸릴 명령은 뒤에서 돌리고 그동안 다른 일을 이어 간다']
+    say(api, '왜 또 안 했어, 다음 규칙 한 줄도 안 지키네', *mine)
+    v = run()[1]
+    new = [a['text'] for a in json.load(open(store, encoding='utf8'))['asks'] if a['id'] not in was]
+    ok('R39', '앱이 만든 글과 앱이 준 규칙을 그대로 붙여 넣은 것은 친 말로 세지 않음. 비슷한 낱말로 직접 친 말은 셈', len(new) == 1 and new[0].startswith('왜 또'), new)
+    s = json.load(open(store, encoding='utf8'))
+    s['asks'].append(dict(id='app1', at='2026-12-11T00:00:00+00:00', project='shop', text=mine[1][:400])); s['groups'][0]['ids'].append('app1')
+    json.dump(s, open(store, 'w', encoding='utf8'))
+    v = run()[1]
+    ok('R40', '예전 버전이 모아 둔 앱의 글도 뺌(묶음에 들었어도)', not any('16번째' in a['text'] for a in json.load(open(store, encoding='utf8'))['asks']) and not any('16번째' in a['text'] for a in v['groups'][0]['said']), v['groups'][0]['said'])
     shutil.rmtree(root)
 
 
