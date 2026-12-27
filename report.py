@@ -842,7 +842,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         used = USES.get('plugin:' + p['name'], 0)
         cell = lambda n: '<td class="n">%s</td>' % (n if n else '<span class="dim">–</span>')
         prow.append('<tr><td><b>%s</b></td><td>%s</td>%s%s%s%s%s<td class="n" style="white-space:nowrap">%s %d</td><td class="n">%s</td><td>%s</td></tr>' % (
-            E(p['name']), chip('켜짐', '#e3f5e9', '#146c2e') if p['on'] else (chip('알 수 없음', '#fff4e5', '#9a4a10') if p['on'] is None else chip('꺼짐')),
+            E(p['name']), chip('켜짐', '#e3f5e9', '#146c2e') if p['on'] else (chip('알 수 없음', '#fff4e5', '#9a4a10') if p['on'] is None else chip('%s에서만 켜짐' % ', '.join(os.path.basename(d_) for d_ in p['only']), '#fff4e5', '#9a4a10') if p.get('only') else chip('꺼짐')),
             cell(k.get('skill', 0)), cell(k.get('명령', 0)), cell(k.get('agent', 0)), cell(p['hooks']), cell(p['mcp']),
             mbar(lst, mx_list), lst, ('%d번' % used) if used else '<span class="dim">0번</span>',
             '<details><summary class="dim">파일</summary><div class="mono" style="column-width:240px">%s</div></details>' % ('<br>'.join(E(x) for x in [y for v in p['files'].values() for y in v][:30])
@@ -1143,6 +1143,11 @@ print(len(K & found))''' % sorted(keys))))
         short_todo.append('실리지만 안 부른 것 %d개 정리(선택) — 이름과 끄는 곳은 진단서에' % len(ie))
     if big:
         short_todo.insert(0, ('%s 켜 둘지 검토 — 도움이 되면 그대로, 아니면 Claude Code에서 /plugin → %s → 끄기' if big['uses'] else '%s 끄기 — Claude Code에서 /plugin → %s → 끄기') % (big_name, big_name))
+    ONLY = [dict(name=p['name'], id=p['ids'][0] if len(p.get('ids') or []) == 1 else None, uses=(S.get('uses') or {}).get('plugin:' + p['name'], 0), projects=p['only']) for p in T['plugins'] if p.get('only')]   # 계정에서 껐는데 다시 켠 프로젝트가 있는 것
+    for p_ in ONLY:
+        at_ = ', '.join(os.path.basename(d_) for d_ in p_['projects'])
+        todo.append('<li class="todo-card"><b>(선택) %s: 계정에서는 이미 껐고 %s에서만 켜져 있음</b>. 일부러 켠 것이면 그대로 두고, 아니면 그 프로젝트의 .claude 설정에서도 끄세요</li>' % (E(p_['name']), E(at_)))
+        short_todo.append('%s%s %s에서도 끌지 정하기(선택) — 계정에서는 이미 껐고 여기만 켜져 있습니다' % (p_['name'], josa(p_['name'], '을', '를'), at_))
     nsg = len((RV or {}).get('suggestions') or [])
     _rc = (RV or {}).get('recheck') or {}
     _sgt = ('이어 쓴 것, 인용 %d개 중 %d개만 지금 파일에 있음 — 다시 분석 권함' % (_rc.get('total', 0), _rc.get('now', 0))) if (RV or {}).get('kept') and _rc.get('now', 0) < _rc.get('total', 0) else '근거 인용 확인됨, 내용은 직접 확인'
@@ -1153,7 +1158,7 @@ print(len(K & found))''' % sorted(keys))))
         short_todo.append(('내 문서: Claude 제안 %d개 읽고 고르기(선택)' % nsg) if nsg else '내 문서: 여러 파일에 똑같이 적힌 줄 %d묶음을 한 곳으로 모으기(선택)' % len(real_x))
     APP = r.get('app') or {}   # 앱의 검사 결과(개선할 점 건수·지난 검사와 견준 말): 진단서가 앱 홈과 다른 결론을 내지 않게
     if APP.get('unread'):
-        todo.insert(0, '<li class="todo-card"><b>읽지 못한 설정 파일 %d개 고치기</b> — 이 파일의 훅·설정은 검사하지 못했습니다. 어느 파일인지는 앱 홈에 있습니다</li>' % APP['unread'])
+        todo.insert(0, '<li class="todo-card"><b>읽지 못한 설정 파일 %d개 고치기</b> — 이 파일의 훅·설정은 검사하지 못했습니다. 어느 파일인지는 앱의 점검 화면에 있습니다</li>' % APP['unread'])
     if (APP.get('yellow') or 0) > (APP.get('idle') or 0):   # 앱 홈의 할 일과 같게(안 쓰는 플러그인뿐이면 위 개선안이 다룸)
         todo.append('<li class="todo-card"><b>확인 권장 %d건 보기</b>%s — 급하지 않습니다. 앱 › 개선할 점에서 항목마다 해결 방법을 볼 수 있습니다</li>' % (APP['yellow'], ('(안 쓰는 플러그인 %d개 포함)' % APP['idle']) if APP.get('idle') else ''))
     if APP.get('red'):
@@ -1439,7 +1444,7 @@ print(len(K & found))''' % sorted(keys))))
         eff += '<div class="eff"><div class="er"><b>%s</b><div><div>%s</div><div class="dim">%s</div></div><div>%s</div></div></div>' % row_
     eff_sum = [dict(k=r_[0], v=plain(r_[1]), d=plain(r_[2]), src=next((t for k_, t in SRCT.items() if r_[3] and src(k_) == r_[3]), '')) for r_ in rows_e]
     render.summary = dict(one=plain(ONE2), todo=short_todo, badge=BADGE, eff=eff_sum, unknown=UNKNOWN, days=days,
-                          start=S.get('start_median'), start_word=_D.judge('start_tokens', S.get('start_median')), blocks=blk_on, idle_names=[x[0]['source'].replace('plugin:', '', 1) for x in ie],   # 앱 홈의 숫자 셋과 "확인한 것"
+                          start=S.get('start_median'), start_word=_D.judge('start_tokens', S.get('start_median')), blocks=blk_on, only=ONLY, idle_names=[x[0]['source'].replace('plugin:', '', 1) for x in ie],   # 앱 홈의 숫자 셋과 "확인한 것"
                           big=dict(name=big_name, uses=big['uses'], blocks=big['blocks'], hooks=sum(1 for h0 in big['hook_list'] if h0['runs']['runs']), days=days) if big else None)   # 앱 홈에 보일 것(글자만)
     nos, chs_ = iter('①②③④'), []
     for c_ in (CH1, CH4, CH5, CH2):   # 화면에 나오는 순서

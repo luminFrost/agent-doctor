@@ -1185,6 +1185,9 @@ def main():
     cases.append(('R177', '끈 뒤의 막힘은 사라졌다가 아니라 앞으로의 예상으로 적고, "끄기 전 N일 동안 막힘"으로 끝나지 않음', '껐습니다' in e_.get('v', '') and '예상' in e_.get('v', '') and '−41%(실측)' in e_.get('v', '') and '끄기 전' not in e_.get('v', '')))
     b_s = draw(used('big', 6300, 0))[1]['big']
     cases.append(('R178', '앱에 넘기는 요약에 진단서가 다룬 플러그인(이름·부른 횟수·막힘·훅)이 있음, 없으면 빈 값', b_s and b_s['name'] == 'big' and b_s['uses'] == 0 and set(b_s) == {'name', 'uses', 'blocks', 'hooks', 'days'} and empty_s['big'] is None))
+    on_ = used('big', 6300, 0); on_['structure']['plugins'][-1].update(on=False, only=['/w/shop'], ids=['big@m'])
+    oh_, os_ = draw(on_)
+    cases.append(('R181', '계정에서 끄고 한 프로젝트에만 켜진 플러그인: "끄기"를 권하지 않고 요약에 이름·설정 이름·그 프로젝트를 넘기며, 할 일에는 프로젝트 이름을 밝힘(선택)', os_['big'] is None and os_['only'] == [dict(name='big', id='big@m', uses=0, projects=['/w/shop'])] and not any(t_.startswith('big 끄기') for t_ in os_['todo']) and any('shop' in t_ and '선택' in t_ for t_ in os_['todo']) and 'shop에서만 켜짐' in oh_ and draw(used('big', 6300, 0))[1]['only'] == []))
     dq = copy.deepcopy(R3); it_ = lambda p_: dict(path=p_, line=2, text='따로 여는 규칙 한 줄')
     dq['content'] = dict(docs=[], dups=[dict(kind='same', score=1.0, copies=False, one_file=False, apart=True, items=[it_('/w/a/CLAUDE.md'), it_('/w/b/CLAUDE.md')])])
     dh, ds = draw(dq)

@@ -133,6 +133,7 @@ ok('H09', '진단서가 없거나 오래됐으면 "모두 괜찮습니다·이�
 const h10 = v(plan([pr(5, 'a'), pr(6, 'b')]), full({ badge: '정리 권장', todo: ['실리지만 안 부른 것 2개 정리(선택) — 이름은 진단서에', '내 문서: 같은 줄 1묶음(선택)'], idle_names: ['a', 'b'] }));
 ok('H10', '플러그인 줄과 같은 것을 가리키는 진단서 할 일은 두 번 보이지 않음', h10.tasks.length === 3 && !h10.tasks.some((t) => /실리지만/.test(t.t)) && h10.tasks[2].dg === 'docs', h10.tasks);
 ok('H11', '숫자: 안 쓰는 플러그인 수, 진단서에 없으면 숫자 칸을 만들지 않음', JSON.stringify(h1.nums) === JSON.stringify({ start: 14000, blocks: 0, idle: 1 }) && h9.nums === null && v(plan([]), diag()).nums === null, [h1.nums, h9.nums]);
+ok('N08', '대화 기록을 하나도 찾지 못한 검사와는 견주지 않음(사라진 항목을 고쳤다고 하지 않게)', d(plan([row(1, 0)], { ntr: 9 }), plan([], { ntr: 0 })) === null && d(plan([], { ntr: 0 }), plan([row(1, 0)], { ntr: 9 })) === null && !!d(plan([row(1, 0)], { ntr: 9 }), plan([], { ntr: 9 })), d(plan([row(1, 0)], { ntr: 9 }), plan([], { ntr: 0 })));
 // 진단서를 멈춘 뒤의 보고용 글
 const PS = plan([dup(1), dup(2)], { now: PL.now, days: 26, ntr: 14 });
 const r9 = V.reportLine(PS, v(PS, oldD0), CH, oldD0), r9b = V.reportLine(PS, v(PS, null), null, null);

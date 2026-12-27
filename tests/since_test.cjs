@@ -17,6 +17,10 @@ f('.claude/settings.json', { enabledPlugins: { 'a@m': true, 'b@m': false, 'c@m':
 ok('S03', '켠·끈 플러그인, 고침·지움·새로 생김, 훅 바뀜을 모두 알림', JSON.stringify(T()) === JSON.stringify(['on:c', 'off:b', 'hooks:settings.json', 'edit:CLAUDE.md', 'gone:x.md', 'new:CLAUDE.local.md']), T());
 f('.claude/settings.json', '{깨짐');
 ok('S04', '설정이 깨져 읽지 못하면 플러그인을 껐다고 하지 않음', !T().some((x) => /^(on|off|hooks)/.test(x)), T());
+f('.claude/settings.json', { enabledPlugins: { 'a@m': true, 'b@m': true }, hooks: { Stop: [1] } });
+f('p/.claude/settings.json', { enabledPlugins: { 'a@m': true } }); const w6 = JSON.parse(JSON.stringify(snap(watch, home))); f('p/.claude/settings.json', { enabledPlugins: { 'a@m': false } });
+const d6 = diff(w6, home); w6.files.forEach((x) => { delete x.plug; }); const o6 = diff(w6, home);
+ok('S06', '한 프로젝트에서만 플러그인을 켜거나 꺼도 알아봄. 예전 버전이 남긴 기록이면 모르는 것이라 말하지 않음', JSON.stringify(d6) === '[{"t":"plug","name":"settings.json"}]' && !o6.length, [d6, o6]);
 ok('S05', '지문에는 파일 내용이 들어가지 않음', !JSON.stringify(was).includes('규칙'), was);
 fs.rmSync(home, { recursive: true });
 console.log(`${n - bad}/${n} 통과`); process.exit(bad ? 1 : 0);

@@ -543,6 +543,11 @@ def project_of(sf):
     return os.path.dirname(d) if os.path.basename(d) == '.claude' else None
 
 
+def live(P):
+    """지금 켜 둔 플러그인으로 볼까: 계정에서 끄고 몇몇 프로젝트에만 켜진 것은 아니다(그 프로젝트 이름은 only에)"""
+    return bool(P.get('enabled')) and not P.get('only')
+
+
 def installed_plugins(plugins_json, settings_files):
     """플러그인 이름 → {ids, enabled, enabled_by, user_on, proj_on, paths, scopes, features, hook_files}.
     켜짐은 범위별: 사용자·관리 설정(나중 것이 이김) 위에 프로젝트 설정이 그 프로젝트에서만 덮는다"""
@@ -583,6 +588,7 @@ def installed_plugins(plugins_json, settings_files):
                 P['ids'].append(k)
                 P['enabled_by'] += enabled_by.get(k, [])
     for P in out.values():
+        P['only'] = sorted(d for d, v in P['proj_on'].items() if v) if not P['user_on'] and any(enabled.get(i) is False for i in P['ids']) else []      # 계정에서 껐는데 다시 켠 프로젝트
         P['scopes'] = sorted(P['scopes'])
         P['hook_files'], P['inline_hooks'], feats = [], [], set()
         for p in P['paths']:
@@ -1252,7 +1258,7 @@ def inventory(config, cwd_sessions, plugins, servers, hooks, trace=None, other_c
             mcp, nh = max(mcp, m), max(nh, h)
         desc = next((str((load_json(os.path.join(pth, '.claude-plugin', 'plugin.json')) or {}).get('description') or '') for pth in sorted(set(P['paths']))
                      if (load_json(os.path.join(pth, '.claude-plugin', 'plugin.json')) or {}).get('description')), '')   # 플러그인이 스스로 적은 설명
-        plist.append(dict(name=name, on=bool(P['enabled']), ids=P['ids'], paths=sorted(set(P['paths'])), kinds=best, mcp=mcp, hooks=nh, mcp_names=sorted(mnames), description=desc[:200]))
+        plist.append(dict(name=name, on=live(P), only=P.get('only') or [], ids=P['ids'], paths=sorted(set(P['paths'])), kinds=best, mcp=mcp, hooks=nh, mcp_names=sorted(mnames), description=desc[:200]))
     totals = Counter()
     for k, v in acc.items():
         totals[k] += len(v)
@@ -1524,11 +1530,13 @@ def text_found_in(text, plugins, hooks, cache):
     def look(t):
         out = set()
         for name, P in plugins.items():
-            if P['enabled']:
+            if live(P):
                 for p in _plugin_scripts(P['paths'], cache):
                     if t in _read(p, cache):
                         out.add(p)
         for h in hooks:
+            if h.get('plugin') in plugins and not live(plugins[h['plugin']]):
+                continue
             if t in h['text'] or t == h['status']:
                 out.add(h['file'])
             for sc in h['scripts']:
@@ -1542,8 +1550,8 @@ def off_plugins_with(text, title, plugins, cache):
     """지금은 꺼 둔 플러그인 가운데 그 막힘 글이 든 것의 이름. 끄기 전 기록의 막힘을 "지금 상태"에서 빼는 데 쓴다(실사용 후기 2회차)"""
     out = []
     for name, P in sorted(plugins.items()):
-        one = {name: dict(P, enabled=True)}
-        if not P['enabled'] and (text_found_in(text, one, [], cache) or text_found_prefix(title, one, [], cache)[1]):
+        one = {name: dict(P, enabled=True, only=[])}
+        if not live(P) and (text_found_in(text, one, [], cache) or text_found_prefix(title, one, [], cache)[1]):
             out.append(name)
     return out
 
@@ -1626,7 +1634,7 @@ def prescriptions(S, plugins, servers, hooks, unread, hist, ab=None, cache=None,
         if S['uses'].get(s, 0) or S['invoked'].get(s, 0):
             continue
         P = plugins.get(s[7:]) if s.startswith('plugin:') else None
-        if s.startswith('plugin:') and not (P and P['enabled']) and not (not P and s[7:] in synced):
+        if s.startswith('plugin:') and not (P and live(P)) and not (not P and s[7:] in synced):
             continue                                  # 꺼 둔 플러그인은 빼되, 설치 기록 밖의 claude.ai 플러그인은 본다
         if s.startswith('mcp:') and s[4:] not in servers and not s[4:].startswith('claude_ai_'):
             outside.append(dict(source=s, sessions_loaded=n))   # 설정 파일에 없는 도구(Claude 앱·다른 플러그인이 넣음) — 끄는 곳을 몰라 셈에서 빼고 따로 보인다

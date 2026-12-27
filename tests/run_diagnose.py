@@ -401,6 +401,26 @@ def main():
     cases.append(('M07', '--measure만 주면 실행 계획만 보이고 동의(--yes) 전에는 실행하지 않음', '실측 계획' in p.stdout and '--yes' in p.stdout and not os.path.exists(o)))
     # 그 밖
     two = D.installed_plugins(os.path.join(C, 'plugins', 'installed_plugins.json'), st)['tool']
+    only_root = tempfile.mkdtemp()
+    def only_case(user, proj):      # 계정과 한 프로젝트의 설정을 다르게
+        pj = os.path.join(only_root, 'shop'); inst = os.path.join(only_root, 'inst', 'gate')
+        w(os.path.join(inst, 'hooks', 'gate.js'), 'console.error("사실부터 적어 주세요")')
+        w(os.path.join(inst, 'hooks', 'hooks.json'), json.dumps({'hooks': {'PreToolUse': [{'matcher': '*', 'hooks': [{'type': 'command', 'command': 'node ${CLAUDE_PLUGIN_ROOT}/hooks/gate.js'}]}]}}))
+        w(os.path.join(only_root, 'installed.json'), json.dumps({'plugins': {'gate@m': [{'scope': 'user', 'installPath': inst}]}}))
+        w(os.path.join(only_root, 'settings.json'), json.dumps({'enabledPlugins': user}))
+        w(os.path.join(pj, '.claude', 'settings.local.json'), json.dumps({'enabledPlugins': proj}))
+        fs_ = [os.path.join(only_root, 'settings.json'), os.path.join(pj, '.claude', 'settings.local.json')]
+        ps_ = D.installed_plugins(os.path.join(only_root, 'installed.json'), fs_)
+        hs_, _ = D.registered_hooks(ps_, fs_, [pj])
+        t_ = '사실부터 적어 주세요'
+        return pj, ps_['gate'], D.text_found_in(t_, ps_, hs_, {}), D.off_plugins_with(t_, t_, ps_, {}), hs_
+    pj_, o1, f1, g1, h1 = only_case({'gate@m': False}, {'gate@m': True})
+    cases.append(('X20', '계정에서 끈 플러그인을 한 프로젝트가 다시 켬: 그 프로젝트 이름을 남기고, 지금 켜 둔 것으로 세지 않으며, 막힘은 끈 플러그인의 것(전제: 훅은 그 프로젝트에 등록돼 있음)',
+                  bool(h1) and o1['enabled'] and o1.get('only') == [pj_] and not D.live(o1) and f1 == [] and g1 == ['gate']))
+    _, o2, f2, g2, _ = only_case({'gate@m': True}, {'gate@m': True})
+    _, o3, f3, g3, _ = only_case({}, {'gate@m': True})
+    _, o4, _, g4, _ = only_case({'gate@m': False}, {'gate@m': False})
+    cases.append(('X21', '계정에서 켰거나, 처음부터 프로젝트에만 켠 것은 켜 둔 것 그대로. 모두 끈 것은 꺼진 것', D.live(o2) and D.live(o3) and not o2['only'] and not o3['only'] and f2 and f3 and not g2 and not g3 and not D.live(o4) and not o4['only'] and g4 == ['gate']))
     cases.append(('X01', '이름이 같은 플러그인 둘: 끌 때 둘 다, 처방은 확인', D.off_settings('plugin:tool', {'tool': two}, {}) == {'enabledPlugins': {'tool@a': False, 'tool@b': False}}))
     try:
         D.scan(os.path.join(C, 'projects'), 30, '어제')

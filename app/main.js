@@ -7,6 +7,7 @@ const { spawn, spawnSync } = require('child_process');
 const Since = require('./since.js');
 const Tidy = require('./tidy.js');
 const AiResult = require('./airesult.js');
+const ClaudeLink = require('./claudelink.js');
 const Verdict = require('./renderer/verdict.js');  // 결론·전후 비교는 화면과 같은 것을 쓴다
 
 if (process.env.CA_DATA_DIR) app.setPath('userData', process.env.CA_DATA_DIR);  // 시험: 사람이 쓰는 앱과 자물쇠(앱 하나만)·저장소를 나누어
@@ -710,6 +711,21 @@ function openExternal(url) {  // 바깥 주소는 https만, 기본 브라우저�
   lastExternal = url;
   if (!IS_TEST) shell.openExternal(url);
 }
+// Claude Code를 말이 채워진 채로 연다. 사람이 Enter를 눌러야 시작하고, 앱은 설정을 바꾸지 않는다
+let linkApp = null;   // 앱 시험: 여는 앱이 있는 PC·없는 PC 흉내
+const claudeLinkOn = () => !!(linkApp === null ? app.getApplicationNameForProtocol(ClaudeLink.SCHEME) : linkApp);
+ipcMain.handle('claude-link', () => claudeLinkOn());
+ipcMain.handle('claude-open', async (_e, req) => {
+  if (!claudeLinkOn()) return { ok: false, error: '이 Mac에는 아직 Claude Code를 여는 길이 등록돼 있지 않습니다' };
+  const st = state();
+  const roots = ((st.plan || {}).targets || []).filter((t) => t.included).map((t) => t.top)
+    .concat((((st.diag || {}).summary || {}).only || []).flatMap((x) => x.projects || [])).filter(Boolean);
+  const r = ClaudeLink.build(req || {}, homeDir(), roots);
+  if (!r.ok) return r;
+  lastExternal = r.url;
+  if (IS_TEST) return { ok: true, test: true };
+  try { await shell.openExternal(r.url); return { ok: true }; } catch (e) { return { ok: false, error: `Claude Code를 열지 못했습니다(${String((e && e.message) || e).slice(0, 80)})` }; }
+});
 ipcMain.handle('open-path', async (_e, p0) => {
   const p = String(p0 || '').replace(/^~(?=\/)/, process.env.CA_ENGINE_HOME || app.getPath('home'));   // 결과 파일은 홈을 ~로 줄여 적는다
   if (!p || !fs.existsSync(p)) return { ok: false, error: '파일이 없습니다' };
@@ -841,7 +857,7 @@ async function selftest(outFile) {
   const ok = (id, desc, pass, note = '') => steps.push({ id, desc, ok: !!pass, note: String(note).slice(0, 200) });
   const keepClip = await clipboard.readText();  // 시험이 클립보드를 쓰므로, 끝나면 사람이 복사해 둔 글자로 되돌린다
   try {
-    const first = await js('document.querySelector("#h-more-diag").hidden && document.querySelector("#h-gain").hidden');   // 결과를 읽기 전의 첫 화면
+    const first = await js('document.querySelector("#h-more-diag").hidden && document.querySelector("#h-now").hidden && document.querySelector("#h-win").hidden');   // 결과를 읽기 전의 첫 화면
     await wait('!!document.querySelector("#home.on") && !!S', 10000);
     ok('A01', '홈: 처음엔 "Claude Code 설정을 점검해 드립니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("점검해 드립니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
     const pre13 = await js(`(() => { const vis = (x) => { const e = document.querySelector(x); return !!e && e.offsetParent !== null; };
@@ -851,6 +867,7 @@ async function selftest(outFile) {
     await js('document.querySelector("#scan-btn").click()');
     ok('A02', '"지금 검사"를 누르면 검사 화면과 진행 막대', await wait('!!document.querySelector("#scan.on") && !!document.querySelector("#prog")', 5000));
     const menu02 = await js('!document.querySelector(".side a[data-s=scan]").hidden');
+    linkApp = 'Claude Code URL Handler';   // 이 뒤로는 Claude Code를 열 수 있는 PC로 본다(실제로 열지는 않음)
     const done = await wait('!!document.querySelector("#home.on") && !document.querySelector("#scan-btn").disabled && document.querySelectorAll("#rows .item").length > 0');
     const nrows = await js('document.querySelectorAll("#rows .item").length');
     const plan = state().plan || { rows: [] };
@@ -860,7 +877,9 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=home]").click()');
     const all04 = plan.rows.filter((r) => r.g <= 2).length;
     const t04 = await js('[document.querySelector("#h-title").textContent, document.querySelector("#nav-n").textContent, document.querySelector(".tabs [data-f=red]").textContent, document.querySelectorAll("#dg-todo li").length, document.querySelector("#h-rest").textContent]');
-    ok('A04', '홈 결론·메뉴·탭의 건수 = 엔진 결과의 건수, 할 일은 셋까지고 나머지 건수가 맞음', red > 0 && all04 > 3 && t04[0] === `개선할 점 ${all04}건, 그중 ${red}건은 급합니다` && t04[1] === String(all04) && t04[2] === `조치 필요 ${red}` && t04[3] === 3 && t04[4].includes(`나머지 ${all04 - 3}건 보기`), JSON.stringify([red, all04, t04]));
+    ok('A04', '점검의 결론·메뉴·탭의 건수 = 엔진 결과의 건수, 할 일은 셋까지고 나머지 건수가 맞음', red > 0 && all04 > 3 && t04[0] === `개선할 점 ${all04}건, 그중 ${red}건은 급합니다` && t04[1] === String(all04) && t04[2] === `조치 필요 ${red}` && t04[3] === 3 && t04[4].includes(`나머지 ${all04 - 3}건 보기`), JSON.stringify([red, all04, t04]));
+    const one04 = await js('(() => { go("home"); const v = (q) => document.querySelector(q).checkVisibility(); return [document.querySelectorAll("#h-one h2").length, v("#h-one"), document.querySelectorAll("#h-one .btn:not(.g)").length, document.querySelector("#h-one h2").textContent, v("#h-ck")]; })()');
+    ok('A48', '검사 뒤 홈에는 지금 할 일이 하나만 크게 있고(누를 것도 하나), 설정 점검은 한 줄', one04[0] === 1 && one04[1] && one04[2] === 1 && one04[3].length > 3 && one04[4], JSON.stringify(one04));
     const first04 = await js('(() => { const b = document.querySelector("#dg-todo button"); const id = b.dataset.id; b.click(); return [id, current, document.querySelector("#result.on") !== null, !!document.querySelector("#detail .gt")]; })()');
     ok('A46', '할 일의 "해결 방법"을 누르면 그 항목의 해결 방법이 바로 열림', !!first04[0] && first04[0] === first04[1] && first04[2] && first04[3], JSON.stringify(first04));
     await js('document.querySelector(".side a[data-s=home]").click()');
@@ -877,7 +896,7 @@ async function selftest(outFile) {
     await wait('!window.__r2 && !!document.querySelector("#home.on") && document.querySelector("#nav-n").textContent !== ""', 10000);
     ok('A45', '검사 결과에 만든 판 번호가 있고 지금 앱과 같으면 안내 없음, 업데이트 전(다른 버전)에 만든 결과면 홈에 "예전 버전(0.0.1)에서 만든 것 — 다시 검사" 안내',
       pj.version === app.getVersion() && noteNow === true && noteOld.includes('0.0.1') && noteOld.includes('다시 검사'), `${pj.version} ${noteNow} ${noteOld}`);
-    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click()');
     const hookId = await js('(function(){var r=[...document.querySelectorAll("#rows .item")].find(t=>t.innerText.includes("자동 실행(hook)"));return r?r.dataset.id:""})()');
     if (hookId) await js(`document.querySelector('#rows .item[data-id="${hookId}"]').click()`);
     await new Promise((r) => setTimeout(r, 300));
@@ -899,11 +918,24 @@ async function selftest(outFile) {
     ok('A05', '"다음 검사부터 이 항목 보지 않기"를 누르면 숨긴 항목에 들어가고 목록에서 사라짐', hookId && ig.ids.includes(hookId) && !(await js(`!!document.querySelector('#rows .item[data-id="${hookId}"]')`)), hookId);
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));
-    await js('document.querySelector("#detail .gcopy.p").click()');
+    const prm = await js('document.querySelector("#detail .gask .gcopy").getAttribute("data-copy")');
+    await js('document.querySelector("#detail .gask .gcopy").click()');
+    await wait('!document.querySelector("#cl-sheet").hidden && !document.querySelector("#cl-go").hidden', 5000);
+    const sh06 = await js('[document.querySelector("#cl-text").textContent, document.querySelector("#detail .gask .gcopy").textContent, document.querySelector("#cl-at").textContent]');
+    await js('document.querySelector("#cl-copy").click()');
     await new Promise((r) => setTimeout(r, 300));
-    const prm = await js('document.querySelector("#detail .gcopy.p").getAttribute("data-copy")');
     const clip = await clipboard.readText();
-    ok('A06', '"Claude에게 맡길 말 복사"를 누르면 그 문장이 클립보드에', clip === prm && prm.length > 10, clip.slice(0, 80));
+    ok('A06', '"Claude Code로 고치기"를 누르면 보낼 말과 폴더를 먼저 보이고, "글만 복사"면 그 문장이 클립보드에', clip === prm && sh06[0] === prm && /Claude Code로 고치기/.test(sh06[1]) && !!sh06[2] && prm.length > 10, `${sh06[1]} ${sh06[2]} ${clip.slice(0, 80)}`);
+    lastExternal = '';
+    await js('document.querySelector("#cl-go").click()');
+    await wait('document.querySelector("#cl-sheet").hidden', 5000);
+    const u49 = lastExternal ? new URL(lastExternal) : null;
+    const out49 = await js('window.api.claudeOpen({ text: "x", cwd: "/etc" })');
+    ok('A49', '"Claude Code 열기": 보인 글과 폴더가 그대로 담긴 주소를 열고 창이 닫힘. 점검 대상 밖의 폴더는 거절', !!u49 && lastExternal.startsWith(ClaudeLink.SCHEME) && u49.searchParams.get('q') === prm && path.isAbsolute(u49.searchParams.get('cwd') || '') && out49.ok === false, `${lastExternal.slice(0, 160)} ${JSON.stringify(out49)}`);
+    lastExternal = ''; linkApp = '';
+    const no49 = await js('(async () => { const r = await window.api.claudeOpen({ text: "x", cwd: S.home }); await clOpen({ text: "x", cwd: S.home }); const v = [r.ok, document.querySelector("#cl-go").hidden, !document.querySelector("#cl-no").hidden]; clClose(); return v; })()');
+    ok('A50', '열 수 없는 PC: 아무것도 열지 않고, 복사해서 쓰는 방법을 안내', no49[0] === false && no49[1] && no49[2] && lastExternal === '', JSON.stringify([no49, lastExternal]));
+    linkApp = 'Claude Code URL Handler';
     // AI에게 넘길 지시서: 지금 보는 묶음만, A05에서 숨긴 항목은 빼고 파일로
     const ids = (t) => [...t.matchAll(/^- 번호: `([0-9a-f]{12})`/gm)].map((m) => m[1]).sort();
     const want = (f) => plan.rows.filter((r) => r.id !== hookId && f(r.g)).map((r) => r.id).sort();
@@ -930,7 +962,7 @@ async function selftest(outFile) {
     const a1b = await aiRun('red');
     ok('B04', '같은 분에 다시 만들어도 앞서 만든 지시서를 덮어쓰지 않음(다른 이름)', !!a1b.p && a1b.p !== a1.p && fs.existsSync(a1.p) && fs.existsSync(a1b.p), `${path.basename(a1.p)} / ${path.basename(a1b.p)}`);
     const curAi = a1b.p;
-    await js('(document.querySelector("#detail .aihelp .gcopy.p")||{click(){}}).click()');
+    await js('(document.querySelector("#detail .aihelp .gcmd .gcopy")||{click(){}}).click()');
     await new Promise((r) => setTimeout(r, 300));
     const clipAi = await clipboard.readText();
     ok('A16', 'AI에게 넘길 문장의 "복사" → 지금 보이는 지시서 파일 경로가 든 문장이 클립보드에', !!curAi && clipAi.includes(curAi) && clipAi.includes('한 번에 모아'), clipAi.slice(0, 120));
@@ -966,14 +998,14 @@ async function selftest(outFile) {
     await wait('!!document.querySelector("#scan.on")', 5000);
     const done2 = await wait('!!document.querySelector("#home.on") && !document.querySelector("#scan-btn").disabled && document.querySelectorAll("#rows .item").length > 0');
     ok('A08', '다시 검사: 숨긴 항목은 안 나옴', done2 && !(await js(`!!document.querySelector('#rows .item[data-id="${hookId}"]')`)));
-    await js('document.querySelector(".side a[data-s=history]").click()');
+    await js('document.querySelector("#ctabs a[data-s=history]").click()');
     ok('A09', '기록 화면에 검사 2번과 "숨긴 항목 2"(사람이 숨긴 것 1, AI가 그대로 두기로 한 것 1), 메뉴와 탭 아래에도 숨긴 건수', await js('document.querySelectorAll("#hist tr.h").length === 2 && document.querySelector("#hist").innerText.includes("숨긴 항목 2") && document.querySelector("#nav-ig").textContent === "2" && /숨긴 항목 2건은 빼고 셌습니다\\(AI가 확인하고 그대로 두기로 한 1건 포함\\)/.test(document.querySelector("#r-ign").textContent)'));
     const chg = state().change;   // 전제: 바로 앞에서 항목 하나를 숨기고, AI가 하나를 그대로 두기로 하고 다시 검사함
     const app9 = readJSON(path.join((state().diag || {}).dir || '', 'app.json'), {});
     const doc9 = fs.readFileSync(path.join((state().diag || {}).dir || '', 'index.html'), 'utf8');
     ok('B16', '지난 검사와 견준 말이 지난 검사·홈·진단서에 같게 나오고, 숨긴 것은 고친 것으로 세지 않음', !!chg && /숨김 2건/.test(chg.text) && !chg.better && app9.change === chg.text && doc9.includes(chg.text)
-      && (await js('document.querySelector("#hist tr.h").innerText')).includes(chg.text) && (await js('document.querySelector("#h-change").textContent')).includes(chg.text), JSON.stringify({ chg, app9 }));
-    await js('document.querySelector(".side a[data-s=ignore]").click()');
+      && (await js('document.querySelector("#hist tr.h").innerText')).includes(chg.text) && (await js('document.querySelector("#h-change").textContent + document.querySelector("#h-win").textContent')).includes(chg.text), JSON.stringify({ chg, app9 }));
+    await js('document.querySelector("#ctabs a[data-s=ignore]").click()');
     const n1 = await js('document.querySelectorAll("#ign tr.i").length');
     const kept47 = readJSON(IGNORE, { items: [] }).items.find((x) => x.id === keptRow.id) || {};
     ok('A47', 'AI가 지시서에 "그대로 둠"이라고 적은 것은 다시 검사하면 목록에서 빠지고, 숨긴 항목에 이유와 함께 보임', !!keptRow.id && kn >= 0 && kept47.by === 'ai' && !(await js(`!!document.querySelector('#rows .item[data-id="${keptRow.id}"]')`)) && (await js('document.querySelector("#ign").innerText')).includes('AI가 확인하고 그대로 둠: 지금 쓰는 규칙이라 둠'), JSON.stringify(kept47));
@@ -1022,13 +1054,13 @@ async function selftest(outFile) {
       p1.p.includes('다운로드') && p1.p.includes('허용') && p2.m.includes('5,000 / 20,000') && p3.m.includes('15,000 / 20,000') && p3.w > p2.w && p2.w > 50 && p3.w < 75 && p4.m.includes('1 / 4') && p4.m.includes('코드에서 문서') && p4.w > 75,
       `${JSON.stringify(p1)} ${JSON.stringify(p2)} ${JSON.stringify(p3)} ${JSON.stringify(p4)}`);
     // 시간 표시와 결과 묶음
-    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click()');
     const when = await js('document.querySelector("#r-when").textContent');
-    await js('document.querySelector(".side a[data-s=history]").click()');
+    await js('document.querySelector("#ctabs a[data-s=history]").click()');
     const histT = await js('document.querySelector("#hist tr.h td").textContent');
     const tRe = /^(\d{4}년 )?\d{1,2}월 \d{1,2}일 (오전|오후) \d{1,2}:\d\d/;
     ok('A41', '검사 시각은 "12월 21일 오전 8:08" 모양(올해가 아니면 연도), "2026-12-21T08:08" 같은 기계 표기 없음 — 결과·기록 화면', tRe.test(when) && tRe.test(histT) && !/\d{4}-\d\d-\d\dT/.test(when + histT), `${when} | ${histT}`);
-    await js('document.querySelector(".side a[data-s=result]").click(); document.querySelector(".tabs button[data-f=all]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click(); document.querySelector(".tabs button[data-f=all]").click()');
     const grp = JSON.parse(await js(`(function(){var gs=[...document.querySelectorAll("#rows .grp")];
       var bad=gs.filter(g=>{var it=[...g.querySelectorAll(".item")];var t=it.map(i=>i.querySelector(".t").textContent+"|"+i.querySelector(".ic").className);return it.length<2||new Set(t).size!==1||!g.querySelector(".ghead").innerText.includes(it.length+"건")});
       var keys=[...document.querySelectorAll("#rows > .item")].map(i=>i.dataset.k).concat(gs.map(g=>g.dataset.k));
@@ -1087,13 +1119,13 @@ async function selftest(outFile) {
     ok('A28', '설정의 "문제 알리기" → 진단 정보(버전·macOS·칩·마지막 검사 숫자·마지막 오류 줄)를 채운 의견 폼을 브라우저로, 진단 정보에 경로·사용자 이름 없음', lastExternal.startsWith(FB.form) && q1.get(FB.entries.kind) === '문제' && diag1.includes(app.getVersion()) && /macOS/.test(diag1) && diag1.includes('올바른 JSON') && !leaky(diag1), `${diag1.slice(0, 160)}`);
     lastExternal = '';
     // 단추·안내 낱말이 동작과 같음(UX 라이터 점검 17곳, 사람 결정 2026-12-23 "추천대로")
-    const T05 = await js(`(() => { const q = (x) => (document.querySelector(x) || {}).textContent || ''; return { see: q('.side a[data-s=result]').replace(/[0-9]+$/, ''), hid: q('.side a[data-s=ignore]').replace(/[0-9]+$/, ''), rep: q('#report-btn'), hist: q('.side a[data-s=history]'), histH: q('#history h2'), ver: q('.ver'), sub: q('#h-sub'), priv: q('#h-privacy'), dg: q('#diag-card') || document.body.innerText, scanLine: q('#scan .row .muted') }; })()`);
+    const T05 = await js(`(() => { const q = (x) => (document.querySelector(x) || {}).textContent || ''; return { see: q('#ctabs a[data-s=result]').replace(/[0-9]+$/, ''), hid: q('#ctabs a[data-s=ignore]').replace(/[0-9]+$/, '').trim(), rep: q('#report-btn'), hist: q('#ctabs a[data-s=history]'), histH: q('#history h2'), ver: q('.ver'), sub: q('#h-sub'), priv: q('#h-privacy'), dg: q('#diag-card') || document.body.innerText, scanLine: q('#scan .row .muted') }; })()`);
     ok('B05', '낱말: "개선할 점"·"숨긴 항목"·"해결 계획 열기"·"지난 검사"·"Claude 설정 파일은 바꾸지 않습니다"·"훅", 개인정보 안내는 내용 분석과 실측을 나눔, 실측 설명에 명령 이름(claude -p) 없음',
       T05.see === '개선할 점' && T05.hid === '숨긴 항목' && T05.rep.startsWith('해결 계획 열기') && T05.hist === '지난 검사' && T05.histH === '지난 검사' && T05.ver === 'Claude 설정 파일은 바꾸지 않습니다' && !/(?<!설정) 파일은 바꾸지 않고/.test(await js('document.querySelector("#home").innerText'))
       && T05.scanLine.includes('Claude 설정 파일은') && !/hook/.test(fs.readFileSync(path.join(__dirname, 'renderer', 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ')) && /내용 분석에 동의할 때/.test(T05.priv) && /실측에 동의할 때/.test(T05.priv)
       && !/claude -p/.test(await js('(document.querySelector("#dg-m-at") || document.body).closest("tr").textContent')), JSON.stringify(T05).slice(0, 600));
     // 진단서 개선안과 겹치는 항목(안 쓰는 플러그인)은 목록에 두되 숫자 없이 "진단서에서 다룸" 묶음으로(사람 결정 2026-12-23)
-    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click()');
     await js('(document.querySelector(".tabs [data-f=all]") || { click() {} }).click()');
     await new Promise((r) => setTimeout(r, 300));
     const ig07 = new Set((state().ignore || {}).ids || []);
@@ -1114,15 +1146,15 @@ async function selftest(outFile) {
       && ov07.ws.every((w) => !/\d/.test(w)) && det07.length === pr07.length && det07.every((t) => !/토큰/.test(t) && t.includes('진단서 개선안')) && lastOpened.endsWith('go-concl.html') && fs.existsSync(lastOpened) && /location\.replace\("index\.html#concl"\)/.test(fs.readFileSync(lastOpened, 'utf8')) && /url=index\.html#concl/.test(fs.readFileSync(lastOpened, 'utf8'))
       && fs.readFileSync(path.join(path.dirname(lastOpened), 'index.html'), 'utf8').includes('id="concl"'),
       JSON.stringify({ pr07, planTok07, det07: det07.map((t) => (t.match(/.{0,60}토큰.{0,30}/) || [t.slice(0, 80)])[0]), lastOpened }).slice(0, 600));
-    // 홈 숫자 셋과 점선 낱말
-    await js('document.querySelector(".side a[data-s=home]").click()');
+    // 점검 숫자 셋과 점선 낱말
+    await js('document.querySelector(".side a[data-s=check]").click()');
     await new Promise((r) => setTimeout(r, 200));
     const sm08 = ((state().diag || {}).summary) || {};
     const n08 = await js('document.querySelector("#h-nums").textContent');
     const tip08 = await js('(() => { const b = document.querySelector("#h-nums .w"); b.click(); const t = document.querySelector("#tip"); const x = [b.tagName, t.hidden, t.textContent]; document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); return x.concat(t.hidden); })()');
-    ok('B08', '홈 숫자 셋은 진단서 요약의 값(열 때 읽는 토큰·막은 횟수·안 쓰는 플러그인)과 같고, 점선 낱말을 누르면 풀이가 나오고 Esc로 닫힘', typeof sm08.start === 'number' && n08.includes(`${(sm08.start / 1e4).toFixed(1)}만`) && n08.includes(`${sm08.blocks}번`) && n08.includes(`${pr07.length}개`) && !/undefined|NaN/.test(n08) && tip08[0] === 'BUTTON' && tip08[1] === false && tip08[2].length > 10 && tip08[3] === true, JSON.stringify([n08, sm08.start, sm08.blocks, pr07.length, tip08]));
+    ok('B08', '점검 숫자 셋은 진단서 요약의 값(열 때 읽는 토큰·막은 횟수·안 쓰는 플러그인)과 같고, 점선 낱말을 누르면 풀이가 나오고 Esc로 닫힘', typeof sm08.start === 'number' && n08.includes(`${(sm08.start / 1e4).toFixed(1)}만`) && n08.includes(`${sm08.blocks}번`) && n08.includes(`${pr07.length}개`) && !/undefined|NaN/.test(n08) && tip08[0] === 'BUTTON' && tip08[1] === false && tip08[2].length > 10 && tip08[3] === true, JSON.stringify([n08, sm08.start, sm08.blocks, pr07.length, tip08]));
     // 화면 배치: 아래 단추는 늘어나지 않고(높이 같음·작음) 범위 안내는 단추 칸 안에서 아래 한 줄, 결론 상자의 "진단서 열기"는 글 아래
-    await js('document.querySelector(".side a[data-s=result]").click(); document.querySelector(".tabs [data-f=all]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click(); document.querySelector(".tabs [data-f=all]").click()');
     await new Promise((r) => setTimeout(r, 300));
     const lay10 = JSON.parse(await js(`(function(){var r=function(e){var b=e.getBoundingClientRect();return {l:b.left,r:b.right,t:b.top,b:b.bottom,h:b.height}};
       var bs=[].slice.call(document.querySelectorAll(".lfoot .btn")).map(r), f=r(document.querySelector(".lfoot")), sc=r(document.querySelector("#ai-scope")),
@@ -1132,7 +1164,7 @@ async function selftest(outFile) {
     ok('B10', '화면 배치: 아래 단추는 높이가 같고 44px 이하, 단추와 범위 안내가 단추 칸 밖으로 나가지 않음, 범위 안내는 단추 아래(결과 화면 결론 상자는 없음)',
       hs10.length === 3 && Math.max(...hs10) <= 44 && Math.max(...hs10) - Math.min(...hs10) <= 4 && lay10.bs.every((x) => x.r <= lay10.f.r + 1 && x.l >= lay10.f.l - 1)
       && lay10.sc.r <= lay10.f.r + 1 && lay10.sc.t >= Math.max(...lay10.bs.map((x) => x.b)) - 1 && !lay10.diag, JSON.stringify({ hs10, f: lay10.f, sc: lay10.sc, diag: lay10.diag }).slice(0, 400));
-    // 공유용 진단서: 홈의 "보고·공유 → 가린 공유용 파일 보내기" → 가린 것 목록 시트 → Finder에서 공유용 파일 / 미리 보기
+    // 공유용 진단서: 점검의 "보고·공유 → 가린 공유용 파일 보내기" → 가린 것 목록 시트 → Finder에서 공유용 파일 / 미리 보기
     await js('document.querySelector(".side a[data-s=home]").click()');
     await new Promise((r) => setTimeout(r, 300));
     const d11 = state().diag || {};
@@ -1213,7 +1245,7 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 300));
     const upd09 = await js('document.querySelector("#upd-copy").textContent');
     copyFail = false;
-    await js('document.querySelector(".side a[data-s=result]").click(); document.querySelector(".tabs [data-f=all]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click(); document.querySelector(".tabs [data-f=all]").click()');
     await new Promise((r) => setTimeout(r, 200));
     await js('document.querySelector(".tabs [data-f=red]").click()');
     await new Promise((r) => setTimeout(r, 150));
@@ -1222,21 +1254,21 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 150));
     const sc09 = await js('(document.querySelector("#ai-scope") || {}).textContent || ""');
     ok('B09', '"설치 명령 복사"가 실패하면 "복사했습니다"가 아니라 실패를 알림, "전체" 탭에서 지시서 단추 옆에 "조치 필요·확인 권장만(참고 제외)"', upd09 !== '복사했습니다' && /못했/.test(upd09) && sc09.includes('참고 제외') && !scRed.includes('참고 제외'), `${upd09} | ${sc09} | 조치 필요 탭: ${scRed}`);
-    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));
     const gr = await js('(document.querySelector("#detail .greport") || {}).textContent || ""');
     copyFail = true;
-    await js('(document.querySelector("#detail .gcopy") || { click() {} }).click()');
+    await js('(document.querySelector("#detail .gcmd .gcopy") || { click() {} }).click()');
     await new Promise((r) => setTimeout(r, 300));
-    const cf = await js('[(document.querySelector("#detail .gcopy") || {}).textContent || "", (document.querySelector("#toast") || {}).textContent || ""]');
+    const cf = await js('[(document.querySelector("#detail .gcmd .gcopy") || {}).textContent || "", (document.querySelector("#toast") || {}).textContent || ""]');
     copyFail = false;
-    await js('(document.querySelector("#detail .gcopy") || { click() {} }).click()');
+    await js('(document.querySelector("#detail .gcmd .gcopy") || { click() {} }).click()');
     await new Promise((r) => setTimeout(r, 300));
-    const cs = await js('(document.querySelector("#detail .gcopy") || {}).textContent || ""');
+    const cs = await js('(document.querySelector("#detail .gcmd .gcopy") || {}).textContent || ""');
     ok('B06', '항목 단추는 "틀렸다고 알리기(의견 폼 열림)", 복사가 실패하면 "복사하지 못했습니다"(복사했다고 하지 않음), 성공하면 "복사했습니다"',
       gr === '틀렸다고 알리기(의견 폼 열림)' && cf[0] !== '복사했습니다' && cf.join(' ').includes('복사하지 못했습니다') && cs === '복사했습니다', JSON.stringify([gr, cf, cs]));
-    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));
     const firstId = await js('document.querySelector("#rows .item").dataset.id');
@@ -1351,27 +1383,27 @@ async function selftest(outFile) {
     await wait('!window.__beforeReload && !!document.querySelector("#home.on") && document.querySelector("#h-title").textContent.length > 0', 10000);  // 다시 읽은 뒤의 화면을 본다
     await new Promise((r) => setTimeout(r, 500));
     const oldHome = await js('document.querySelector("#home").innerText');
-    await js('document.querySelector(".side a[data-s=result]").click()');
+    await js('document.querySelector("#ctabs a[data-s=result]").click()');
     const oldRows = await js('document.querySelector("#rows").innerText');
-    await js('document.querySelector(".side a[data-s=history]").click()');
+    await js('document.querySelector("#ctabs a[data-s=history]").click()');
     const histN = await js('document.querySelectorAll("#hist tr.h").length');
     ok('A23', '가장 최근 결과가 예전 버전(형식 번호 없음)이면 홈·결과 화면에 "다시 검사" 안내, 오류·undefined 없음, 기록 화면은 정상', oldHome.includes('다시 검사') && oldRows.includes('다시 검사') && !/undefined/.test(oldHome + oldRows) && histN >= 3, `${oldHome.slice(0, 60)} | ${oldRows.slice(0, 40)} | 기록 ${histN}`);
     // ---------- 진단서(diagnose.py → report.py). 가짜 claude(FAKE_CLAUDE_LOG에 부른 줄을 남김)로 사용량 없이
     const clog = process.env.FAKE_CLAUDE_LOG;
     const calls = () => { try { return fs.readFileSync(clog, 'utf8').split('\n').filter(Boolean); } catch { return []; } };
     const nDiag = () => { try { return fs.readdirSync(path.join(DATA, 'diagnoses')).length; } catch { return 0; } };
-    const dtext = () => js('document.querySelector("#home").textContent');
+    const dtext = () => js('document.querySelector("#check").textContent + document.querySelector("#stat").textContent');
     const diagNames = () => { try { return fs.readdirSync(path.join(DATA, 'diagnoses')); } catch { return []; } };
     ok('D23', '앱이 시작될 때 지난번 반쯤 만든 진단서 폴더(meta.json 없음)를 지움', !diagNames().some((d) => d.includes('partial')), diagNames().join(','));
     await js('document.querySelector(".side a[data-s=home]").click()');
     await wait('!!document.querySelector("#home.on")', 3000);
     const d0 = state().diag || {};
     const one0 = await js('document.querySelector("#dg-one").textContent');
-    ok('D01', '"지금 검사" 한 번에 진단서도 만들어짐: 홈 "더 보기"에 진단서 결론(summary와 같음), 최근 결과가 예전 형식이면 할 일은 비움, 사이드 메뉴에 따로 "진단서" 없음, 검사 때는 브라우저를 열지 않음, claude는 부르지 않음',
+    ok('D01', '"지금 검사" 한 번에 진단서도 만들어짐: 점검 "더 보기"에 진단서 결론(summary와 같음), 최근 결과가 예전 형식이면 할 일은 비움, 사이드 메뉴에 따로 "진단서" 없음, 검사 때는 브라우저를 열지 않음, claude는 부르지 않음',
        !!d0.dir && !!(d0.summary || {}).one && one0 === d0.summary.one && (await js('document.querySelectorAll("#dg-todo li").length')) === 0 && !(await js('!!document.querySelector(".side a[data-s=diag]")')) && !String(lastOpenedAtScan).includes(`${path.sep}diagnoses${path.sep}`) && calls().length === 0,
        `${one0.slice(0, 60)} | 열림 ${lastOpenedAtScan}`);
     const banner = await js('(() => { const b = document.querySelector("#r-diag"); return b && !b.hidden ? b.textContent : ""; })()');
-    ok('D41', '개선할 점 화면에는 진단 결론 상자를 두지 않음(같은 결론은 홈 한 곳 — 사람 결정 2026-12-24)', banner === '' && !(await js('!!document.querySelector("#r-diag")')), banner.slice(0, 120));
+    ok('D41', '개선할 점 화면에는 진단 결론 상자를 두지 않음(같은 결론은 점검 요약 한 곳 — 사람 결정 2026-12-24)', banner === '' && !(await js('!!document.querySelector("#r-diag")')), banner.slice(0, 120));
     await js('document.querySelector(".side a[data-s=home]").click()');
     await wait('!!document.querySelector("#home.on")', 3000);
     const mp12 = path.join(d0.dir, 'meta.json');
@@ -1385,13 +1417,13 @@ async function selftest(outFile) {
     await js('load()');
     await new Promise((r) => setTimeout(r, 300));
     const h12 = await js(`(() => { const vis = (x) => { const e = document.querySelector(x); return !!e && e.checkVisibility(); }; const q = (x) => [...document.querySelectorAll(x)];   /* 접힌 더 보기 안은 offsetParent로 가릴 수 없다 */
-      document.querySelector('#rep-box').hidden = true; document.querySelector('#h-rep').click();
-      return { heads: q('#home .v').length, title: document.querySelector('#h-title').textContent, one: document.querySelector('#dg-one').textContent, eff: q('#dg-eff .er').map((x) => x.textContent), todo: q('#dg-todo li').length,
-        open: vis('#dg-open'), share: vis('#h-share'), line: vis('#h-line'), moreClosed: !document.querySelector('#h-more').open, extraIn: !!document.querySelector('#h-more #dg-m-plan') && !!document.querySelector('#h-more #dg-make'), extraVis: vis('#dg-m-plan') }; })()`);
+      go('check'); document.querySelector('#rep-box').hidden = true; document.querySelector('#h-rep').click();
+      return { heads: q('#check .v').length, title: document.querySelector('#h-title').textContent, one: document.querySelector('#dg-one').textContent, eff: q('#dg-eff .er').map((x) => x.textContent), todo: q('#dg-todo li').length,
+        open: vis('#dg-open'), share: vis('#h-share'), line: vis('#h-line'), moreClosed: !document.querySelector('#c-more').open, extraIn: !!document.querySelector('#c-more #dg-m-plan') && !!document.querySelector('#c-more #dg-make'), extraVis: vis('#dg-m-plan') }; })()`);
     const s12 = state();
     const v12 = Verdict.verdict(s12.plan, s12.diag, s12.ignore.ids);   // 전제: 이 가짜 PC에는 조치 필요가 있어 진단서 할 일보다 많아야 함
-    ok('B12a', '최근 결과가 예전 버전이면 홈 결론은 "다시 검사가 필요합니다"(빈칸 아님)', old12.includes('다시 검사가 필요'), old12);
-    ok('B12', '검사 뒤 홈: 결론 한 줄(검사와 진단서를 합친 것 하나)·할 일 셋까지·진단서 열기·보고·공유(누르면 보고용 글과 공유용 파일), 효과 표(진단서와 같은 줄)와 사용량이 드는 추가 분석은 접힌 "더 보기" 안',
+    ok('B12a', '최근 결과가 예전 버전이면 점검 결론은 "다시 검사가 필요합니다"(빈칸 아님)', old12.includes('다시 검사가 필요'), old12);
+    ok('B12', '검사 뒤 점검 요약: 결론 한 줄(검사와 진단서를 합친 것 하나)·할 일 셋까지·진단서 열기·보고·공유(누르면 보고용 글과 공유용 파일), 효과 표(진단서와 같은 줄)와 사용량이 드는 추가 분석은 접힌 "더 보기" 안',
       h12.heads === 1 && h12.title === v12.badge && v12.badge.length > 0 && h12.one === sm12.one && h12.eff.length === (sm12.eff || []).length && h12.eff.length >= 2
       && (sm12.eff || []).every((e, i) => h12.eff[i] && h12.eff[i].includes(e.k) && h12.eff[i].includes(e.v)) && h12.todo === Math.min(3, v12.tasks.length) && v12.tasks.length > 3 && h12.open && h12.share && h12.line && h12.moreClosed && h12.extraIn && !h12.extraVis,
       JSON.stringify({ v12: [v12.badge, v12.tasks.length], h12, effN: (sm12.eff || []).length }).slice(0, 500));
@@ -1689,7 +1721,7 @@ async function selftest(outFile) {
     const rf = await js('window.api.repeats("refresh")');
     await js('load().then(() => go("repeats"))');
     const v0 = rf.view || {};
-    ok('E01', '다시 말한 것: 모으기는 claude를 부르지 않고, 모은 말의 수가 화면에 보이며, 저장 파일은 나만 읽음', rf.ok && v0.asks >= 2 && calls().length === cE && (await js('document.querySelector("#rp-top").textContent')).includes(`친 말 ${v0.asks}개`) && [RP_STORE, RP_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600), JSON.stringify(rf).slice(0, 300));
+    ok('E01', '같은 말 줄이기: 모으기는 claude를 부르지 않고, 모은 말의 수가 화면에 보이며, 저장 파일은 나만 읽음', rf.ok && v0.asks >= 2 && calls().length === cE && (await js('document.querySelector("#rp-top").textContent')).includes(`친 말 ${v0.asks}개`) && [RP_STORE, RP_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600), JSON.stringify(rf).slice(0, 300));
     const noAsk = await js('window.api.repeats("run")');
     await js('document.querySelector("#rp-plan").click()');
     const shE = await wait('!document.querySelector("#rp-sheet").hidden', 60000);
@@ -1722,11 +1754,11 @@ async function selftest(outFile) {
     await js('load().then(() => go("time"))');
     const cardG = await js('[...document.querySelectorAll("#gn-list .rp")].map((x) => x.textContent).find((x) => x.includes("시험용 막음")) || ""');
     const rawG = fs.existsSync(GN_STORE) ? fs.readFileSync(GN_STORE, 'utf8') : '';
-    ok('E05', '잃은 시간: claude를 부르지 않고 재며(막힘 2번 7분), 저장 파일은 나만 읽고 대화 글·홈 경로가 없음', refG.ok && calls().length === cG && cardG.includes('최대 7분') && cardG.includes('2번 막았습니다') && [GN_STORE, GN_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && !rawG.includes('빌드해') && !rawG.includes(homeRP), `${cardG} ${JSON.stringify(refG).slice(0, 200)}`);
+    ok('E05', '되찾은 시간: claude를 부르지 않고 재며(막힘 2번 7분), 저장 파일은 나만 읽고 대화 글·홈 경로가 없음', refG.ok && calls().length === cG && cardG.includes('최대 7분') && cardG.includes('2번 막았습니다') && [GN_STORE, GN_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && !rawG.includes('빌드해') && !rawG.includes(homeRP), `${cardG} ${JSON.stringify(refG).slice(0, 200)}`);
     await js('[...document.querySelectorAll("#gn-list .rp")].find((x) => x.textContent.includes("시험용 막음")).querySelector("[data-op=mark]").click()');
     const markG = await wait('document.querySelector("#gn-changes").textContent.includes("시험용 막음")', 60000);
     const badG = await js('window.api.gains("mark", "block|없는 원인")');
-    ok('E06', '"바꿨습니다"를 누르면 "고친 뒤 좋아졌나"에 나타나되 아직 줄었다고 하지 않음, 모르는 원인·요청은 거절', markG && !(await js('document.querySelector("#gn-changes").textContent')).includes('줄었습니다') && badG.ok === false && !badG.busy && (await js('window.api.gains("rm")')).ok === false, `${await js('document.querySelector("#gn-changes").textContent')} ${JSON.stringify(badG)}`);
+    ok('E06', '"바꿨습니다"를 누르면 "이미 줄인 것"에 나타나되 아직 줄었다고 하지 않음, 모르는 원인·요청은 거절', markG && !(await js('document.querySelector("#gn-changes").textContent')).includes('줄었습니다') && badG.ok === false && !badG.busy && (await js('window.api.gains("rm")')).ok === false, `${await js('document.querySelector("#gn-changes").textContent')} ${JSON.stringify(badG)}`);
     fs.rmSync(path.dirname(logG), { recursive: true, force: true });
     // 마지막 검사 뒤 바뀐 것: 규칙 파일을 고치면 홈이 알리고, 되돌리면 사라짐
     const lastS = listReports().pop();
@@ -1734,10 +1766,10 @@ async function selftest(outFile) {
     const rawS = wS ? fs.readFileSync(wS.path) : null;
     if (wS) fs.appendFileSync(wS.path, '\n시험으로 고침\n');
     await js('load().then(() => go("home"))');
-    const sinceS = await js('document.querySelector("#h-since").hidden ? "" : document.querySelector("#h-since").textContent');
+    const sinceS = await js('document.querySelector("#h-now").hidden ? "" : document.querySelector("#h-one").textContent');
     if (wS) fs.writeFileSync(wS.path, rawS);
     const backS = await js('window.api.since()');
-    ok('E08', '검사 뒤 규칙 파일을 고치면 홈이 그 파일이 바뀌었다고 알리고, 되돌리면 그 파일은 빠짐', !!wS && sinceS.includes(wS.name) && !backS.some((x) => x.t === 'edit' && x.name === wS.name), `${wS && wS.name} | ${sinceS} | ${JSON.stringify(backS)}`);
+    ok('E08', '검사 뒤 규칙 파일을 고치면 홈의 할 일이 "다시 검사"가 되며 그 파일 이름을 말하고, 되돌리면 그 파일은 빠짐', !!wS && sinceS.includes(wS.name) && sinceS.includes('다시 검사') && !backS.some((x) => x.t === 'edit' && x.name === wS.name), `${wS && wS.name} | ${sinceS} | ${JSON.stringify(backS)}`);
     // 끝나지 않은 분석: 표시가 남아 있으면 홈이 알리고, 닫으면 표시도 사라짐. 분석이 끝난 뒤에는 표시가 없음
     const left0 = fs.existsSync(RUNNING);
     writeJSON(RUNNING, { kind: 'review', at: '2026-12-01T06:00:00Z' }); readStopped();
@@ -1773,9 +1805,9 @@ async function selftest(outFile) {
     const refW = await js('window.api.work()');
     await js('load().then(() => go("work"))');
     const txtW = await js('[document.querySelector("#wk-list").textContent, document.querySelector("#wk-text").value, document.querySelector("#h-wk").textContent].join("|")');
-    ok('E07', '이번 주 한 일: claude를 부르지 않고 저장소에서 끝낸 일을 찾아 화면·보고 글·홈에 보이며, 저장 파일은 나만 읽고 홈 경로가 없음', refW.ok && calls().length === cW && txtW.split('|').length === 3 && txtW.split('|').slice(0, 2).every((x) => x.includes('시험용으로 끝낸 일')) && /끝낸 일 1건/.test(txtW) && (fs.statSync(WK_VIEW).mode & 0o777) === 0o600 && !fs.readFileSync(WK_VIEW, 'utf8').includes(homeRP), `${txtW} ${JSON.stringify(refW).slice(0, 300)}`);
+    ok('E07', '한 일: claude를 부르지 않고 저장소에서 끝낸 일을 찾아 화면·보고 글·홈에 보이며, 저장 파일은 나만 읽고 홈 경로가 없음', refW.ok && calls().length === cW && txtW.split('|').length === 3 && txtW.split('|').slice(0, 2).every((x) => x.includes('시험용으로 끝낸 일')) && /끝낸 일 1건/.test(txtW) && (fs.statSync(WK_VIEW).mode & 0o777) === 0o600 && !fs.readFileSync(WK_VIEW, 'utf8').includes(homeRP), `${txtW} ${JSON.stringify(refW).slice(0, 300)}`);
     fs.rmSync(repoW, { recursive: true, force: true }); fs.rmSync(path.dirname(logW), { recursive: true, force: true });
-    ok('E14', '규칙 줄도 보낼 글에 보이고 "규칙은 빼고 보내기"를 켜면 빠지며, 동의해 보낸 뒤 비슷한 규칙의 자리와 바꿀 말이 나오고 "이 규칙이 아님"으로 뗌', sentR.includes('견줄 규칙') && noR && sentE === sentR && /CLAUDE\.md \d+번째 줄/.test(likeE) && /바꿔 달라는 말 복사/.test(likeE) && unE, likeE);
+    ok('E14', '규칙 줄도 보낼 글에 보이고 "규칙은 빼고 보내기"를 켜면 빠지며, 동의해 보낸 뒤 비슷한 규칙의 자리와 바꿀 말이 나오고 "이 규칙이 아님"으로 뗌', sentR.includes('견줄 규칙') && noR && sentE === sentR && /CLAUDE\.md \d+번째 줄/.test(likeE) && /Claude Code로 바꾸기/.test(likeE) && unE, likeE);
     ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
@@ -1796,7 +1828,7 @@ async function selftest(outFile) {
     fs.unlinkSync(process.env.FAKE_CLAUDE_FAIL);
     process.env.CA_ENGINE_HOME = keepHome;
     ok('D40', '동의한 실측이 실패하면(claude 실패) 화면 맨 위에 "실측은 실패했습니다"·까닭·할 일(로그인 확인)', mplan && calls().length > c40 && m40.includes('실측은 실패했습니다') && m40.includes('로그인이 필요합니다') && m40.includes('로그인돼 있는지'), `계획 ${mplan} claude ${c40}→${calls().length} | ${m40.slice(0, 160)}`);
-    await js('document.querySelector("#h-more").open = true');
+    await js('go("check"); document.querySelector("#c-more").open = true');
     const wrap = await js('({ wb: getComputedStyle(document.body).wordBreak, ws: getComputedStyle(document.querySelector("#dg-m-plan")).whiteSpace, h: document.querySelector("#dg-m-plan").getBoundingClientRect().height, lh: parseFloat(getComputedStyle(document.querySelector("#dg-m-plan")).lineHeight) || 21 })');
     ok('D14', '앱 글도 한글은 띄어쓰기에서만 줄을 넘기고(keep-all), 단추 글자는 한 줄', wrap.wb === 'keep-all' && wrap.ws === 'nowrap' && wrap.h > 0 && wrap.h < wrap.lh * 2 + 4, JSON.stringify(wrap));
   } catch (e) {
@@ -1846,17 +1878,19 @@ async function shots0(dir) {
   await snap('5-ai');
   await js('document.querySelector(".side a[data-s=home]").click()');
   await snap('1-home');
+  await js('go("check")');
+  await snap('1c-check');
   await js('document.querySelector("#h-share").click()');
   await new Promise((r) => setTimeout(r, 800));
   await snap('1b-share');
   await js('(document.querySelector("#share-close") || { click() {} }).click()');
-  await js('document.querySelector(".side a[data-s=history]").click()');
+  await js('document.querySelector("#ctabs a[data-s=history]").click()');
   await snap('4-history');
   await js('document.querySelector(".side a[data-s=settings]").click()');
   await snap('6-settings');
   await js('document.querySelector("#set-adv").open = true');
   await snap('7-settings-adv');
-  await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#h-more").open = true');
+  await js('go("check"); document.querySelector("#c-more").open = true');
   await snap('8-diag');
   await js('document.querySelector("#dg-make").click()');
   await wait('document.querySelector("#dg-msg").textContent.includes("만들었습니다")', 120000);

@@ -144,12 +144,10 @@ button.w { border: 0; border-bottom: 2px dotted #2f6fd6; background: none; paddi
 /* 다시 말한 것(0.10.0) */
 #repeats, #time, #work { max-width: 860px; }
 #h-stop { margin-bottom: 18px; } #h-stop p { margin: 4px 0 10px; } #vs-doctor { margin: 12px 18px; } #vs-doctor ul { padding-left: 18px; } #vs-doctor li { margin: 6px 0; }
-#h-since { margin-bottom: 18px; } #h-since ul { margin: 6px 0 10px; padding-left: 18px; }
 .pg { background: #fff; border: 1px solid #e1e4ea; border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
 .pg h3 { margin: 0 0 2px; font-size: 15px; } .pg p { margin: 2px 0 8px; } .pg .num { display: flex; flex-wrap: wrap; gap: 6px 26px; margin-bottom: 8px; } .pg .num span { font-size: 12px; color: #6b7280; } .pg .num b { display: block; font-size: 15px; color: #1f2430; }
 .trb { background: #fff; border: 1px solid #e1e4ea; border-radius: 10px; padding: 14px 16px; margin: 10px 0 14px; } .trb p { margin: 0 0 10px; }
 .trc { display: flex; align-items: flex-end; gap: 6px; } .trc div { flex: 1; max-width: 74px; text-align: center; font-size: 12px; color: #6b7280; } .trc i { display: block; background: #9db8e8; border-radius: 4px 4px 0 0; margin: 3px auto; min-height: 2px; } .trc div:last-child i { background: #2f6fd6; } .trc .no i { background: #e1e4ea; }
-#h-gain { margin: 0 0 26px; } #h-gain h2 { margin: 0; font-size: 18px; } #h-gain.low { margin: 26px 0 0; } #h-gain .tl { margin-top: 0; } #h-gain h2 + .tl { margin-top: 8px; }
 #wk-out { margin-top: 28px; } #wk-how { margin-top: 14px; font-size: 13px; } #work summary { cursor: pointer; } #work > .row { justify-content: space-between; }
 #wk-text { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; line-height: 1.6; border: 1px solid #c9cfd8; border-radius: 8px; padding: 10px 12px; resize: vertical; }
 .wk ul { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.7; } .wk label { font-size: 13px; display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; cursor: pointer; }
@@ -176,3 +174,23 @@ button.w { border: 0; border-bottom: 2px dotted #2f6fd6; background: none; paddi
 .rp ul.pick { list-style: none; padding: 0; margin: 8px 0 0; } .rp ul.pick li { margin: 0; } .rp ul.pick label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 0; padding: 4px 0; cursor: pointer; }
 #wk-kept { margin: 0 0 10px; } #wk-kept .row { margin-top: 8px; }
 .gask .gcopy{background:#2f6fd6;color:#fff;border-color:#2f6fd6;font-weight:600}
+
+/* 할 일 하나, 메뉴 여섯(0.17.0) */
+.side a.last { margin-top: auto; } .side .ver { margin-top: 10px; }
+.ctabs { display: flex; gap: 4px; border-bottom: 1px solid #dfe3ea; margin: -6px 0 20px; height: 40px; }
+.ctabs a { color: #44505f; text-decoration: none; padding: 9px 14px; font-size: 13.5px; border-bottom: 3px solid transparent; } .ctabs a.on { color: #1d2330; font-weight: 600; border-bottom-color: #2f6fd6; }
+.ctabs .c { background: #e4e8ee; border-radius: 10px; padding: 0 7px; font-size: 12px; font-weight: 600; }
+#result.on { margin: -20px -28px -22px; height: calc(100vh - 56px); }
+#stat #dg-msg:not(:empty) { display: inline-block; margin: 0 0 14px; }
+#check { max-width: 860px; } #home > .chg, #check > .chg { margin: 0 0 14px; }
+.win { background: #e3f4ea; border-radius: 12px; padding: 16px 18px; margin: 0 0 22px; } .win b { display: block; font-size: 17px; color: #0b4f2b; } .win span { display: block; margin: 4px 0 10px; color: #1f3d2d; } .win .btn { padding: 6px 12px; font-size: 13px; }
+.lab { font-size: 13.5px; font-weight: 600; color: #5b6473; margin: 0 0 8px; }
+.one { background: #fff; border: 1px solid #c8d9f7; border-radius: 12px; padding: 18px 20px; margin: 0 0 26px; } .one h2 { margin: 0; font-size: 20px; line-height: 1.35; } .one p { margin: 6px 0 0; color: #44505f; } .one .row { margin-top: 14px; flex-wrap: wrap; }
+.tl.mini { margin: 0; } .tl.mini li { padding: 12px 0; } .tl .two { display: flex; gap: 8px; }
+#home > .row { border-top: 1px solid #dfe3ea; margin-top: 0; padding-top: 14px; }
+#c-more { margin-top: 16px; border-top: 1px solid #dfe3ea; padding-top: 10px; } #c-more > summary { cursor: pointer; font-weight: 600; } #c-more h3 { font-size: 14px; margin: 18px 0 6px; } #c-more .row { margin-top: 8px; }
+.fold { padding: 22px 18px; } .fold p { margin: 4px 0 12px; }
+.cl-term { background: #1f2430; color: #e6edf3; border-radius: 8px; padding: 10px 14px; margin: 10px 0; } #cl-at { font-size: 12px; color: #a9bbd1; } #cl-text { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.6 ui-monospace, monospace; max-height: 260px; overflow: auto; }
+#cl-sheet .muted { margin-top: 8px; min-height: 20px; }
+#wk-out { margin-top: 18px; } #wk-pick { margin-top: 20px; } #wk-pick > summary { font-weight: 600; }
+#time #gn-after { margin-top: 24px; } #gn-more { margin-top: 30px; }
