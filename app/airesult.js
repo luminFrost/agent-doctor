@@ -1,4 +1,4 @@
-// AI에게 넘긴 지시서의 "처리 결과" 표를 읽어, 그대로 두기로 한 것을 숨긴 항목에 더한다
+// AI에게 넘긴 지시서의 "처리 결과" 표를 읽어, 그대로 두기로 한 것을 숨김 항목에 더한다
 const KEEP_BOOK = 10;                                              // 기억하는 최근 지시서 수
 const plain = (t) => String(t || '').replace(/[*_`]/g, '').trim();
 
@@ -26,7 +26,7 @@ function remember(book, file, rows, made) {
 }
 function alsoAt(book, from, to) { (book || []).forEach((b) => { if (b.paths.includes(from) && !b.paths.includes(to)) b.paths.push(to); }); return book; }
 
-// 표에 "그대로 둠"이 적힌 것을 숨긴 항목에 더한다. 한 번 더한 것은 다시 더하지 않는다(사람이 되돌린 것을 또 숨기지 않게)
+// 표에 "그대로 둠"이 적힌 것을 숨김 항목에 더한다. 한 번 더한 것은 다시 더하지 않는다(사람이 되돌린 것을 또 숨기지 않게)
 function collect(book, ignore, read, today) {
   let added = 0;
   for (const b of Array.isArray(book) ? book : []) {

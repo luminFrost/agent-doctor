@@ -298,7 +298,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
              ('%d' % sum(b['count'] for b in blocks), '번 — 훅이 도구를 막음', 'warn'),
              ('%d' % sum(a['count'] for a in answers), '번 — 훅이 답을 다시 쓰게 함', 'warn'),
              ('%d' % len(idle), '개 — 실리지만 %d일간 안 부름' % S['days'], '')]
-    # 옛 숫자 타일은 "한눈에"의 "지금 상태"(판정 붙음)로 옮김
+    # 옛 숫자 타일은 "요약"의 "지금 상태"(판정 붙음)로 옮김
 
     # ── 0. 왜 · 결론 · 개선안과 기대 효과 (기록에서 센 값으로만 계산, 바꾸는 것은 사람)
     HL0 = T['hook_list']
@@ -378,12 +378,12 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
     CAPH = bool(((S.get('start_size') or {}).get('cap') or {}).get('hit'))   # 목록 상한에 걸림 → 목록 글자는 몫이지 줄어드는 양이 아님
     MBIG = next((m for m in MEAS if big and m.get('source') == 'plugin:' + big_name and m.get('saved') and MS.get('base')), None)   # 이 플러그인을 잰 실측만 효과로 씀
     w('\x00SEC:why')
-    w('<div class="why"><b>이 진단서를 쓰는 이유</b> — Claude Code는 세션마다 켜 둔 플러그인·skill·MCP·훅·지시 문서를 먼저 읽고 시작합니다. 쌓일수록 ① 매번 읽는 양이 늘고 ② 훅이 일을 막거나 다시 하게 하며 ③ 무엇이 왜 도는지 알기 어려워집니다. '
+    w('<div class="why"><b>진단서의 목적</b> — Claude Code는 세션마다 켜 둔 플러그인·skill·MCP·훅·지시 문서를 먼저 읽고 시작합니다. 쌓일수록 ① 매번 읽는 양이 늘고 ② 훅이 일을 막거나 다시 하게 하며 ③ 무엇이 왜 도는지 알기 어려워집니다. '
       '이 진단서는 이 PC의 대화 기록으로 그것을 세어 <b>줄일 곳과 줄였을 때의 효과</b>를 보여 줍니다. 파일은 바꾸지 않습니다 — 바꾸는 것은 당신입니다.<br>'
       '<b>줄이면 무엇이 좋아지나</b> — 첫 답 전에 읽는 양이 줄면 그만큼 대화 공간(한 세션이 담을 수 있는 글의 양)이 남고, 막힘·다시 쓰기·따로 실행이 줄면 기다림과 사용량이 줄어듭니다. 얼마나 줄었는지는 끈 설정으로 실측해야 정확합니다.</div>')
     w('\x00SEC:gloss')
-    w('<h2 id="gloss">낱말 풀이</h2>')
-    w('<details class="gl" open><summary>낱말 풀이</summary><ul>'
+    w('<h2 id="gloss">용어 설명</h2>')
+    w('<details class="gl" open><summary>용어 설명</summary><ul>'
       '<li><b>세션</b> — Claude Code를 한 번 열어 나눈 대화 하나. 사람이 연 것과 프로그램이 띄운 것을 나눠 셉니다</li>'
       '<li><b>중앙값</b> — 세션마다 잰 값을 늘어놓았을 때 가운데 값(유난히 크거나 작은 세션에 끌려가지 않음)</li>'
       '<li><b>실측</b> — 설정을 바꿔 Claude를 실제로 돌려 잰 값. <b>계산</b>은 기록의 숫자를 빼고 나눈 값, <b>Claude 어림</b>은 Claude가 내놓은 짐작</li>'
@@ -399,7 +399,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
       '</ul></details>')
 
     w('\x00SEC:concl')
-    w('<h2 id="concl">개선안 자세히 <small>최근 %d일 기록 기준</small></h2><div class="card concl">' % S['days'])
+    w('<h2 id="concl">개선안 <small>최근 %d일 기록 기준</small></h2><div class="card concl">' % S['days'])
     if big:
         ONE = ('<div class="one-detail"><b>세션마다 읽는 skill·명령 목록 글자의 %d%%가 %s 플러그인입니다</b>(세션마다 잰 값의 중앙값 기준)%s.  %s의 skill·명령·agent를 부른 기록은 %d일 동안 <b>%s번</b>입니다. '
           '%s%s%s</div>'
@@ -532,7 +532,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         w(card(str(no), '그대로 두기 — 쓰고 있거나 일하고 있는 것', ' · '.join(kept), '', '', ''))
     w('<div class="dim" style="margin-top:8px">기대 효과는 이 기간 기록을 그대로 빼서 계산한 값입니다(글자·횟수·시간). 끈 뒤 실제로 얼마나 주는지는 끈 설정으로 Claude를 돌려 잴 수 있습니다(실측, 사용량이 조금 듦).</div>')
     _what = '개선안 1·2' if (big and ie) else '개선안 1' if (big or ie) else '할 일'
-    PROMPT = ('아래 진단서를 읽고 "한눈에"의 %s%s 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % (_what, josa(_what, '을', '를'), HOME_REPORT))
+    PROMPT = ('아래 진단서를 읽고 "요약"의 %s%s 나와 같이 진행해 줘.\n진단서: %s\n- 항목마다 무엇이 바뀌는지와 되돌리는 방법을 먼저 보여 주고, 내가 고른 것만 바꿔.\n- 설정 파일을 고치기 전에 반드시 나에게 물어.' % (_what, josa(_what, '을', '를'), HOME_REPORT))
     if big and big['uses']:
         PROMPT += '\n- 개선안 1의 %s 플러그인은 내가 쓰고 있어. 끄자는 게 아니라 켜 둘지 검토하자는 거야 — 내가 부른 기능이 무엇을 해 주는지 먼저 같이 따져 줘.' % big_name
     if SHARE:
@@ -644,7 +644,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
         orow = ''.join('<tr data-doc="%s"><td class="mono" title="%s">%s</td><td>%s</td><td class="n">%s자</td><td>%s</td></tr>' % (
             E(d['path']), E(d['path']), E(plabel(d['path'])), E(d['kind'] or ''), num(d['chars']), tag(origin(d['path'])) if d['path'] in F else tag('none'))
             for d in sorted(ONDEM, key=lambda d: -d['chars']))
-        DEFER.append('<details class="more"><summary>부를 때 읽는 skill·agent·명령 %d개 — 사분면에서 뺀 것(부를 때만 본문을 읽음)</summary><table><tr><th>문서</th><th>종류</th><th class="n">크기</th><th>누가 만들었나</th></tr>%s</table></details>' % (len(ONDEM), orow))
+        DEFER.append('<details class="more"><summary>부를 때 읽는 skill·agent·명령 %d개 — 사분면에서 뺀 것(부를 때만 본문을 읽음)</summary><table><tr><th>문서</th><th>종류</th><th class="n">크기</th><th>만든 곳</th></tr>%s</table></details>' % (len(ONDEM), orow))
     w('</div></div>' if not QUAD else '<div class="dim">네 칸 읽는 법 — <b>많고 짧다</b>: 잘게 나뉨(색인이 길어지고 같은 말이 흩어지기 쉬움) · <b>적고 길다</b>: 한 파일에 몰림(특정 작업용 절차가 매번 실리기 쉬움) · <b>많고 길다</b>: 둘 다 살펴볼 곳 · <b>적고 짧다</b>: 가벼움. 점선은 이 PC의 중앙값, 세로축은 로그 눈금. 이름이 겹치는 점은 마우스를 올리면 보입니다.</div></div></div>')
 
     for x in DEFER:
@@ -769,7 +769,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
     # ── 2. 문제가 된 것
     w('\x00SEC:s2')
-    w('<h2 id="s2">2. 일을 막거나 다시 하게 한 것 <small>기록에서 센 횟수</small></h2><div class="card">')
+    w('<h2 id="s2">2. 훅 차단·재작업 <small>기록에서 센 횟수</small></h2><div class="card">')
     if not (blocks or answers or auto):
         w('<div class="dim">없습니다 — 이 기간에 훅이 막거나 다시 하게 한 기록이 없습니다.</div>')
     for b in blocks:
@@ -791,7 +791,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
     # ── 3. 실리지만 안 부른 것
     w('\x00SEC:s3')
-    w('<h2 id="s3">3. 실리지만 %d일 동안 부른 적 없는 것 <small>%d개 — 몇 세션에 실렸는지는 표에</small></h2><div class="card">' % (S['days'], len(idle)))
+    w('<h2 id="s3">3. 미사용 항목(최근 %d일) <small>%d개 — 몇 세션에 실렸는지는 표에</small></h2><div class="card">' % (S['days'], len(idle)))
     UNKNOWN3 = not (S.get('coverage') or {}).get('listings', 1)
     outs = [y for x in r['rx'] if x['kind'] == 'outside_tools' for y in x.get('items') or []]
     if outs:
@@ -814,7 +814,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
 
     # ── 4. 자세히(접음): 플러그인 · 실린 지시 문서 · 훅. 요약 줄에 핵심 숫자, 펼치면 이름표 붙은 표
     w('\x00SEC:s4')
-    w('<h2 id="s4">4. 자세히 <small>펼쳐서 하나씩 보기</small></h2><div class="foot">')
+    w('<h2 id="s4">4. 세부 내역 <small>펼쳐서 하나씩 보기</small></h2><div class="foot">')
 
 
     def chip(t, c='#f0f2f5', ink='var(--ink)'):
@@ -895,7 +895,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
                                                                       chip('플러그인 %d' % cnt['plugin']), chip('claude.ai 연결 %d' % (cnt['claude.ai'] + len(claude_out)), '#e6f0fb', '#1d5fa8'),
                                                                       chip('설정 파일 밖 %d' % len(outside)) if outside else ''))
     w('<div class="dim" style="margin:6px 0">MCP 서버 = Claude에게 바깥 도구(브라우저·문서·앱 등)를 붙여 주는 프로그램. 붙어 있으면 세션마다 도구 이름이 목록으로 실립니다. 표: 어디서 넣었나 · 상태(설정됨 = 설정 파일에 있음, 실제로 붙었는지는 실린 세션으로) · 도구 목록이 실린 사람 세션 · 최근 %d일 Claude가 그 도구를 부른 횟수 · 마지막 사용일(기간 밖 포함)</div>' % S['days'])
-    w('<table><tr><th>서버</th><th>어디서 넣었나</th><th>상태</th><th>실린 사람 세션</th><th class="n">%d일 부름</th><th>마지막 사용</th></tr>%s</table>' % (S['days'], ''.join(mrows)))
+    w('<table><tr><th>서버</th><th>등록한 곳</th><th>상태</th><th>실린 사람 세션</th><th class="n">%d일 부름</th><th>마지막 사용</th></tr>%s</table>' % (S['days'], ''.join(mrows)))
     if outside:
         w('<details class="more"><summary>이 PC의 Claude Code 설정 파일에는 없지만 기록에 보이는 서버 %d개 (데스크톱 앱 등 다른 곳에서 붙은 것)</summary><table><tr><th>서버</th><th>어디서</th><th>상태</th><th>실린 사람 세션</th><th class="n">%d일 부름</th><th>마지막 사용</th></tr>%s</table></details>' % (len(outside), S['days'], orow))
     w('</details>')
@@ -994,7 +994,7 @@ details.rq{display:inline-block}details.rq>summary{cursor:pointer;color:#7a4a12;
             mbar(h['runs']['ms'], mx_ms, 60, '#008a6e'), dur(h['runs']['ms']) if h['runs']['ms'] else '', result(h), '' if h['plugin'] else '<td>%s</td>' % who_col(h))
             for h in sorted(hs, key=lambda h: (-h['runs']['ms'], -h['runs']['runs'])))
         w('<details class="grp"><summary><b>%s</b> %s %s %s</summary><div class="tw"><table class="ht"><tr><th>이름</th><th>언제</th><th>할 수 있는 일</th><th class="n">실행</th><th>시간</th><th>기록에 남은 결과</th>%s</tr>%s</table></div></details>'
-          % (E(gname), chip('%d개' % len(hs)), chip('실행 남음 %d' % g_ran), chip('시간 %s' % dur(g_ms)) if g_ms else '', '' if hs[0]['plugin'] else '<th>누가 넣었나</th>', rows))
+          % (E(gname), chip('%d개' % len(hs)), chip('실행 남음 %d' % g_ran), chip('시간 %s' % dur(g_ms)) if g_ms else '', '' if hs[0]['plugin'] else '<th>등록한 곳</th>', rows))
     UNM = T.get('hook_unmatched') or {}
     if UNM:
         w('<div class="dim" style="margin:6px 0">지금 설정에 없는 명령의 실행(명령 글이 바뀌기 전 판 등 — 어느 훅인지 확정할 수 없어 위 표에 넣지 않음): %s</div>'
@@ -1099,7 +1099,7 @@ for e,k in lines():
 print(len(K & found))''' % sorted(keys))))
     w('</div>')
     w('\x00SEC:trust')
-    w('<h2 id="trust">믿을 근거 <small>어떻게 셌고, 무엇을 못 보나</small></h2><div class="foot">')
+    w('<h2 id="trust">근거 <small>세는 방법과 진단 한계</small></h2><div class="foot">')
     w('<div class="card" style="margin:6px 0"><ul style="margin:0;padding-left:18px">'
       '<li>숫자는 이 PC의 대화 기록(최근 %d일, 사람 세션 %d개 — 사람이 연 세션과 프로그램이 띄운 세션은 나눠 셈)과 디스크 파일에서 셌습니다. <b>계산</b>(비율·전후 막대), <b>실측</b>, <b>Claude 어림</b>은 따로 표시했습니다.</li>'
       '<li>"안 부름" = 세션마다 실리지만 이 기간에 Claude가 부르거나 사람이 /명령으로 친 기록이 0번. 훅처럼 부르지 않고 도는 일은 "저절로 돈 기록"으로 따로 셉니다.</li>'
@@ -1111,7 +1111,7 @@ print(len(K & found))''' % sorted(keys))))
             for lab, want, code in RC))
     w('<details open id="judge"><summary>판정 기준 — 맨 위 "지금 상태"와 효과 줄의 판정 낱말은 이 표대로 붙입니다</summary><table class="mini">%s</table></details>' % ''.join(
         '<tr><td>%s</td><td>%s</td></tr>' % (E(j['label']), E(j['rule'])) for j in _D.judge_table()))
-    w('<details open><summary>이 진단이 보지 못하는 것</summary><ul>%s<li>AI 기록은 %s 이후만 남아 있음. 셸 명령은 쓰기 대상 경로가 보일 때만 잡음</li></ul></details>' % (''.join('<li>%s</li>' % E(k) for k in r['known_limits']), EARLY))
+    w('<details open><summary>진단 한계</summary><ul>%s<li>AI 기록은 %s 이후만 남아 있음. 셸 명령은 쓰기 대상 경로가 보일 때만 잡음</li></ul></details>' % (''.join('<li>%s</li>' % E(k) for k in r['known_limits']), EARLY))
     w('<div class="dim" style="margin-top:10px">읽은 곳: %s · %s · 설정 파일 %d개</div></div>' % (short(r['read']['config']), short(r['read']['claude_json']), len(r['read']['settings'])))
 
     # ── 조립(사람 결정 2026-12-22): 맨 위 한 장 요약 + 나머지는 부록
@@ -1156,13 +1156,13 @@ print(len(K & found))''' % sorted(keys))))
     if nsg or real_x:   # 할 일이 아닌 것(찾지 못함·한 파일 안 반복·바꾸는 법 설명)은 번호를 붙이지 않는다
         todo.append('<li class="todo-card"><a href="#docs">내 문서</a> — (개인용, 선택) %s</li>' % (('Claude 제안 %d개 읽고 고르기(%s)' % (nsg, _sgt)) if nsg else '여러 파일에 똑같이 적힌 줄을 한 곳으로 모으기: 같은 줄 %d묶음' % len(real_x)))
         short_todo.append(('내 문서: Claude 제안 %d개 읽고 고르기(선택)' % nsg) if nsg else '내 문서: 여러 파일에 똑같이 적힌 줄 %d묶음을 한 곳으로 모으기(선택)' % len(real_x))
-    APP = r.get('app') or {}   # 앱의 검사 결과(개선할 점 건수·지난 검사와 견준 말): 진단서가 앱 홈과 다른 결론을 내지 않게
+    APP = r.get('app') or {}   # 앱의 검사 결과(개선 항목 건수·지난 검사와 견준 말): 진단서가 앱 홈과 다른 결론을 내지 않게
     if APP.get('unread'):
-        todo.insert(0, '<li class="todo-card"><b>읽지 못한 설정 파일 %d개 고치기</b> — 이 파일의 훅·설정은 검사하지 못했습니다. 어느 파일인지는 앱의 점검 화면에 있습니다</li>' % APP['unread'])
+        todo.insert(0, '<li class="todo-card"><b>읽지 못한 설정 파일 %d개 고치기</b> — 이 파일의 훅·설정은 검사하지 못했습니다. 어느 파일인지는 앱의 검사 결과 화면에 있습니다</li>' % APP['unread'])
     if (APP.get('yellow') or 0) > (APP.get('idle') or 0):   # 앱 홈의 할 일과 같게(안 쓰는 플러그인뿐이면 위 개선안이 다룸)
-        todo.append('<li class="todo-card"><b>확인 권장 %d건 보기</b>%s — 급하지 않습니다. 앱 › 개선할 점에서 항목마다 해결 방법을 볼 수 있습니다</li>' % (APP['yellow'], ('(안 쓰는 플러그인 %d개 포함)' % APP['idle']) if APP.get('idle') else ''))
+        todo.append('<li class="todo-card"><b>확인 권장 %d건 보기</b>%s — 급하지 않습니다. 앱 › 개선 항목에서 항목마다 해결 방법을 볼 수 있습니다</li>' % (APP['yellow'], ('(안 쓰는 플러그인 %d개 포함)' % APP['idle']) if APP.get('idle') else ''))
     if APP.get('red'):
-        todo.insert(0, '<li class="todo-card"><b>조치 필요 %d건 고치기</b> — Claude가 따라 하다 실패하는 곳입니다. 앱 › 개선할 점에서 항목마다 해결 방법을 볼 수 있습니다</li>' % APP['red'])
+        todo.insert(0, '<li class="todo-card"><b>조치 필요 %d건 고치기</b> — Claude가 따라 하다 실패하는 곳입니다. 앱 › 개선 항목에서 항목마다 해결 방법을 볼 수 있습니다</li>' % APP['red'])
     # ── 한눈에(사람 결정 2026-12-23: 시안 A "판정 먼저") — 대표 효과는 실측, 목록 막대는 "몫"
     days = S['days'] or 30
     UNKNOWN = not (S.get('coverage') or {}).get('listings', 1)   # 시작 목록 기록이 하나도 없음: "0개"가 아니라 "확인 못 함"
@@ -1193,7 +1193,7 @@ print(len(K & found))''' % sorted(keys))))
     SIZE = ('세션을 열 때 읽는 양은 모두 합쳐 약 <b>%.1f만 토큰</b>으로 %s' % (S['start_median'] / 10000.0, {'가벼움': '가벼운 편입니다(2만 이하면 걱정할 크기가 아님)', '보통': '보통입니다(2만~5만)', '무거움': '무거운 편입니다(5만 초과)'}[_D.judge('start_tokens', S['start_median'])])) + '.' if S.get('start_median') else ''
     if SIZE:   # 몫(%)만 보고 놀라지 않게 전체 크기와 판정을 함께
         ONE2 = ONE2[:-len('</div>')] + ' ' + SIZE + '</div>'
-    BADGE = '정리 권장' if ((big and not big['uses']) or ie) else '검토할 것' if big else '크게 정리할 플러그인 없음'   # 앱의 개선할 점(없는 파일 등)은 모르므로 플러그인 이야기로만 말한다. 쓰는 플러그인만 있으면 "검토할 것"(사람 결정 2026-12-24)
+    BADGE = '정리 권장' if ((big and not big['uses']) or ie) else '검토할 것' if big else '크게 정리할 플러그인 없음'   # 앱의 개선 항목(없는 파일 등)은 모르므로 플러그인 이야기로만 말한다. 쓰는 플러그인만 있으면 "검토할 것"(사람 결정 2026-12-24)
     badge = {'정리 권장': '<span class="badge mid">! 정리 권장</span>', '검토할 것': '<span class="badge rev">? 검토할 것</span>'}.get(BADGE, '<span class="badge ok">✓ 크게 정리할 플러그인 없음</span>')
     if APP.get('red') or APP.get('unread'):   # 배지는 하나만: 더 급한 것이 있으면 그것
         badge = '<span class="badge %s">! %s</span>' % ('warn' if APP.get('red') else 'mid', '조치 필요 %d건' % APP['red'] if APP.get('red') else '읽지 못한 설정 파일 %d개' % APP['unread'])
@@ -1206,7 +1206,7 @@ print(len(K & found))''' % sorted(keys))))
                   ('%d번씩 번갈아' % MS['rounds']) if MS.get('mode') == 'alt' and MS.get('rounds') else ('%d번 잼' % len(m0.get('runs') or [])),
                   (' · <span class="warn">지난 진단에서 이어 씀%s</span>' % ('' if MS.get('at') else ' · 잰 때를 모름')) if MS.get('kept') else ''))
     else:
-        kpi = ('<div class="kpi none"><div class="kv">잰 값 없음</div><div class="kl">첫 답 전 토큰이 실제로 얼마나 줄지</div><div class="kd">%s 앱의 <b>끈 효과 실측</b>(사용량이 듦)으로 잴 수 있습니다.</div></div>' % (
+        kpi = ('<div class="kpi none"><div class="kv">잰 값 없음</div><div class="kl">첫 답 전 토큰이 실제로 얼마나 줄지</div><div class="kd">%s 앱의 <b>절감 효과 실측</b>(사용량이 듦)으로 잴 수 있습니다.</div></div>' % (
             '목록 글자로 낸 값은 목록 상한 때문에 실제로 줄어드는 양이 아닙니다.' if cap.get('hit') else '목록 글자로 낸 값은 계산값이라 실제로 줄어드는 양과 다를 수 있습니다.'))
     if not big:   # 끌 것을 권하지 않는데 "얼마나 줄지" 빈 칸을 보이지 않는다
         kpi = ''
@@ -1242,7 +1242,7 @@ print(len(K & found))''' % sorted(keys))))
     if cap.get('hit'):
         capnote = ('<div class="dim" style="margin:4px 0 8px">목록 글자에는 상한이 있습니다: 세션 %d개 중 %d개에서 설명 없이 이름만 실린 항목이 있었고(중앙값 %s개), 목록 글자는 세션마다 %s~%s자(가운데 %s자)입니다. 그래서 하나를 꺼도 목록 글자는 몫만큼 줄지 않고 빈자리를 다른 항목의 설명이 채웁니다. %s%s</div>'
                    % (cap.get('sessions') or 0, cap.get('hit_sessions') or 0, num(cap.get('name_only_median') or 0), num(cap.get('chars_min') or 0), num(cap.get('chars_max') or 0), num(cap.get('chars_median') or cap.get('chars_min') or 0),
-                      '효과는 위의 실측으로 보세요.' if m0 else '실제로 얼마나 줄지는 앱의 끈 효과 실측으로 잴 수 있습니다.',
+                      '효과는 위의 실측으로 보세요.' if m0 else '실제로 얼마나 줄지는 앱의 절감 효과 실측으로 잴 수 있습니다.',
                       (' %s의 몫은 %d일 중앙값 %d%%, 최근 세션 %s%%입니다.' % (E(big_name), days, share, '~'.join(str(x) for x in sorted({min(recent), max(recent)})))) if recent else ''))
     # ── 그림 ①②④ (시각화 시안: 효과는 실측을 범위로, 목록은 실제로 실린 몫, 막힘·훅은 하루 단위). 글자는 글자 색만, 추정은 빈 사선+점선 테
     CW, INK, INK2, GRID = 640, '#191919', '#4b5563', '#d1d5db'
@@ -1291,7 +1291,7 @@ print(len(K & found))''' % sorted(keys))))
         shr0 = sorted(set([share] + recent))
         X0 = lambda v: 200 + (CW - 220) * v / 100.0
         g0 = [hatch('h1', ECC), txt(0, 26, '실측', bold=True, col=INK), '<rect x="200" y="12" width="%d" height="20" rx="4" fill="#f3f4f6" stroke="#d1d5db" stroke-dasharray="4 3"/>' % (CW - 220),
-              txt(210, 27, '잰 값 없음 — 앱의 끈 효과 실측으로 잴 수 있습니다', col=INK2),
+              txt(210, 27, '잰 값 없음 — 앱의 절감 효과 실측으로 잴 수 있습니다', col=INK2),
               txt(0, 66, '참고: 효과 아님 — 목록 몫', col=INK), '<rect x="%.1f" y="56" width="%.1f" height="14" rx="3" fill="url(#h1)" stroke="%s" stroke-dasharray="4 2"/>' % (X0(0), max(3, X0(shr0[-1]) - X0(0)), ECC),
               rtxt(X0(shr0[-1]) + 8, 67, ('%s~%s%%' % (shr0[0], shr0[-1])) if len(shr0) > 1 else '%s%%' % shr0[0], INK2)]
         CH1 = fig('c1', '① 효과 — %s%s 끄면 첫 답 전 토큰이 얼마나 줄까 %s' % (E(big_name), josa(big_name, '을', '를'), src('c')),
@@ -1450,22 +1450,22 @@ print(len(K & found))''' % sorted(keys))))
     for c_ in (CH1, CH4, CH5, CH2):   # 화면에 나오는 순서
         chs_.append(re.sub(r'<figcaption>[①②③④]', lambda m: '<figcaption>' + next(nos), c_, count=1) if c_ else '')
     CH1, CH4, CH5, CH2 = chs_
-    summ = ['<h2 id="sum">한눈에</h2><div class="card sum">',
+    summ = ['<h2 id="sum">요약</h2><div class="card sum">',
             CHANGE, '<div class="hero"><div class="hero-l">%s%s%s</div>%s</div>' % (badge, FIRST, ONE2, kpi if pct is not None else ''),
             '<div class="sh">근거 숫자 <small class="dim">— 판정 기준은 부록에</small></div>', TILES,
             '<div class="sh">할 일</div>' + (('<ol class="todo">%s</ol><div class="dim"><a href="#how">바꾸는 법</a>: 직접(/plugin, /mcp, claude.ai 연결은 claude.ai 설정) 또는 준비된 글을 복사해 Claude Code에 붙여 넣기. 앱은 파일을 바꾸지 않습니다</div>' % ''.join(todo)) if todo else '<div>지금 할 일이 없습니다.</div>'),
             '<div class="dim">다시 검사할 때: 플러그인을 새로 깔았거나, 규칙을 크게 고쳤거나, 한 달쯤 지났을 때면 됩니다.</div>',
-            '<details class="more" id="more"><summary>효과·그림·믿을 근거 자세히 보기</summary>', kpi if pct is None else '', eff, CH1, TILES2, CH4,
+            '<details class="more" id="more"><summary>상세 내용: 효과·그림·근거</summary>', kpi if pct is None else '', eff, CH1, TILES2, CH4,
             CH5, CH2 or ('' if not BARS else '<div class="sh">세션마다 읽는 목록을 무엇이 차지하나 <small class="dim">— 효과가 아니라 몫. %s초록 안 부른 다른 것 · 파랑 쓰는 것</small></div>' % (('주황 %s · ' % E(big_name)) if big_name else '') + BARS), OFFNOTE, capnote,
             ''.join(MEAS_HTML),
-            '<div class="sh">믿을 근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
-            '<li>아래 숫자 %d개(%s)는 직접 세어 볼 수 있습니다 — <a href="#trust">세어 보는 명령</a> · <a href="#trust">이 진단이 보지 못하는 것</a> · <a href="#judge">판정 기준</a></li></ul></details></div>' % (S['days'], S['sessions'], len(RC),
+            '<div class="sh">근거</div><ul><li>이 PC의 대화 기록(최근 %d일)과 디스크에서 센 값 — 계산·실측·Claude 어림은 따로 표시. 세션 수·목록·첫 답 전 토큰은 사람 세션 %d개 기준이고, 막힘·훅 실행·부른 기록·따로 실행은 프로그램 세션·하위 에이전트까지 <b>모든 기록</b>에서 셈</li>'
+            '<li>아래 숫자 %d개(%s)는 직접 세어 볼 수 있습니다 — <a href="#trust">세어 보는 명령</a> · <a href="#trust">진단 한계</a> · <a href="#judge">판정 기준</a></li></ul></details></div>' % (S['days'], S['sessions'], len(RC),
                 ', '.join('%s %s' % (E(re.sub(r'\([^()“”]*\)$', '', lab.split(' — ')[0]).strip()), num(want)) for lab, want, _c in RC)),
             '<h2 class="apx">부록 — 근거와 자세한 내용</h2>',
             '<nav class="toc">%s</nav>' % ' · '.join('<a href="#%s">%s</a>' % kv for kv in (
-                ('concl', '개선안 자세히'), ('trust', '믿을 근거·판정 기준'), ('docs', '내 문서'), ('s1', '1. 구조'), ('s2', '2. 막거나 다시 하게 한 것'),
-                ('s3', '3. 안 부른 것'), ('s4', '4. 자세히'), ('gloss', '낱말 풀이')))]
-    order = ['head', '\x00SUM', 'know', 'why', 'concl', 'trust', 'docs', 's1', 's2', 's3', 's4', 'gloss']   # "한눈에"를 맨 위로(쓰는 이유·낱말 풀이는 그 뒤)
+                ('concl', '개선안'), ('trust', '근거·판정 기준'), ('docs', '내 문서'), ('s1', '1. 구조'), ('s2', '2. 훅 차단·재작업'),
+                ('s3', '3. 미사용 항목'), ('s4', '4. 세부 내역'), ('gloss', '용어 설명')))]
+    order = ['head', '\x00SUM', 'know', 'why', 'concl', 'trust', 'docs', 's1', 's2', 's3', 's4', 'gloss']   # "요약"를 맨 위로(쓰는 이유·용어 설명은 그 뒤)
     out = []
     for k in order:
         out += summ if k == '\x00SUM' else segs.get(k, [])

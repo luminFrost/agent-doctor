@@ -1436,7 +1436,7 @@ def _read(p, cache):
     return cache[p]
 
 
-# ---------------- 끈 효과 실측 ----------------
+# ---------------- 절감 효과 실측 ----------------
 def first_usage(stdout):
     """claude -p --output-format stream-json 출력에서 첫 응답이 읽은 입력 토큰"""
     for ln in (stdout or '').splitlines():

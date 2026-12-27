@@ -12,7 +12,7 @@ def main():
     pkg = json.load(open(os.path.join(ROOT, 'app', 'package.json'), encoding='utf8'))
     repo = pkg['repository'].replace('github:', '')
     heads = re.findall(r'^## (.+)$', rm, re.M)
-    order = ['쓸 수 있는 PC', '받기와 설치', '검사', '개선할 점 보기', '고치기', '진단서', '업데이트', '문제 알리기', '지우기']
+    order = ['쓸 수 있는 PC', '받기와 설치', '검사', '개선 항목 보기', '고치기', '진단서', '업데이트', '문제 알리기', '지우기']
     pos = [next((i for i, h in enumerate(heads) if h.startswith(o)), -1) for o in order]
     res = []
     res.append(('D1', 'README 절이 사용자 순서: ' + ' → '.join(order), all(p >= 0 for p in pos) and pos == sorted(pos), str(heads)))
@@ -40,8 +40,9 @@ def main():
     devneed = ['명령줄', '점검 기준', '시험', '내보내기', 'release.sh', 'run_golden.py']
     res.append(('D5', '개발자 문서(docs/DEVELOP.md)에 명령줄·점검 기준·시험·내보내기', bool(dev) and all(k in dev for k in devneed), '빠짐: ' + ', '.join(k for k in devneed if k not in dev)))
     # 부르는 말(0.9.0): 옛말이 앱·진단서·지시서·문서·시험 어디에도 남지 않게. 띄어쓰기가 달라도 잡는다
-    old_words = re.compile(r'고칠\s*곳|고칠\s*계획|고칠\s*것|예외\s*목록|계속\s*무시|진단서만\s*다시|오늘의\s*결론|검사\s*결과\s*(?:화면|메뉴|›)|›\s*검사\s*결과'
-                           r'|\*\*(?:다시 말한 것|잃은 시간|이번 주 한 일)\*\*|메뉴의 \*\*(?:개선할 점|플러그인|숨긴 항목|지난 검사)\*\*|바꿔 달라는 말 복사')   # 0.17.0 메뉴 이름
+    old_words = re.compile(r'고칠\s*곳|고칠\s*계획|고칠\s*것|예외\s*목록|계속\s*무시|진단서만\s*다시|오늘의\s*결론'
+                           r'|\*\*(?:다시 말한 것|잃은 시간|이번 주 한 일|한 일|점검)\*\*|바꿔 달라는 말 복사'
+                           r'|개선할 점|숨긴 항목|시간 아끼기|되찾은 시간|규칙 만들기|같은 말 줄이기|이미 줄인 것|낱말 풀이|커밋 없이 한 일')   # 메뉴 이름은 명사로(0.18.2)
     left = []
     for f in subprocess.run(['git', 'ls-files', '-co', '--exclude-standard'], cwd=ROOT, capture_output=True, text=True).stdout.splitlines():
         if f in ('tests/check_docs.py', 'tests/expected_ids.txt') or not f.endswith(('.md', '.py', '.js', '.cjs', '.html', '.css', '.sh', '.yml', '.json')) or not os.path.exists(os.path.join(ROOT, f)):

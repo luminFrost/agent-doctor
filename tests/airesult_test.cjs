@@ -14,7 +14,7 @@ ok('K01', '표에서 결과와 이유를 읽고, 빈 칸은 결과가 아니며,
 ok('K02', '항목 안에 옮겨 적은 파일 내용이 결과 줄처럼 생겨도 읽지 않음', !parse(md(''))[C] && Object.keys(parse('| `' + C + '` | x | 그대로 둠 | y |')).length === 0, parse(md('')));
 const b1 = book(); const i1 = ig();
 const n1 = collect(b1, i1, () => t1, '2026-12-26');
-ok('K03', '"그대로 둠"만 숨긴 항목에 이유·그때 내용과 함께 더함', n1 === 1 && i1.ids.join() === A && i1.items[0].by === 'ai' && i1.items[0].why.startsWith('지난 기록') && i1.items[0].size === 3 && i1.items[0].sig[0] === 's1' && i1.items[0].name === '가', i1);
+ok('K03', '"그대로 둠"만 숨김 항목에 이유·그때 내용과 함께 더함', n1 === 1 && i1.ids.join() === A && i1.items[0].by === 'ai' && i1.items[0].why.startsWith('지난 기록') && i1.items[0].size === 3 && i1.items[0].sig[0] === 's1' && i1.items[0].name === '가', i1);
 i1.ids = []; i1.items = [];                                      // 사람이 되돌림
 ok('K04', '사람이 되돌린 것을 다음 검사가 또 숨기지 않음', collect(b1, i1, () => t1, 'd') === 0 && !i1.ids.length, i1);
 const i2 = ig();
