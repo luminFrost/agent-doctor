@@ -27,6 +27,7 @@ const task = (k) => homeTasks().find((x) => x.k.startsWith(k)) || null;
 const dis = (q) => document.querySelector(q).disabled;
 const ALL = ['#scan-btn', '#rescan', '#dg-remake', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#h-share'];
 const locks = () => ALL.map(dis);
+const press = async (q) => { document.querySelector(q).click(); await tick(); };
 const every = (v) => locks().every((x) => x === v);
 const boxes = () => [...document.querySelectorAll('#dg-plan-list input')].map((c) => [c.dataset.path, c.checked]);
 const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] === 'review').pop(); return JSON.stringify(((c || [])[2] || {}).exclude || []); };
@@ -234,7 +235,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     gate.rp.ok({ ok: true, view: { ...RV, at: '2026-12-05T00:00:00+00:00', new: 0, hints: [], groups: [G1, G2] } }); await tick();
     const cards = [...document.querySelectorAll('.rp')];
     ok('U54', '동의하면 한 번 보내고, 도는 동안 다른 단추를 잠그고 멈추기를 보이며, 끝나면 묶음마다 횟수·친 말·규칙이 보임', mid.every(Boolean) && rops().length === 1 && rops()[0][0] === 'run' && cards.length === 2 && /3번/.test(cards[0].textContent) && cards[0].querySelector('.rule').textContent === G1.rule && /규칙 파일에서 찾지 못했습니다/.test(cards[0].textContent) && /비슷한 규칙이 이미 있는지는 앱이 알지 못해/.test(cards[0].textContent) && every(false) && !vis('#rp-cancel') && $t('#nav-rp') === '2', { mid, r: rops(), n: cards.length });
-    calls.length = 0; over.copy = async () => true; cards[0].querySelector('[data-op=ask]').click(); await tick(); document.querySelector('#cl-copy').click(); clClose(); cards[1].querySelector('[data-op=rule]').click(); await tick();
+    calls.length = 0; over.copy = async () => true; rpPick = { k2: false }; renderRepeats(); await press('#rp-put'); document.querySelector('#cl-copy').click(); clClose(); [...document.querySelectorAll('.rp')][1].querySelector('[data-op=rule]').click(); await tick();
     const cp = calls.filter((c) => c[0] === 'copy').map((c) => c[1]);
     ok('U55', '복사: 맡길 말에는 넣을 파일·"바꾸기 전에 보여 줘"·규칙이 들고, 규칙만 복사는 그 한 줄', cp.length === 2 && cp[0].includes('~/.claude/CLAUDE.md') && cp[0].includes('바꾸기 전에') && cp[0].includes(G1.rule) && cp[1] === `- ${G2.rule}`, cp);
     const st = async (x) => { rv = { ...RV, at: '2026-12-05T00:00:00+00:00', groups: [{ ...G1, added: '2026-12-06T00:00:00+00:00', file: '/h/CLAUDE.md', ...x }] }; await load(); return [$t('.rp .st'), document.querySelector('#nav-rp').hidden, !!document.querySelector('.rp [data-op=ask]')]; };
@@ -252,12 +253,12 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const LK = { file: '/h/w/shop/CLAUDE.md', line: 2, text: '문서는 <b>결론부터</b> 쓴다', project: 'shop', gone: false };
     const GL = { ...G1, title: '결론부터', rule: '첫 줄에 결론 한 문장을 쓴다', like: LK, compared: true, unliked: false };
     rv = { ...RV, at: '2026-12-05T00:00:00+00:00', new: 1, hints: [], groups: [GL, { ...G2, like: null, compared: true, unliked: false }] }; await load(); go('repeats');
-    const lc = [...document.querySelectorAll('#rp-list .rp')], t111 = lc[0].textContent;
-    ok('U112', '비슷한 규칙이 있으면 어디 몇째 줄인지·지금 글·바꿀 글을 보이고(태그는 글자로), 찾지 못했으면 견준 결과라고 말함', /비슷한 규칙이 이미 있습니다/.test(t111) && /shop · CLAUDE\.md 2번째 줄/.test(t111) && t111.includes('<b>결론부터</b>') && !lc[0].querySelector('.like b b') && lc[0].querySelector('.rule').textContent === GL.rule && /Claude Code로 바꾸기/.test(t111) && /이 규칙이 아님/.test(t111) && /비슷한 규칙을 찾지 못했습니다/.test(lc[1].textContent) && !/알지 못해/.test(lc[1].textContent), [t111, lc[1].textContent]);
-    calls.length = 0; over.copy = async () => true; over.openPath = async () => ({ ok: true }); lc[0].querySelector('[data-op=ask]').click(); await tick(); document.querySelector('#cl-copy').click(); clClose(); lc[0].querySelector('[data-op=file]').click(); await tick();
+    rpPick = {}; renderRepeats(); const lc = [...document.querySelectorAll('#rp-list .rp')], t111 = lc[0].textContent;
+    ok('U112', '비슷한 규칙이 있으면 어디 몇째 줄인지·지금 글·바꿀 글을 보이고(태그는 글자로), 찾지 못했으면 견준 결과라고 말함', /비슷한 규칙이 이미 있습니다/.test(t111) && /shop · CLAUDE\.md 2번째 줄/.test(t111) && t111.includes('<b>결론부터</b>') && !lc[0].querySelector('.like b b') && lc[0].querySelector('.rule').textContent === GL.rule && !lc[0].querySelector('[data-pick]').checked && lc[1].querySelector('[data-pick]').checked && /이 규칙이 아님/.test(t111) && /비슷한 규칙을 찾지 못했습니다/.test(lc[1].textContent) && !/알지 못해/.test(lc[1].textContent), [t111, lc[1].textContent]);
+    calls.length = 0; over.copy = async () => true; over.openPath = async () => ({ ok: true }); rpPick = { k1: true, k2: false }; renderRepeats(); const p113 = $t('#rp-put'); await press('#rp-put'); document.querySelector('#cl-copy').click(); clClose(); document.querySelector('#rp-list [data-op=file]').click(); await tick();
     const a113 = (calls.find((c) => c[0] === 'copy') || [])[1] || '';
-    ok('U113', '바꿔 달라는 말: 새로 넣지 말고 그 파일 그 줄을, 지금 글과 바꿀 글을 적고 먼저 보여 달라고 함. 파일 열기는 그 규칙의 파일', a113.includes('/h/w/shop/CLAUDE.md') && a113.includes('2번째 줄') && a113.includes(LK.text) && a113.includes(GL.rule) && /새로 넣지 말고/.test(a113) && /먼저 보여/.test(a113) && (calls.find((c) => c[0] === 'openPath') || [])[1] === LK.file, a113);
-    calls.length = 0; over.repeats = async (op) => ({ ok: true, view: { ...rv, groups: [{ ...GL, like: op === 'unlike' ? null : LK, unliked: op === 'unlike' }] } }); lc[0].querySelector('[data-op=unlike]').click(); await tick();
+    ok('U113', '바꿔 달라는 말: 새로 넣지 말고 그 파일 그 줄을, 지금 글과 바꿀 글을 적고 먼저 보여 달라고 함. 파일 열기는 그 규칙의 파일', a113.includes('/h/w/shop/CLAUDE.md') && a113.includes('2번째 줄') && a113.includes(LK.text) && a113.includes(GL.rule) && /새로 넣지 말고/.test(a113) && /먼저 보여/.test(a113) && p113 === 'Claude Code로 바꾸기' && (calls.find((c) => c[0] === 'openPath') || [])[1] === LK.file, a113);
+    calls.length = 0; over.repeats = async (op) => ({ ok: true, view: { ...rv, groups: [{ ...GL, like: op === 'unlike' ? null : LK, unliked: op === 'unlike' }] } }); document.querySelector('#rp-list [data-op=unlike]').click(); await tick();
     const u114 = $t('#rp-list .rp'), k114 = rops(); document.querySelector('#rp-list [data-op=like]').click(); await tick();
     ok('U114', '"이 규칙이 아님"을 누르면 그 규칙을 떼고, 되돌릴 수 있음', JSON.stringify(k114) === '[["unlike","k1"]]' && !/비슷한 규칙이 이미 있습니다/.test(u114) && /아니라고 하신/.test(u114) && /비슷한 규칙이 이미 있습니다/.test($t('#rp-list .rp')), [k114, u114]);
     rv = { ...rv, groups: [{ ...GL, like: { ...LK, gone: true } }] }; await load(); const g115 = $t('#rp-list .rp');
@@ -269,7 +270,25 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U116', '보내기 전에 규칙 12줄도 간다고 말하고, "규칙은 빼고 보내기"를 켜면 뺀 글로 다시 보이며 다음에 열어도 뺀 채', v116 && /규칙 12줄/.test(w116) && r116.length === 2 && r116[1][1].rules === false && t116[0] === '규칙 뺀 글' && !/규칙 12줄/.test(t116[1]) && t116[2] && k116[0] && k116[1] === '규칙 뺀 글', [w116, r116, t116, k116]);
     document.querySelector('#rp-norules').click(); await tick(); over.repeats = async () => ({ ...RL, rules: 0, rules_found: 0 }); await rpPlan(); const n117 = vis('#rp-norules-l');
     over.repeats = async () => ({ ...RL, rules: 5 }); await rpPlan();
-    ok('U117', '보낼 규칙이 없으면 고르기를 보이지 않고, 너무 많아 다 못 보내면 몇 줄을 못 보내는지 말함', !n117 && /7줄/.test($t('#rp-rows')), $t('#rp-rows')); document.querySelector('#rp-no').click(); delete over.openPath; delete over.repeats; over.copy = async () => true; rv = null;
+    ok('U117', '보낼 규칙이 없으면 고르기를 보이지 않고, 너무 많아 다 못 보내면 몇 줄을 못 보내는지 말함', !n117 && /7줄/.test($t('#rp-rows')), $t('#rp-rows')); document.querySelector('#rp-no').click(); delete over.openPath;
+    {   // 골라서 한 번에 넣기(0.18.0)
+    const tk = S.plan; S.plan = { ...S.plan, targets: [{ included: true, name: 'shop', top: '/h/w/shop' }] }; const g3 = { ...G1, key: 'k3', title: '바로 하기', rule: '고치라고 한 일은 바로 시작한다' }, AD = { added: '2026-12-06T00:00:00+00:00', file: '/h/CLAUDE.md' };
+    RP = rv = { ...RV, at: '2026-12-05T00:00:00+00:00', made: '2030-01-01T00:00:00+00:00', new: 0, hints: [], groups: [G1, G2, { ...GL, key: 'k4' }, { ...g3, key: 'k5', title: '이미 넣음', ...AD }] }; rpPick = {}; rpSent = null; localStorage.removeItem('rpPick'); go('repeats'); renderRepeats();
+    const box = (k) => document.querySelector(`#rp-list [data-key=${k}] [data-pick]`), step = () => $t('#rp-steps .on');
+    const a142 = [box('k1').checked, box('k2').checked, box('k4').checked, !!box('k5'), $t('#rp-put'), step(), $t('#rp-list > h3')];
+    ok('U142', '새 규칙은 골라 두고, 있던 규칙을 바꾸는 것은 골라 두지 않음. 이미 넣은 것은 아래에 따로 짧게', a142.join() === 'true,true,false,false,고른 규칙 2개 Claude Code로 넣기,골라서 넣기,넣은 규칙 1개' && !!document.querySelector('[data-key=k5] details:not([open]) .rule') && !document.querySelector('[data-key=k1] details .rule'), a142);
+    box('k1').click(); const b143 = [$t('#rp-put'), document.activeElement === box('k1'), localStorage.getItem('rpPick')]; box('k2').click(); const c143 = [document.querySelector('#rp-put').disabled, $t('#rp-bar')]; await press('#rp-bar [data-all]'); const d143 = [$t('#rp-put'), $t('#rp-bar [data-all]')]; await press('#rp-bar [data-all]'); const e143 = document.querySelector('#rp-put').disabled; await press('#rp-bar [data-all]');
+    ok('U143', '체크를 바꾸면 수가 바뀌고(키보드 자리는 그대로, 다음에도 기억), 하나도 없으면 넣기를 잠그고, 모두 고르기·풀기가 됨', b143[0] === '고른 규칙 1개 Claude Code로 넣기' && b143[1] && JSON.parse(b143[2]).k1 === false && c143[0] && /체크하세요/.test(c143[1]) && d143.join() === '고른 규칙 3개 Claude Code로 넣기,모두 풀기' && e143, [b143, c143, d143, e143]);
+    calls.length = 0; await press('#rp-put'); const t144 = $t('#cl-text'), w144 = $t('#cl-at');
+    ok('U144', '한 번에 넣어 달라는 말: 규칙마다 넣을 파일(프로젝트 것은 그 폴더)·바꿀 줄이 있고, 이미 있으면 넣지 말고 먼저 보여 달라고 함. 엔진이 앱이 만든 글로 알아봄', /^아래 규칙 3개/.test(t144) && t144.includes('~/.claude/CLAUDE.md에 넣을 규칙:\n- ' + G1.rule) && t144.includes('/h/w/shop/CLAUDE.md에 넣을 규칙:\n- ' + G2.rule) && t144.includes('CLAUDE.md 파일 2번째 줄을 바꿀 규칙') && t144.includes('지금 글: ' + LK.text) && t144.includes('바꿀 글: ' + GL.rule) && /새로 넣지 말고/.test(t144) && /먼저 보여/.test(t144) && w144 === '홈 폴더' && new RegExp(APP_SAID_SRC, 's').test(t144) && rpAskAll([G1]) === rpAsk(G1) && rpCwd([G2]) === '/h/w/shop' && rpCwd([G2, G1]) === S.home, [t144, w144]);
+    let back = rv.groups, n145 = 0; over.repeats = async (op) => { n145++; return { ok: true, view: { ...rv, groups: back } }; }; const focus = async () => { window.dispatchEvent(new Event('focus')); await tick(); };
+    clClose(); await focus(); const a145 = n145; await press('#rp-bar [data-all]'); await press('#rp-bar [data-all]'); await press('#rp-put'); await press('#cl-go'); const m0 = $t('#rp-msg'); await focus(); const m1 = $t('#rp-msg'); $('#rp-msg').textContent = ''; await focus(); const m1b = $t('#rp-msg');
+    back = rv.groups.map((g) => (g.key === 'k1' ? { ...g, ...AD } : g)); await focus(); const m2 = $t('#rp-msg'), l2 = document.querySelectorAll('#rp-list [data-pick]').length; back = rv.groups.map((g) => ({ ...g, ...AD })); await focus(); const m3 = $t('#rp-msg'), s3 = step(), n3 = n145; await focus();
+    ok('U145', '열지 않았으면 다시 읽지 않고, 열고 돌아오면 몇 개가 들어갔는지 알려 줌(같은 말을 되풀이하지 않음). 모두 들어가면 더 읽지 않음', a145 === 0 && /돌아오면/.test(m0) && /아직 규칙 파일에서 찾지 못했습니다/.test(m1) && m1b === '' && /3개 가운데 1개가 들어갔습니다/.test(m2) && l2 === 2 && /규칙 3개가 들어간 것을 확인/.test(m3) && s3 === '지켜지는지 보기' && n3 === 4 && n145 === 4 && !document.querySelector('#rp-bar'), [a145, m0, m1, m1b, m2, l2, m3, s3, n3, n145]);
+    rpSent = ['k1']; rpSentN = -1; back = rv.groups; over.repeats = async () => ({ ok: false, busy: true }); $('#rp-msg').textContent = 'x'; await focus(); const a146 = [$t('#rp-msg'), !!rpSent]; over.repeats = async () => ({ ok: false, error: '까닭' }); await focus(); const b146 = $t('#rp-msg'); lockBtns(true); n145 = 0; over.repeats = async () => { n145++; return { ok: true, view: rv }; }; await focus(); lockBtns(false); rpSent = null; clAway = false;
+    ok('U146', '검사 중이면 끼어들지 않고 다음에 다시 보며, 읽지 못하면 까닭을 말함', a146.join() === 'x,true' && /까닭/.test(b146) && n145 === 0, [a146, b146, n145]);
+    S.plan = tk; rpPick = {}; localStorage.removeItem('rpPick'); }
+    delete over.repeats; over.copy = async () => true; rv = null;
     // 잃은 시간(0.11.0)
     const C = (key, x) => ({ key, kind: key.split('|')[0], title: '', owner: null, s: 0, x: 0, n: 1, last: '2026-12-20', keep: false, marked: null, ...x });
     const GV = { at: '2026-12-20T00:00:00+00:00', days: 30, from_day: '2026-11-20', act: 220800, lost: 11880, changes: [], causes: [
@@ -422,7 +441,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const PN = (rows, o) => ({ ...P(rows, o), scan: 's1' }); const TG = [{ name: 'shop', top: '/h/w/shop', included: true }];
     const SM = { start: 1, blocks: 0, start_word: '가벼움' }; const VS = { version: '0.8.1', home: '/h' };
     const OL = [{ name: 'mega', id: 'mega@m', uses: 0, projects: ['/h/w/shop'] }];
-    const h2 = () => (document.querySelector('#h-one h2') || {}).textContent; const press = async (q) => { document.querySelector(q).click(); await tick(); };
+    const h2 = () => (document.querySelector('#h-one h2') || {}).textContent;
     await show(PN([], { targets: TG }), { ...SM, only: OL, todo: ['<i>진단서</i> 일 — 까닭', 'mega를 shop에서도 끌지 정하기(선택) — x'] }, VS); go('home');
     const a122 = [h2(), tx('#h-one'), document.querySelectorAll('#h-one .btn:not(.g)').length]; calls.length = 0; await press('#h-one [data-act="-1"]'); const b122 = [vis('#cl-sheet'), tx('#cl-at'), tx('#cl-text')]; await press('#cl-go'); const c122 = calls.filter((c) => c[0] === 'claudeOpen').map((c) => c[1]);
     ok('U122', '한 프로젝트에만 켜진 플러그인: 그 프로젝트 이름을 말하고, 누르면 그 폴더와 보낼 말을 먼저 보인 뒤 그대로 엶(계정 설정은 바꾸지 말라고, 바꾸기 전에 보여 달라고)', a122[0] === 'shop에서도 mega 플러그인을 끌까요?' && /계정에서는 이미 껐고/.test(a122[1]) && a122[2] === 1 && b122[0] && b122[1] === '/h/w/shop'.replace('/h', '~') && c122.length === 1 && c122[0].cwd === '/h/w/shop' && c122[0].text === b122[2] && /mega@m/.test(b122[2]) && /계정 설정은 바꾸지 마/.test(b122[2]) && /먼저 보여/.test(b122[2]) && !vis('#cl-sheet'), [a122, b122, c122]);

@@ -1738,7 +1738,7 @@ async function selftest(outFile) {
     const doneE = await wait('document.querySelectorAll(".rp").length === 1', 60000);
     const again2 = await js('window.api.repeats("run")');
     ok('E03', '동의하면 claude를 한 번 부르고 묶음과 규칙이 보임, 같은 동의로 다시 보내지 못함', doneE && calls().length === cE + 1 && (await js('document.querySelector(".rp .rule").textContent')) === '가짜 규칙 한 줄을 지킨다' && again2.ok === false && !again2.busy, `${calls().length - cE} ${await js('document.querySelector("#rp-msg").textContent')}`);
-    const likeE = await js('[document.querySelector(".rp .like").textContent, document.querySelector(".rp [data-op=ask]").textContent].join("|")').catch((e) => String(e));
+    const likeE = await js('[document.querySelector(".rp .like").textContent, (document.querySelector(".rp [data-pick]").checked ? "골라 둠" : "골라 두지 않음"), (document.querySelector(".rp [data-pick]").click(), document.querySelector("#rp-put").textContent)].join("|")').catch((e) => String(e));
     await js('document.querySelector(".rp [data-op=unlike]").click()').catch(() => 0);
     const unE = await wait('!!document.querySelector(".rp [data-op=like]") && !document.querySelector(".rp .like")', 60000);
     fs.writeFileSync(mdE, `${mdWas || ''}\n- 가짜 규칙 한 줄을 지킨다.\n`);
@@ -1809,7 +1809,7 @@ async function selftest(outFile) {
     const txtW = await js('[document.querySelector("#wk-list").textContent, document.querySelector("#wk-text").value, document.querySelector("#h-wk").textContent].join("|")');
     ok('E07', '한 일: claude를 부르지 않고 저장소에서 끝낸 일을 찾아 화면·보고 글·홈에 보이며, 저장 파일은 나만 읽고 홈 경로가 없음', refW.ok && calls().length === cW && txtW.split('|').length === 3 && txtW.split('|').slice(0, 2).every((x) => x.includes('시험용으로 끝낸 일')) && /끝낸 일 1건/.test(txtW) && (fs.statSync(WK_VIEW).mode & 0o777) === 0o600 && !fs.readFileSync(WK_VIEW, 'utf8').includes(homeRP), `${txtW} ${JSON.stringify(refW).slice(0, 300)}`);
     fs.rmSync(repoW, { recursive: true, force: true }); fs.rmSync(path.dirname(logW), { recursive: true, force: true });
-    ok('E14', '규칙 줄도 보낼 글에 보이고 "규칙은 빼고 보내기"를 켜면 빠지며, 동의해 보낸 뒤 비슷한 규칙의 자리와 바꿀 말이 나오고 "이 규칙이 아님"으로 뗌', sentR.includes('견줄 규칙') && noR && sentE === sentR && /CLAUDE\.md \d+번째 줄/.test(likeE) && /Claude Code로 바꾸기/.test(likeE) && unE, likeE);
+    ok('E14', '규칙 줄도 보낼 글에 보이고 "규칙은 빼고 보내기"를 켜면 빠지며, 동의해 보낸 뒤 비슷한 규칙의 자리와 바꿀 말이 나오고 "이 규칙이 아님"으로 뗌', sentR.includes('견줄 규칙') && noR && sentE === sentR && /CLAUDE\.md \d+번째 줄/.test(likeE) && /골라 두지 않음\|Claude Code로 바꾸기/.test(likeE) && unE, likeE);
     ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
