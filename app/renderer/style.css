@@ -194,3 +194,10 @@ button.w { border: 0; border-bottom: 2px dotted #2f6fd6; background: none; paddi
 #cl-sheet .muted { margin-top: 8px; min-height: 20px; }
 #wk-out { margin-top: 18px; } #wk-pick { margin-top: 20px; } #wk-pick > summary { font-weight: 600; }
 #time #gn-after { margin-top: 24px; } #gn-more { margin-top: 30px; }
+
+/* 같은 말 줄이기: 고르고 한 번에 넣기(0.18.0) */
+.steps { display: flex; flex-wrap: wrap; gap: 6px 22px; list-style: none; counter-reset: st; margin: 0 0 12px; padding: 0; font-size: 13.5px; color: #5b6473; }
+.steps li { counter-increment: st; margin: 0; } .steps li::before { content: counter(st) '. '; } .steps li.on { color: #1f3a5f; font-weight: 700; }
+#rp-msg:not(:empty) { margin-top: 10px; font-size: 13.5px; }
+.rp h3 label { display: inline-flex; align-items: baseline; gap: 8px; cursor: pointer; } #rp-list > h3 { margin: 26px 0 0; font-size: 17px; }
+#rp-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #fff; border: 1px solid #c9d6ee; border-radius: 10px; padding: 10px 14px; margin-top: 12px; font-size: 13.5px; } #rp-bar span { flex: 1; min-width: 180px; }

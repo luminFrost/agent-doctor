@@ -178,10 +178,11 @@
     <section class="scr" id="repeats">
       <h2>같은 말 줄이기</h2>
       <p class="mm">Claude에게 되풀이해 말한 것을 규칙 한 줄로 만들어, 같은 말을 또 하지 않게 합니다.</p>
+      <ol id="rp-steps" class="steps"><li>묶기</li><li>골라서 넣기</li><li>지켜지는지 보기</li></ol>
       <div id="rp-top"></div>
+      <div id="rp-msg" role="status"></div>
       <div id="rp-list"></div>
       <div class="row"><button class="btn" id="rp-plan">묶어 보기(보낼 것 먼저 확인)</button><button class="btn g" id="rp-cancel" hidden>멈추기</button></div>
-      <div class="muted" id="rp-msg" role="status"></div>
       <details id="rp-hidden" hidden><summary>숨긴 것</summary><ul id="rp-hidden-list"></ul></details>
     </section>
 

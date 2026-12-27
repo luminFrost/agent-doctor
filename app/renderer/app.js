@@ -360,14 +360,15 @@ async function clOpen(req) {
   $('#cl-sheet').hidden = false;
   $(can ? '#cl-go' : '#cl-copy').focus();
 }
+const clGone = () => { clAway = true; if (clReq.went) clReq.went(); };
 const clClose = () => { $('#cl-sheet').hidden = true; };
 $('#cl-x').onclick = clClose;
-$('#cl-copy').onclick = async () => { const ok = await window.api.copy(clReq.text).catch(() => false); if (ok) clAway = true; $('#cl-msg').textContent = ok ? '복사했습니다. Claude Code에 붙여 넣으세요.' : COPY_FAIL; };
+$('#cl-copy').onclick = async () => { const ok = await window.api.copy(clReq.text).catch(() => false); if (ok) clGone(); $('#cl-msg').textContent = ok ? '복사했습니다. Claude Code에 붙여 넣으세요.' : COPY_FAIL; };
 $('#cl-go').onclick = async () => {
   if (clPaste && !(await window.api.copy(clReq.text).catch(() => false))) { $('#cl-msg').textContent = COPY_FAIL; return; }   // 복사하지 못했으면 빈 채로 열지 않는다
   const r = await window.api.claudeOpen({ cwd: clReq.cwd, text: clReq.text }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
   if (!r || !r.ok) { $('#cl-msg').textContent = `${(r && r.error) || '열지 못했습니다'}. “글만 복사”로 붙여 넣을 수 있습니다.`; return; }
-  clAway = true;
+  clGone();
   clClose();
   if (clPaste) toast2('복사했습니다. 열린 Claude Code에 ⌘V로 붙여 넣으세요');
 };
@@ -1177,6 +1178,22 @@ const rpBase = (f) => f.split('/').pop();
 const rpSpot = (k) => `${k.project || '모든 프로젝트'} · ${rpBase(k.file)} ${nf(k.line)}번째 줄`;
 const rpSwap = (g) => `${g.like.file} 파일 ${g.like.line}번째 줄의 규칙이 잘 지켜지지 않아 더 분명하게 바꾸려고 해. 새로 넣지 말고 그 줄을 아래 "바꿀 글"로 바꿔 줘. 두 글의 뜻이 다르거나 빠지는 내용이 있으면 바꾸지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n지금 글: ${g.like.text}\n바꿀 글: ${g.rule}`;
 const rpAsk = (g) => rpLike(g) ? rpSwap(g) : `${rpWhere(g)}에 다음 규칙 한 줄을 넣어 줘. 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n- ${g.rule}`;
+// 고른 규칙을 한 번에 넣는다. 처음에는 새 규칙만 골라 두고, 있던 규칙을 바꾸는 것은 사람이 고를 때만
+let rpPick = (() => { const v = keepGet('rpPick', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; })();
+let rpSent = null;     // 넣어 달라고 연 묶음의 key들: 돌아오면 몇 개가 들어갔는지 본다
+let rpSentN = -1;      // 마지막으로 알린 수(같은 말을 되풀이해 알리지 않게)
+const rpOn = (g) => !g.added && (typeof rpPick[g.key] === 'boolean' ? rpPick[g.key] : !rpLike(g));
+const rpChosen = () => rpShown().filter(rpOn);
+const rpFrom = (g) => (g.scope === 'project' ? ((g.said || [])[0] || {}).project || '' : '');
+const rpInto = (g) => (g.scope !== 'project' ? '~/.claude/CLAUDE.md' : placeOf(rpFrom(g)) ? `${placeOf(rpFrom(g))}/CLAUDE.md` : `${rpFrom(g)} 프로젝트의 CLAUDE.md`);
+function rpAskAll(gs) {
+  if (gs.length === 1) return rpAsk(gs[0]);
+  const add = gs.filter((g) => !rpLike(g));
+  const part = [...new Set(add.map(rpInto))].map((f) => `${f}에 넣을 규칙:\n${add.filter((g) => rpInto(g) === f).map((g) => `- ${g.rule}`).join('\n')}`)
+    .concat(gs.filter(rpLike).map((g) => `${g.like.file} 파일 ${g.like.line}번째 줄을 바꿀 규칙(두 글의 뜻이 다르거나 빠지는 내용이 있으면 바꾸지 말고 알려 줘):\n지금 글: ${g.like.text}\n바꿀 글: ${g.rule}`));
+  return `아래 규칙 ${nf(gs.length)}개를 넣거나 바꿔 줘. 규칙마다 같은 뜻의 규칙이 이미 있으면 새로 넣지 말고 알려 줘. 문장은 아래 그대로 써 줘. 바꾸기 전에 바뀔 내용을 한 번에 먼저 보여 줘.\n\n${part.join('\n\n')}`;
+}
+const rpCwd = (gs) => { const at = [...new Set(gs.map((g) => placeOf(rpFrom(g))))]; return (at.length === 1 && at[0]) || S.home; };   // 모두 한 프로젝트 것이면 그 폴더
 const rpNoLike = (g) => (g.like && g.like.gone ? '비슷하던 규칙 줄이 바뀌었거나 없어졌습니다. 이 문장은 아직 규칙 파일에 없습니다.'
   : g.unliked ? '비슷한 규칙이 아니라고 하신 것입니다.'
     : g.compared ? '이미 있는 규칙과 견줘 보았지만 비슷한 규칙을 찾지 못했습니다.'
@@ -1201,16 +1218,25 @@ function renderRepeats() {
     top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지${gs.length > rpOpen().length ? `, 그중 ${nf(gs.length - rpOpen().length)}가지는 규칙으로 넣음` : ''}</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 묶음${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
   }
   top.innerHTML = oldNote(RP && RP.made) + top.innerHTML;
-  $('#rp-list').innerHTML = gs.map((g) => {
+  const todo = gs.filter((g) => !g.added || g.after), fresh = gs.filter((g) => !g.added), kept = gs.filter((g) => g.added && !g.after), sel = rpChosen();
+  $('#rp-steps').hidden = !RP;
+  $$('#rp-steps li').forEach((li, i) => { const on = i === (!RP || !RP.at ? 0 : fresh.length ? 1 : gs.length ? 2 : 0); li.classList.toggle('on', on); if (on) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+  const card = (g) => {
     const [cls, txt] = rpState(g);
     const k = rpLike(g);
     const said = g.said.slice().reverse();
-    return `<article class="rp" data-key="${esc(g.key)}"><h3>${esc(g.title)}<span class="muted">${nf(g.n)}번</span></h3>${said.slice(0, 2).map(rpQuote).join('')}`
+    const rule = `<div class="rule">${esc(g.near ? g.near.text : g.rule)}${g.near ? ` <span class="muted small">${esc(rpSpot(g.near))}</span>` : ''}</div>`, st = `<div class="st ${cls}">${esc(txt)}</div>`;
+    const btns = `<div class="row">${g.after ? '<button class="btn" data-op="ask">Claude Code로 넣기</button>' : ''}<button class="btn g" data-op="rule">규칙만 복사</button>${g.file || k ? '<button class="btn g" data-op="file">규칙 파일 열기</button>' : ''}${k || g.near ? '<button class="btn g" data-op="unlike">이 규칙이 아님</button>' : g.unliked && !g.added ? '<button class="btn g" data-op="like">비슷한 규칙 다시 보기</button>' : ''}<button class="btn g" data-op="hide">숨기기</button></div>`;
+    const n = `<span class="muted">${nf(g.n)}번</span>`;
+    if (g.added && !g.after) return `<article class="rp" data-key="${esc(g.key)}"><h3>${esc(g.title)}${n}</h3>${st}<details><summary>넣은 규칙과 친 말 보기</summary>${rule}${said.map(rpQuote).join('')}${btns}</details></article>`;
+    return `<article class="rp" data-key="${esc(g.key)}"><h3>${g.added ? esc(g.title) : `<label><input type="checkbox" data-pick${rpOn(g) ? ' checked' : ''}> ${esc(g.title)}</label>`}${n}</h3>${said.slice(0, 2).map(rpQuote).join('')}`
       + (said.length > 2 ? `<details><summary>나머지 ${nf(said.length - 2)}개 보기</summary>${said.slice(2).map(rpQuote).join('')}</details>` : '')
       + (k ? `<div class="like"><b>비슷한 규칙이 이미 있습니다</b> <span class="muted small">${esc(rpSpot(k))}</span><blockquote>${esc(k.text)}</blockquote></div><p class="small">이렇게 더 분명하게 바꿔 보세요</p>` : '')
-      + `<div class="rule">${esc(g.near ? g.near.text : g.rule)}${g.near ? ` <span class="muted small">${esc(rpSpot(g.near))}</span>` : ''}</div><div class="st ${cls}">${esc(txt)}</div>`
-      + `<div class="row">${g.added && !g.after ? '' : `<button class="btn" data-op="ask">${k ? 'Claude Code로 바꾸기' : 'Claude Code로 넣기'}</button>`}<button class="btn g" data-op="rule">규칙만 복사</button>${g.file || k ? '<button class="btn g" data-op="file">규칙 파일 열기</button>' : ''}${k || g.near ? '<button class="btn g" data-op="unlike">이 규칙이 아님</button>' : g.unliked && !g.added ? '<button class="btn g" data-op="like">비슷한 규칙 다시 보기</button>' : ''}<button class="btn g" data-op="hide">숨기기</button></div></article>`;
-  }).join('');
+      + rule + st + btns + '</article>';
+  };
+  $('#rp-list').innerHTML = todo.map(card).join('')
+    + (fresh.length ? `<div id="rp-bar"><span>${sel.length ? `<b>${nf(sel.length)}개 고름.</b> 넣기 전에 바뀔 내용을 Claude Code가 먼저 보여 줍니다.` : '넣을 규칙을 위에서 체크하세요.'}</span><button class="btn g" data-all="${sel.length < fresh.length ? 1 : 0}">${sel.length < fresh.length ? '모두 고르기' : '모두 풀기'}</button><button class="btn" id="rp-put"${sel.length ? '' : ' disabled'}>${sel.length === 1 && rpLike(sel[0]) ? 'Claude Code로 바꾸기' : sel.length ? `고른 규칙 ${nf(sel.length)}개 Claude Code로 넣기` : 'Claude Code로 넣기'}</button></div>` : '')
+    + (kept.length ? `<h3>넣은 규칙 ${nf(kept.length)}개</h3>${kept.map(card).join('')}` : '');
   const hid = RP ? RP.groups.filter((g) => g.hidden) : [];
   $('#rp-hidden').hidden = !hid.length;
   $('#rp-hidden-list').innerHTML = hid.map((g) => `<li>${esc(g.title)} <button class="btn g" data-key="${esc(g.key)}">되돌리기</button></li>`).join('');
@@ -1246,12 +1272,28 @@ async function rpPlan(note) {
   drawLock();
   $('#rp-sheet').hidden = false;
 }
+const rpFound = (v) => { const n = ((v && v.groups) || []).filter((g) => !g.hidden && !g.added).length; return n ? `묶었습니다. 규칙으로 넣을 것이 ${nf(n)}가지 있습니다. 골라서 넣으세요.` : '묶었습니다. 새로 넣을 규칙은 없습니다.'; };
+// Claude Code에서 돌아오면 고른 규칙이 들어갔는지 규칙 파일을 다시 읽는다(보내는 것 없음)
+async function rpBack() {
+  if (!rpSent || locked || rpBusy) return;
+  const r = await rpCall('refresh');
+  if (!r.ok) { if (!r.busy) $('#rp-msg').textContent = `들어갔는지 확인하지 못했습니다: ${rpFail(r)}`; return; }
+  rpTake(r);
+  const gs = rpShown().filter((g) => rpSent.includes(g.key));
+  const n = gs.filter((g) => g.added).length;
+  if (n === rpSentN && n < gs.length) return;
+  rpSentN = n;
+  $('#rp-msg').textContent = !gs.length ? '' : n === gs.length ? `규칙 ${nf(n)}개가 들어간 것을 확인했습니다. 새로 여는 Claude Code 창부터 이 규칙을 읽습니다.`
+    : `${n ? `${nf(gs.length)}개 가운데 ${nf(n)}개가 들어갔습니다. 나머지는` : '고른 규칙은'} 아직 규칙 파일에서 찾지 못했습니다. Claude Code에서 끝내고 돌아오면 다시 확인합니다. 문장을 많이 바꿔 넣었다면 앱이 알아보지 못하니 “숨기기”를 누르세요.`;
+  if (n === gs.length) rpSent = null;
+}
+window.addEventListener('focus', rpBack);
 async function rpRun() {
   $('#rp-sheet').hidden = true;
   rpOk = false;
   const r = await rpCall('run', null, 'Claude가 뜻이 같은 말을 묶는 중입니다. 몇 분 걸릴 수 있습니다…');
   if (r.planChanged) { await rpPlan('그사이 보낼 글이 바뀌어 보내지 않았습니다. 바뀐 내용을 다시 확인하세요.'); return; }
-  $('#rp-msg').textContent = r.ok ? '묶었습니다.' : `묶지 못했습니다: ${rpFail(r)}`;
+  $('#rp-msg').textContent = r.ok ? rpFound(r.view) : `묶지 못했습니다: ${rpFail(r)}`;
   if (r.ok) rpTake(r);
 }
 $('#rp-plan').onclick = () => rpPlan();
@@ -1260,7 +1302,16 @@ $('#rp-yes').onclick = rpRun;
 $('#rp-no').onclick = closePlan;
 $('#rp-cancel').onclick = () => window.api.diagCancel();
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#rp-sheet').hidden) $('#rp-no').click(); });
+$('#rp-list').addEventListener('change', (e) => {
+  if (!('pick' in e.target.dataset)) return;
+  const key = e.target.closest('.rp').dataset.key;
+  rpPick = { ...rpPick, [key]: e.target.checked }; keepSet('rpPick', rpPick); renderRepeats();
+  const again = $$('#rp-list .rp').find((x) => x.dataset.key === key); if (again) again.querySelector('[data-pick]').focus();   // 다시 그려도 키보드 자리는 그대로
+});
 $('#rp-list').addEventListener('click', async (e) => {
+  const bar = e.target.closest('#rp-bar button');
+  if (bar && bar.id !== 'rp-put') { rpShown().filter((g) => !g.added).forEach((g) => { rpPick[g.key] = bar.dataset.all === '1'; }); keepSet('rpPick', rpPick); renderRepeats(); $('#rp-bar [data-all]').focus(); return; }
+  if (bar) { const gs = rpChosen(); const keys = gs.map((g) => g.key); await clOpen({ text: rpAskAll(gs), cwd: rpCwd(gs), went: () => { rpSent = keys; rpSentN = -1; $('#rp-msg').textContent = 'Claude Code에서 넣고 돌아오면 들어갔는지 확인해 알려 드립니다.'; } }); return; }
   const b = e.target.closest('[data-op]');
   if (!b) return;
   const g = RP.groups.find((x) => x.key === b.closest('.rp').dataset.key);
