@@ -1,7 +1,7 @@
-// 앱의 결론을 정하는 곳은 여기 하나: 홈·개선할 점·지난 검사·진단서가 같은 말을 하게 한다(실사용 후기 1회차).
+// 앱의 결론을 정하는 곳은 여기 하나: 홈·개선 항목·지난 검사·진단서가 같은 말을 하게 한다(실사용 후기 1회차).
 // 화면(app.js)과 main.js(진단서에 넘길 때)가 함께 쓴다. PC에 닿지 않는 순수 계산만 둔다.
 (function (root) {
-  const todoRows = (p) => ((p && p.rows) || []).filter((r) => r.g <= 2);  // 개선할 점 = 조치 필요 + 확인 권장(참고는 빼고)
+  const todoRows = (p) => ((p && p.rows) || []).filter((r) => r.g <= 2);  // 개선 항목 = 조치 필요 + 확인 권장(참고는 빼고)
   const dupRows = (p) => ((p && p.rows) || []).filter((r) => r.kind === 'dup' && !r.rec);   // 여러 파일에 똑같이 적힌 내용(지난 기록끼리 겹친 것은 고칠 필요가 낮아 뺌)
   const keyOf = (r) => `${r.kind}|${r.k}`;
   const minus = (a, b) => a.filter((x) => !b.includes(x));
@@ -49,7 +49,7 @@
     return [...reds.slice(0, 2), ...unread, ...reds.slice(2), ...plugs, ...rest, ...more];   // 급한 것이 많아도 읽지 못한 파일은 앞에
   }
 
-  // 개선할 점이 없을 때 보일 "확인한 것". 정말 본 것만 ✓, 못 본 것은 ?와 까닭
+  // 개선 항목이 없을 때 보일 "확인한 것". 정말 본 것만 ✓, 못 본 것은 ?와 까닭
   function checksOf(plan, rows, un, sm, old, hidden) {
     const sk = plan.skipped || {};
     const gray = rows.filter((r) => r.g >= 3).length;
@@ -72,7 +72,7 @@
     if (!un.n) add('✓', '설정 파일을 모두 읽었습니다');
     const lost = ['기록 파일', '형식 모를 기록', '기록 줄'].filter((k) => sk[k]).map((k) => `${k} ${sk[k]}개`);
     if (lost.length) add('?', '대화 기록 일부는 확인 못 함', `읽지 못해 뺐습니다: ${lost.join(' · ')}`);
-    if (hidden) add('·', `숨긴 항목 ${hidden}건은 빼고 봤습니다`);
+    if (hidden) add('·', `숨김 항목 ${hidden}건은 빼고 봤습니다`);
     if (gray) add('·', `참고 ${gray}건이 있습니다`, '급하지 않습니다. 궁금할 때 보세요', 'gray');
     return out;
   }
@@ -106,15 +106,15 @@
     const reds = rows.filter((r) => r.g === 0).sort((x, y) => (y.fails || 0) - (x.fails || 0));   // 많이 실패한 곳부터
     const at0 = reds.length && reds[0].where_short ? ` ${reds[0].where_short}${reds[0].fails ? `(최근 기록에서 ${reds[0].fails}번 실패)` : ''}${reds.length > 1 ? ` 외 ${reds.length - 1}곳` : ''}.` : '';
     const also = un.n ? `. 읽지 못한 설정 파일도 ${un.n}개` : '';
-    if (red) return out('red', red === n ? `개선할 점 ${n}건, 급합니다${also}` : `개선할 점 ${n}건, 그중 ${red}건은 급합니다${also}`, 'Claude가 그대로 따라 하면 실패하는 곳이 있습니다.' + (at0 ? ` 어디:${at0}` : '') + ' 먼저 고치세요.');
+    if (red) return out('red', red === n ? `개선 항목 ${n}건, 급합니다${also}` : `개선 항목 ${n}건, 그중 ${red}건은 급합니다${also}`, 'Claude가 그대로 따라 하면 실패하는 곳이 있습니다.' + (at0 ? ` 어디:${at0}` : '') + ' 먼저 고치세요.');
     if (un.n) return out('yel', `읽지 못한 설정 파일 ${un.n}개가 있습니다`, '이 파일은 검사하지 못했습니다. 파일을 고친 뒤 다시 검사하세요.');
     if (!plan.ntr) return out('none', '검사할 대화 기록을 찾지 못했습니다', '기록이 없어 판단하지 못했습니다.');
-    if (yellow) return out('yel', `개선할 점 ${n}건, 급하지 않습니다`, tidy ? '안 쓰는데 Claude가 매번 읽는 것이 있습니다. 끄면 그만큼 가벼워집니다.' : '당장 실패하는 곳은 없습니다. 시간 날 때 살펴보세요.');
+    if (yellow) return out('yel', `개선 항목 ${n}건, 급하지 않습니다`, tidy ? '안 쓰는데 Claude가 매번 읽는 것이 있습니다. 끄면 그만큼 가벼워집니다.' : '당장 실패하는 곳은 없습니다. 시간 날 때 살펴보세요.');
     if (tidy) return out('yel', '정리하면 좋은 것이 있습니다. 급하지 않습니다', '안 쓰는데 Claude가 매번 읽는 것이 있습니다. 끄면 그만큼 가벼워집니다.');
     if (sm && sm.badge === '검토할 것') return out('rev', '급한 것은 없습니다. 검토할 것이 있습니다', '쓰고 있는 것 중에 켜 둘지 검토할 것이 있습니다. 급하지 않습니다.');
-    if (!sm) return out('ok', '개선할 점이 없습니다', `설정 검사만으로 낸 결론입니다. 켜 둔 플러그인을 정리할지는 진단서를 ${old ? '다시 ' : ''}만들어야 나옵니다.`);
+    if (!sm) return out('ok', '개선 항목이 없습니다', `설정 검사만으로 낸 결론입니다. 켜 둔 플러그인을 정리할지는 진단서를 ${old ? '다시 ' : ''}만들어야 나옵니다.`);
     const clear = !checks.some((c) => c.m === '?' || c.m === '!');
-    return out('ok', !clear ? '개선할 점이 없습니다' : todo.length ? '모두 괜찮습니다. 선택으로 할 일만 있습니다' : '모두 괜찮습니다. 지금 할 일이 없습니다',
+    return out('ok', !clear ? '개선 항목이 없습니다' : todo.length ? '모두 괜찮습니다. 선택으로 할 일만 있습니다' : '모두 괜찮습니다. 지금 할 일이 없습니다',
       '이대로 쓰시면 됩니다.' + (todo.length ? ' 남은 할 일은 선택입니다.' : '') + (gray ? ` 참고 ${gray}건은 궁금할 때 보세요.` : '')
       + (sm.unknown && !(Array.isArray(plan.plugins) && !plan.plugins.length) ? ' 다만 기록에 시작 목록이 없어, 안 쓰는 플러그인이 있는지는 확인하지 못했습니다.' : ''));
   }
@@ -161,7 +161,7 @@
     const fixed = off.map((n) => ({ t: `${n} 플러그인을 끔` })).concat(real.map((r) => ({ t: `고침: ${r.title}`, why: r.where_short || '' })), hooks.map((r) => ({ t: `${r.hook === 'off' ? '설정에서 뺌' : '고침'}: ${r.title}`, why: r.why || '' })), learned.map((r) => ({ t: `규칙으로 넣음: ${r.title}` })));
     if (off.length) parts.push(`${off.join(', ')} 끔`);
     if (on.length) parts.push(`${on.join(', ')} 켬`);
-    if (gone.length || came.length) parts.push(`개선할 점 ${before}건 → ${b.length}건`);
+    if (gone.length || came.length) parts.push(`개선 항목 ${before}건 → ${b.length}건`);
     if (hooks.length) parts.push(`훅 ${hooks.length}개 고침`);
     if (learned.length) parts.push(`규칙 ${learned.length}줄 넣음`);
     if (fresh) parts.push(`새로 ${fresh}건${un1 < un0 ? '(이제 읽은 파일에서 나온 것일 수 있음)' : ''}`);
@@ -197,7 +197,7 @@
     const next = (v.todo || []).map((x) => (x.open ? '읽지 못한 설정 파일 고치기' : x.t)).filter((x, i, l) => l.indexOf(x) === i);
     return [`Claude Code 점검 ${String(plan.now).slice(0, 10)} (${base} 기준)`,
       `결론: ${v.badge}${part}`,
-      change ? `한 일(지난 검사 ${String(change.from || '').slice(0, 10)} 뒤 바뀐 것): ${change.text}` : '',
+      change ? `변경 내용(지난 검사 ${String(change.from || '').slice(0, 10)} 뒤 바뀐 것): ${change.text}` : '',
       done ? `${done.src === '실측' ? '효과' : '예상 효과(이미 끔)'}: ${tag(done)}` : '',
       plan1 ? `예상 효과(아직 켜 둠): ${sm.big ? `${sm.big.name} 플러그인을 끄면 ` : ''}${tag(plan1)}` : '',
       `다음 할 일: ${next.length ? next.join(' / ') : '없음'}`,

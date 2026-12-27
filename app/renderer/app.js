@@ -105,7 +105,7 @@ async function load() {
   renderHome(); renderRows(); renderHistory(); renderTrend(); renderPlugs(); renderIgnore(); renderSettings(); renderRepeats(); renderGains(); renderWork(); drawNav();
 }
 
-// ---------- 낱말 풀이: 홈 "더 보기"의 목록 하나가 원본이고, 점선 낱말을 누르면 그 자리에서 보인다
+// ---------- 용어 설명: 홈 "더 보기"의 목록 하나가 원본이고, 점선 낱말을 누르면 그 자리에서 보인다
 const WORDS = Object.fromEntries($$('#h-gloss [data-w]').map((li) => [li.dataset.w, li.textContent.replace(/^\S+ — /, '')]));
 const word = (k) => `<button type="button" class="w" data-w="${k}" aria-expanded="false">${k}</button>`;
 function markWords(el) {   // 글 속 낱말마다 처음 한 번만 점선 낱말로(명령·단추·링크 안은 빼고)
@@ -144,7 +144,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#tip').hidden) { hideTip(); e.stopImmediatePropagation(); } }, true);   // 풀이가 떠 있으면 그것만 닫는다
 document.addEventListener('scroll', hideTip, true);
 
-// ---------- 점검 요약: 결론 한 줄 · 할 일 셋 · 숫자 셋. 나머지는 "더 보기"
+// ---------- 검사 결과 요약: 결론 한 줄 · 할 일 셋 · 숫자 셋. 나머지는 "더 보기"
 const MAX_TODO = 3;
 let allTasks = false;  // 목록에 없는 할 일(읽지 못한 파일 등)이 넘칠 때 그 자리에서 모두 펼침
 const today = (s) => fmtNow(s).replace(new RegExp(`^${new Date().getMonth() + 1}월 ${new Date().getDate()}일`), '오늘');
@@ -154,7 +154,7 @@ function openRow(id) { setFilter('all'); go('result'); showDetail(id); const el 
 async function openFile(p) { const x = await window.api.openPath(p); if (!x.ok) $('#dg-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); }
 const SN_MAX = 4;
 const FIX_MAX = 3;   // 고친 것은 홈에 셋까지 이름으로
-const STOP_NAME = { measure: '실측', review: '내용 분석', repeats: '되풀이한 말 묶기' };
+const STOP_NAME = { measure: '실측', review: '내용 분석', repeats: '반복 요청 분석' };
 const localIso = (z) => { const d = new Date(z); return Number.isNaN(+d) ? '' : new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const snText = (x) => ({ on: `${x.name} 플러그인을 켬`, off: `${x.name} 플러그인을 끔`, new: `새로 생김: ${x.name}`, gone: `없어짐: ${x.name}`, edit: `내용이 바뀜: ${x.name}`, hooks: `훅이 바뀜: ${x.name}`, plug: `프로젝트의 켠 플러그인이 바뀜: ${x.name}` }[x.t] || x.name);
 function renderHome() { renderCheck(); renderNow(); }   // 홈의 한 가지는 점검 결론에서 나온다
@@ -193,9 +193,9 @@ function renderCheck() {
   const left = all.slice(list.length);
   const rowsLeft = left.filter((x) => x.id !== undefined).length;
   const etc = left.length - rowsLeft;
-  $('#h-rest').innerHTML = (rowsLeft ? `<button class="btn g" data-rows>나머지 ${nf(rowsLeft)}건 보기 ›</button>` : '') + (etc ? `<button class="btn g" data-all>그 밖의 할 일 ${nf(etc)}개 더 보기</button>` : '');
+  $('#h-rest').innerHTML = (rowsLeft ? `<button class="btn g" data-rows>나머지 ${nf(rowsLeft)}건 보기 ›</button>` : '') + (etc ? `<button class="btn g" data-all>나머지 할 일 ${nf(etc)}개 더 보기</button>` : '');
   $('#h-rest').hidden = !left.length;
-  // 확인한 것(개선할 점이 없을 때)
+  // 확인한 것(개선 항목이 없을 때)
   const ck = v && v.level === 'ok' ? v.checks : [];
   const MARK = { '✓': 'ok', '?': 'unk', '!': 'unk', '·': 'inf' };
   $('#h-checks').hidden = !ck.length;
@@ -313,7 +313,7 @@ function renderNow() {
   const w = w0 && (!did.length || w0.better || ((S.change.off || []).some((n) => plNorm(n) === plNorm(w0.name)))) ? w0 : null;   // 방금 한 일이 있으면, 전부터 있던 자랑보다 그것을 먼저
   const fx = w ? did.filter((x) => !x.t.startsWith(`${w.name} `)) : [];   // 위에서 말한 플러그인은 되풀이하지 않는다
   $('#h-win').hidden = !w;
-  $('#h-win').innerHTML = w ? `<b>${esc(w.t)}</b><span>${esc(w.why)}${fx.length ? ` 또 지난 검사 뒤 ${nf(fx.length)}가지를 고치셨습니다: ${esc(fx.slice(0, FIX_MAX).map((x) => x.t.replace(/^고침: /, '')).join(' · '))}${fx.length > FIX_MAX ? ` · 그 밖에 ${nf(fx.length - FIX_MAX)}가지` : ''}` : ''}</span> <button class="btn g" data-win>시간 아끼기 보기</button>` : '';
+  $('#h-win').innerHTML = w ? `<b>${esc(w.t)}</b><span>${esc(w.why)}${fx.length ? ` 또 지난 검사 뒤 ${nf(fx.length)}가지를 고치셨습니다: ${esc(fx.slice(0, FIX_MAX).map((x) => x.t.replace(/^고침: /, '')).join(' · '))}${fx.length > FIX_MAX ? ` · 그 밖에 ${nf(fx.length - FIX_MAX)}가지` : ''}` : ''}</span> <button class="btn g" data-win>시간 분석 보기</button>` : '';
   $('#h-change').hidden = !(v && S.change) || !!w;   // 알릴 것은 한 칸에
   const all = homeTasks();
   const now = all.filter((x) => !isLater(x.k));
@@ -325,7 +325,7 @@ function renderNow() {
     : `<h2>지금 할 일은 없습니다</h2><p>${put ? `나중에 하기로 한 일이 ${nf(put)}가지 있습니다.` : esc(`이대로 쓰시면 됩니다. ${window.Verdict.nextCheck(p, Date.now()).text}`)}</p>${put ? '<div class="row"><button class="btn g" data-unlater>미룬 일 다시 보기</button></div>' : ''}`;
   renderHomeWork();
   $('#h-ck').hidden = !v;
-  $('#h-ck').innerHTML = v ? lineHtml(v.level === 'red' ? '!' : '✓', v.level === 'red' ? 'unk' : 'ok', { t: `설정 점검: ${v.level === 'ok' ? '급한 것 없음' : v.badge}`, why: `${today(p.now)} 검사` }, '<button class="btn g" data-ck>보기</button>') : '';
+  $('#h-ck').innerHTML = v ? lineHtml(v.level === 'red' ? '!' : '✓', v.level === 'red' ? 'unk' : 'ok', { t: `검사 결과: ${v.level === 'ok' ? '급한 것 없음' : v.badge}`, why: `${today(p.now)} 검사` }, '<button class="btn g" data-ck>보기</button>') : '';
   $('#scan-btn').textContent = p || S.oldPlan ? '다시 검사' : '지금 검사';
   $('#scan-btn').className = p ? 'btn g' : 'btn';
 }
@@ -348,7 +348,7 @@ async function clOpen(req) {
   clReq = { ...req, cwd: req.cwd || S.home };
   const can = await window.api.claudeLink({ cwd: clReq.cwd, text: clReq.text }).catch(() => false);
   clPaste = can === 'paste';
-  $('#cl-h').textContent = can && !clPaste ? 'Claude Code가 이렇게 열립니다' : 'Claude Code에 붙여 넣을 말';
+  $('#cl-h').textContent = can && !clPaste ? 'Claude Code 실행 확인' : 'Claude Code에 붙여 넣기';
   $('#cl-at').textContent = clReq.cwd === S.home ? '홈 폴더' : tilde(clReq.cwd);
   $('#cl-text').textContent = clReq.text;
   $('#cl-how').hidden = !can;
@@ -413,7 +413,7 @@ function renderRows() {
   const box = $('#rows');
   $('#report-btn').disabled = !(S && S.plan && S.lastDir);  // 결과가 없으면 눌러도 아무 일도 없으므로 끈다
   $('#report-btn').title = $('#report-btn').disabled ? '먼저 검사하세요' : '';
-  $('#report-btn').textContent = $('#report-btn').disabled ? '해결 계획 열기(먼저 검사하세요)' : '해결 계획 열기(브라우저)';  // 마우스를 올리지 않아도 보이게
+  $('#report-btn').textContent = $('#report-btn').disabled ? '해결 계획 열기(먼저 검사하세요)' : '해결 계획 열기';  // 마우스를 올리지 않아도 보이게
   if (!S || !S.plan) { $('#ai-btn').disabled = true; $('#ai-btn').textContent = 'AI에게 넘길 지시서(먼저 검사하세요)'; box.innerHTML = `<p class="muted" style="padding:16px">${scanning ? '검사하는 중입니다. 끝나면 여기에 나옵니다.' : S && S.oldPlan ? esc(OLD_MSG) : '아직 검사 결과가 없습니다. 홈에서 "지금 검사"를 누르세요.'}</p>`; return; }
   const all0 = shown(S.plan.rows);
   $('#r-when').textContent = `${fmtNow(S.plan.now)} 검사`;
@@ -423,14 +423,14 @@ function renderRows() {
   $$('.tabs button').forEach((b) => { b.textContent = `${{ all: '전체', red: '조치 필요', yellow: '확인 권장', gray: '참고' }[b.dataset.f]} ${nf(cnt[b.dataset.f])}`; });
   $('#r-ign').hidden = !v.hidden;
   const byAi = ((S.ignore && S.ignore.items) || []).filter((x) => x.by === 'ai' && ignoredIds().includes(x.id)).length;
-  $('#r-ign').textContent = `숨긴 항목 ${nf(v.hidden)}건은 빼고 셌습니다${byAi ? `(AI가 확인하고 그대로 두기로 한 ${nf(byAi)}건 포함)` : ''}`;
+  $('#r-ign').textContent = `숨김 항목 ${nf(v.hidden)}건은 빼고 셌습니다${byAi ? `(AI가 확인하고 그대로 두기로 한 ${nf(byAi)}건 포함)` : ''}`;
   $('#r-top').hidden = false;
   $('#r-top').className = `rtop ${v.level}`;
-  $('#r-top').innerHTML = `<b>${esc(v.badge)}</b><div>${esc(v.text)}</div>${dgNote() ? `<div class="note small">${esc(dgNote())} 다시 만들려면 점검 요약에서 "진단서 다시 만들기"를 누르세요. <button class="btn g" data-home>점검 요약으로 ›</button></div>` : ''}${c ? `<div class="chg${c.better ? ' good' : ''}">${esc(changeText(c))}</div>` : ''}${v.level === 'ok' ? '' : '<button class="btn g" data-home>할 일 보기(요약) ›</button>'}`;
+  $('#r-top').innerHTML = `<b>${esc(v.badge)}</b><div>${esc(v.text)}</div>${dgNote() ? `<div class="note small">${esc(dgNote())} 다시 만들려면 검사 결과의 요약에서 "진단서 다시 만들기"를 누르세요. <button class="btn g" data-home>요약으로 이동 ›</button></div>` : ''}${c ? `<div class="chg${c.better ? ' good' : ''}">${esc(changeText(c))}</div>` : ''}${v.level === 'ok' ? '' : '<button class="btn g" data-home>요약으로 이동 ›</button>'}`;
   $$('#r-top [data-home]').forEach((b) => (b.onclick = () => go('check')));
   const nAi = all0.filter((r) => (filter === 'all' ? r.g <= 2 : SEV(r.g) === filter)).length;   // 지시서에 담길 항목 수
   $('#ai-btn').disabled = !nAi;
-  $('#ai-btn').textContent = nAi ? 'AI에게 넘길 지시서 만들기' : 'AI에게 넘길 항목이 없습니다';
+  $('#ai-btn').textContent = nAi ? 'AI 지시서 만들기' : 'AI에게 넘길 항목이 없습니다';
   const fold = filter === 'all' && !grayOpen && !(v.red + v.yellow) && v.gray > 0;   // 조치·확인할 것이 없으면 참고는 접어 둔다
   if (fold) {
     box.innerHTML = `<div class="fold"><b>참고 ${nf(v.gray)}건</b><p class="muted">고치지 않아도 됩니다. 궁금할 때만 보세요.</p><button class="btn g" id="gray-open">그래도 보기</button></div>`;
@@ -496,7 +496,7 @@ function showDetail(id) {
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   $$('#detail .gignore').forEach((b) => (b.onclick = async () => {
     S.ignore = await window.api.ignore(r.id, { name: r.title, todo: r.where_short }, true);
-    current = null; renderHome(); drawNav(); renderRows(); renderIgnore(); toast('숨겼습니다. 다음 검사에도 나오지 않습니다. "숨긴 항목"에서 되돌릴 수 있습니다.');
+    current = null; renderHome(); drawNav(); renderRows(); renderIgnore(); toast('숨겼습니다. 다음 검사에도 나오지 않습니다. "숨김 항목"에서 되돌릴 수 있습니다.');
   }));
   document.querySelector('.detail').scrollTop = 0;  // 다른 항목을 누르면 해결 방법 맨 위부터
 }
@@ -528,17 +528,17 @@ function showAiHelp(r) {
     <p class="gnote">앱은 AI를 직접 부르지 않습니다. Claude Code를 쓰시면 아래 파란 단추로 바로 넘길 수 있습니다. 다른 AI를 쓰시면 아래 문장을 복사해 붙여 넣으세요.</p>
     <div class="gbtns gask"><button class="gcopy" id="ai-go">Claude Code로 넘기기</button></div>
     <div class="gbtns"><button class="gfinder" data-path="${esc(r.path)}">Finder에서 보기</button><button class="gopen" data-path="${esc(r.path)}">파일 열기</button><button class="gsaveas" data-path="${esc(r.path)}">다른 곳에 저장…</button></div>
-    <div class="gsec"><h3>넘기면 이렇게 됩니다</h3><p>AI가 읽는 글이라 직접 읽지 않으셔도 됩니다.</p>
+    <div class="gsec"><h3>진행 순서</h3><p>AI가 읽는 글이라 직접 읽지 않으셔도 됩니다.</p>
       <ol><li>AI가 모두 확인한 뒤 <b>바꿀 것과 정해 주실 것을 한 번에</b> 물어봅니다. 그 전에는 아무것도 바꾸지 않습니다.</li><li><b>"추천대로"</b>라고 답하면 끝까지 합니다. 빼고 싶은 것은 그때 말하면 됩니다.</li><li>끝나면 좋아진 것과 더 하실 일을 짧게 알려 줍니다.</li></ol></div>
-    <div class="gsec"><h3>다른 AI에게는 이렇게 넘기세요</h3><p class="gnote">아래 문장을 복사해 쓰는 AI에 붙여 넣으세요.</p>
+    <div class="gsec"><h3>다른 AI 사용 방법</h3><p class="gnote">아래 문장을 복사해 쓰는 AI에 붙여 넣으세요.</p>
       <div class="gcmd"><code class="wrap">${esc(say)}</code><button class="gcopy p" data-copy="${esc(say)}">복사</button></div>
       <ul class="aitools">
         <li><b>Claude Code · Codex · Gemini CLI (터미널)</b> — 터미널에서 <code>claude</code>(또는 <code>codex</code>, <code>gemini</code>)를 열고 문장을 붙여 넣습니다. 파일을 바꿀 때마다 허락을 묻습니다.</li>
         <li><b>Cursor</b> — 채팅 창에 문장을 붙여 넣습니다(파일을 채팅 창에 끌어다 놓아도 됩니다).</li>
         <li><b>ChatGPT · Gemini (웹)</b> — 파일을 첨부할 수 있지만, 웹 AI는 이 PC의 파일을 직접 보거나 고치지 못합니다. AI가 알려 주는 확인 명령을 터미널에서 돌려 결과를 붙여 넣어 주세요.</li>
       </ul></div>
-    <div class="gsec warn"><h3>올리기 전에</h3><p>이 파일에는 이 PC의 파일 경로와 규칙 문장 일부가 들어 있습니다. 회사 밖 서비스(웹 AI 등)에 올리기 전에 회사 규정을 확인하세요.</p></div>
-    <div class="gsec ok"><h3>다 끝나면</h3><p>앱에서 "다시 검사"를 누르세요. 고친 것은 목록에서 사라지고, AI가 그대로 두기로 한 것도 내용이 달라질 때까지 다시 나오지 않습니다.</p></div></div>`;
+    <div class="gsec warn"><h3>전송 전 확인</h3><p>이 파일에는 이 PC의 파일 경로와 규칙 문장 일부가 들어 있습니다. 회사 밖 서비스(웹 AI 등)에 올리기 전에 회사 규정을 확인하세요.</p></div>
+    <div class="gsec ok"><h3>완료 후</h3><p>앱에서 "다시 검사"를 누르세요. 고친 것은 목록에서 사라지고, AI가 그대로 두기로 한 것도 내용이 달라질 때까지 다시 나오지 않습니다.</p></div></div>`;
   $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); flash(b, ok); toast(ok ? '복사했습니다. 쓰는 AI에 붙여 넣으세요.' : COPY_FAIL); }));
   $('#ai-go').onclick = () => clOpen({ text: say, cwd: S.home });
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
@@ -552,11 +552,11 @@ function renderHistory() {
   const rs = S.reports || [];
   $('#hist').innerHTML = rs.slice().reverse().map((h) => {
     const d = h.change ? h.change.text : '첫 검사';
-    return `<tr class="h"><td>${esc(fmtNow(h.now))}</td><td class="${h.red ? 'red' : ''}">${h.red}</td><td class="${h.yellow ? 'yel' : ''}">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 숨긴 항목 ${h.ignored}` : ''}</td><td></td></tr>`;
+    return `<tr class="h"><td>${esc(fmtNow(h.now))}</td><td class="${h.red ? 'red' : ''}">${h.red}</td><td class="${h.yellow ? 'yel' : ''}">${h.yellow}</td><td>${h.gray}</td><td>${esc(d)}${h.ignored ? ` · 숨김 항목 ${h.ignored}` : ''}</td><td></td></tr>`;
   }).join('') || '<tr><td colspan="6" class="muted">아직 기록이 없습니다.</td></tr>';
 }
 
-// 처음부터 지금까지: 주(길면 달)마다 열 때 읽는 양과 잃은 시간. 견줄 것이 둘은 있어야 보인다
+// 변화 추이: 주(길면 달)마다 열 때 읽는 양과 잃은 시간. 견줄 것이 둘은 있어야 보인다
 const TR_H = 90;
 function trChart(rows, key, by, txt) {
   const max = Math.max(...rows.map((x) => x[key] || 0), 1);
@@ -574,7 +574,7 @@ function renderTrend() {
   }).filter(Boolean);
   $('#tr').hidden = !blocks.length;
   const ev = blocks.length ? t.rows.flatMap((x) => x.changes.map((c) => `<li>${esc(gnDay(x.at))}${t.by === 'month' ? '부터 한 달' : ' 주'}: ${esc(gnChange(c))}</li>`)) : [];
-  $('#tr-body').innerHTML = blocks.join('') + (ev.length ? `<p class="muted">그사이 바꾼 것</p><ul>${ev.join('')}</ul>` : '') + (blocks.length ? `<p class="muted small">${t.by === 'month' ? '달' : '주'}마다 묶은 값입니다. “–”는 기록이 적어 값을 내지 않은 때입니다. 어떤 프로젝트에서 일했는지에 따라서도 달라집니다.</p>` : '');
+  $('#tr-body').innerHTML = blocks.join('') + (ev.length ? `<p class="muted">변경 내역</p><ul>${ev.join('')}</ul>` : '') + (blocks.length ? `<p class="muted small">${t.by === 'month' ? '달' : '주'}마다 묶은 값입니다. “–”는 기록이 적어 값을 내지 않은 때입니다. 어떤 프로젝트에서 일했는지에 따라서도 달라집니다.</p>` : '');
 }
 
 // 플러그인 한눈에 보기
@@ -596,7 +596,7 @@ function renderPlugs() {
   const card = (p) => `<article class="pg" data-id="${esc(p.id)}"><h3>${esc(p.name)}</h3><p class="muted">${esc(p.what || '만든 곳의 설명이 없습니다')}</p>`
     + (p.on ? `<div class="num"><span>부른 횟수<b>${nf(p.used)}번</b></span><span>목록에서 차지하는 몫<b>${p.share === null ? '확인 못 함' : p.share > 0 && p.share < 0.01 ? '1% 미만' : `${Math.round(p.share * 100)}%`}</b></span><span>저절로 도는 훅<b>${p.hooks ? `${nf(p.hooks)}개` : '없음'}</b></span><span>훅을 기다린 시간<b>${!p.hooks ? '없음' : !GN ? '확인 못 함' : p.wait < 60 ? '1분 미만' : gnMin(p.wait)}</b></span></div>` : '')
     + `<button class="btn g" data-on="${p.on ? 0 : 1}">${p.on ? '끄기' : '켜기'} 명령 복사</button>${p.on ? ' <button class="btn g" data-on="1">되돌리기 명령 복사</button>' : ''}</article>`;
-  $('#pl-list').innerHTML = on.map(card).join('') + (off.length ? `<h3>꺼 둔 것</h3>${off.map(card).join('')}` : '');
+  $('#pl-list').innerHTML = on.map(card).join('') + (off.length ? `<h3>꺼진 플러그인</h3>${off.map(card).join('')}` : '');
   $('#pl-how').hidden = !on.length;
 }
 $('#pl-list').onclick = async (e) => {
@@ -609,11 +609,11 @@ $('#pl-list').onclick = async (e) => {
 
 function renderIgnore() {
   const it = (S.ignore && S.ignore.items) || [];
-  $('#ign').innerHTML = it.map((x) => `<tr class="i" data-id="${esc(x.id)}"><td>${esc(x.name)}</td><td>${esc(x.todo)}${x.by === 'ai' ? `<div class="muted small">AI가 확인하고 그대로 둠${x.why ? `: ${esc(x.why)}` : ''}</div>` : ''}</td><td>${esc(x.added)}</td><td class="act"><button>되돌리기</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">숨긴 항목이 없습니다.</td></tr>';
+  $('#ign').innerHTML = it.map((x) => `<tr class="i" data-id="${esc(x.id)}"><td>${esc(x.name)}</td><td>${esc(x.todo)}${x.by === 'ai' ? `<div class="muted small">AI가 확인하고 그대로 둠${x.why ? `: ${esc(x.why)}` : ''}</div>` : ''}</td><td>${esc(x.added)}</td><td class="act"><button>되돌리기</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">숨김 항목이 없습니다.</td></tr>';
   const hid = RP ? RP.groups.filter((g) => g.hidden).length : 0;
   const kept = GN ? GN.causes.filter((c) => c.keep).length : 0;
   $('#ign-etc').hidden = !(hid || kept);
-  $('#ign-etc').textContent = `다른 화면에서 숨긴 것은 그 화면 아래에서 되돌립니다: ${[hid ? `규칙 만들기 ${nf(hid)}개` : '', kept ? `시간 아끼기의 “그대로 두기” ${nf(kept)}개` : ''].filter(Boolean).join(', ')}`;
+  $('#ign-etc').textContent = `다른 화면에서 숨긴 것은 그 화면 아래에서 되돌립니다: ${[hid ? `규칙 관리 ${nf(hid)}개` : '', kept ? `시간 분석의 “그대로 두기” ${nf(kept)}개` : ''].filter(Boolean).join(', ')}`;
   $$('#ign tr.i button').forEach((b) => (b.onclick = async () => { S.ignore = await window.api.ignore(b.closest('tr').dataset.id, null, false); renderHome(); drawNav(); renderIgnore(); renderRows(); }));
 }
 
@@ -722,7 +722,7 @@ async function scan() {
   renderRows();
   try { await scanSteps(); } finally { scanning = false; lockBtns(false); drawNav(); renderRows(); }  // 오류가 나도 단추가 잠긴 채 남지 않게
 }
-const GATHER_STOP = '설정 검사는 끝났고, 그 뒤는 멈췄습니다. 한 일, 시간 아끼기, 규칙 만들기에는 전에 모은 것이 남아 있을 수 있습니다.';
+const GATHER_STOP = '설정 검사는 끝났고, 그 뒤는 멈췄습니다. 작업 기록, 시간 분석, 규칙 관리에는 전에 모은 것이 남아 있을 수 있습니다.';
 const DIAG_STOP = '설정 검사는 끝났고, 진단서 만들기는 멈췄습니다.';   // 홈과 검사 화면이 같은 말을 하게
 async function scanSteps() {
   scanStop = false;
@@ -769,7 +769,7 @@ async function scanSteps() {
   await load();
   setFilter('all');
   $('#prog-bar').style.width = '100%';
-  $('#s-msg').textContent = `검사를 마쳤습니다(${S.plan ? fmtNow(S.plan.now) : ''}).${d && d.ok ? '' : d && d.cancelled ? ` ${why}` : ' 진단서는 만들지 못했습니다 — 까닭은 점검에 있습니다.'}`;
+  $('#s-msg').textContent = `검사를 마쳤습니다(${S.plan ? fmtNow(S.plan.now) : ''}).${d && d.ok ? '' : d && d.cancelled ? ` ${why}` : ' 진단서는 만들지 못했습니다 — 까닭은 검사 결과에 있습니다.'}`;
   $('#s-done').hidden = false;
   if ($('#scan').classList.contains('on')) go('home');   // 그사이 다른 화면을 보고 있으면 끌고 가지 않는다
   else toast2('검사가 끝났습니다');
@@ -777,12 +777,12 @@ async function scanSteps() {
 $('#scan-btn').onclick = scan;
 $('#h-stop-x').onclick = async () => { SP = await window.api.stopped('close').catch(() => SP); renderHome(); };
 $('#h-stop-b').onclick = async () => { const k = SP && SP.kind; $('#h-stop-x').click(); if (k === 'repeats') { go('repeats'); rpPlan(); } else if (k) diagPlan(k); };   // 계획만 보인다. 보내는 것은 동의한 뒤
-// 앱이 쓰는 용량
+// 저장 공간
 const mb = (n) => (n >= 1e6 ? `${nf(Math.round(n / 1e6))}MB` : '1MB 미만');
 async function renderStorage(op) {
   const r = await window.api.storage(op).catch(() => null);
   if (!r || r.busy || r.reports === undefined) { $('#sz-msg').textContent = r && r.busy ? '검사나 분석이 끝난 뒤에 다시 눌러 주세요.' : '용량을 재지 못했습니다.'; return; }
-  $('#sz-text').textContent = `모두 ${mb(r.reports + r.diags + r.cache)} — 지난 검사 ${mb(r.reports)} · 진단서 ${mb(r.diags)} · 임시 파일 ${mb(r.cache)}`;
+  $('#sz-text').textContent = `모두 ${mb(r.reports + r.diags + r.cache)} — 검사 기록 ${mb(r.reports)} · 진단서 ${mb(r.diags)} · 임시 파일 ${mb(r.cache)}`;
   $('#sz-tidy').hidden = r.extra < 1e6;
   $('#sz-none').hidden = r.extra >= 1e6;
   $('#sz-tidy').textContent = `지금 정리(${mb(r.extra)} 줄어듦)`;
@@ -819,7 +819,7 @@ let dgTimer = null;
 function renderMore() {   // 홈 "더 보기": 효과 표·추가 분석·진단서 만든 때
   const d = S.diag;
   const sm = (dgNow() || {}).summary || {};   // 옛 진단서의 결론·효과는 새 검사 옆에 두지 않는다
-  $('#h-more-diag').hidden = !S.plan && !d;   // 처음에는 개인정보와 낱말 풀이만
+  $('#h-more-diag').hidden = !S.plan && !d;   // 처음에는 개인정보와 용어 설명만
   $('#dg-one-t').hidden = !sm.one;
   $('#dg-one').textContent = sm.one || '';
   $('#dg-eff').innerHTML = (sm.eff || []).map((e) => `<div class="er"><b>${esc(e.k)}</b><span>${esc(e.v)}</span><span class="src">${esc(e.src || '')}</span>${e.d ? `<div class="muted small">${esc(e.d)}</div>` : ''}</div>`).join('');
@@ -894,7 +894,7 @@ async function diagPlan(kind, note) {
   let t = p.text.replace(/ 동의하면 --yes를 붙여 다시 실행하세요\.?/, '');
   if (p.empty) t = kind === 'measure' ? '지금은 잴 것이 없습니다 — 켜 둔 플러그인 중에 끄기를 권할 만큼 목록이 큰 것이 없습니다. 효과는 플러그인을 끄기 전에 잴 수 있습니다. 이미 끈 것을 재려면 /plugin에서 다시 켜고 재야 합니다.' : planExclude.length ? '보낼 문서를 모두 뺐습니다 — 보낼 문서를 하나 이상 체크하세요.' : '보낼 문서가 없습니다 — 내용 분석할 지시 문서·기억을 찾지 못했습니다.';
   else if (!p.claude) t = `${p.claude_error || 'claude 명령을 찾지 못했습니다'} — 그래서 지금은 실행할 수 없습니다.`;
-  $('#dg-plan-h').textContent = kind === 'measure' ? '끈 효과 실측 — 계획' : '내 문서 내용 분석 — 계획';
+  $('#dg-plan-h').textContent = kind === 'measure' ? '절감 효과 실측 — 계획' : '내 문서 내용 분석 — 계획';
   $('#dg-plan-rows').innerHTML = p.empty ? '' : planRows(kind, p);
   $('#dg-plan-t').textContent = t;
   const docs = kind === 'review' ? (p.doc_list || []).concat((p.excluded || []).map((x) => ({ path: x.path, label: x.label, chars: null, off: true }))).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) : [];   // 체크를 꺼도 줄 자리가 바뀌지 않게
@@ -926,7 +926,7 @@ function shareShow(r) {
   const li = SHARE_LAB.filter(([k]) => h[k]).map(([k, t, u]) => `<li>${esc(t)} ${nf(h[k])}${u}</li>`).join('');
   $('#share-hidden').innerHTML = li || '<li>가릴 것이 없었습니다</li>';
   $('#share-h').textContent = `진단서 공유하기 — ${r.file}`;
-  $('#share-at').textContent = r.at ? `만든 때: ${fmtNow(localStamp(r.at))}${r.stale ? ' — 지금 검사보다 오래된 진단서입니다. 보내기 전에 점검에서 "진단서 다시 만들기"를 누르세요.' : ''}` : '';
+  $('#share-at').textContent = r.at ? `만든 때: ${fmtNow(localStamp(r.at))}${r.stale ? ' — 지금 검사보다 오래된 진단서입니다. 보내기 전에 검사 결과에서 "진단서 다시 만들기"를 누르세요.' : ''}` : '';
   $('#share-at').className = r.stale ? 'note' : 'muted small';
 }
 async function openShare() {
@@ -976,7 +976,7 @@ const GN_WORD = { less: ['good', '줄었습니다'], more: ['bad', '늘었습니
 const gnBetter = () => (GN ? GN.changes.filter((c) => c.state === 'ok' && c.kind !== 'on' && c.words[c.key ? 'cause' : 'start'] === 'less') : []);
 // 플러그인을 통째로 끄고 켜는 명령(이름과 켠 곳을 아는 것만)
 const gnCmd = (c, on) => `claude plugin ${on ? 'enable' : 'disable'} ${/^[\w.@-]+$/.test(c.id) ? c.id : `'${c.id.replace(/'/g, "'\\''")}'`} --scope user`;
-const gnCmds = (c) => (c.kind === 'hook' && c.id ? `<details><summary>플러그인을 통째로 끄려면</summary><p class="muted">이 플러그인의 skill과 다른 기능도 함께 꺼집니다. 터미널에서 실행하세요. 앱이 대신 실행하지 않습니다.</p>${[[0, '끄기'], [1, '되돌리기']].map(([on, t]) => `<div class="gcmd"><code>${esc(gnCmd(c, on))}</code><button class="btn g" data-op="cmd" data-on="${on}">${t} 명령 복사</button></div>`).join('')}</details>` : '');
+const gnCmds = (c) => (c.kind === 'hook' && c.id ? `<details><summary>플러그인 전체 끄기</summary><p class="muted">이 플러그인의 skill과 다른 기능도 함께 꺼집니다. 터미널에서 실행하세요. 앱이 대신 실행하지 않습니다.</p>${[[0, '끄기'], [1, '되돌리기']].map(([on, t]) => `<div class="gcmd"><code>${esc(gnCmd(c, on))}</code><button class="btn g" data-op="cmd" data-on="${on}">${t} 명령 복사</button></div>`).join('')}</details>` : '');
 const gnTok = (n) => (n >= 1e4 ? `${(n / 1e4).toFixed(1)}만 토큰` : `${nf(n)} 토큰`);   // 앞뒤 차이가 반올림에 묻히지 않게
 const gnRate = (m) => (m === null || m === undefined ? '모름' : `${nf(m)}분`);
 const gnChange = (c) => (c.edit ? `내 설정에 넣은 “${c.name}” 훅을 ${c.edit === 'off' ? '뺌' : '고침'}` : c.auto ? '규칙 넣음: 오래 걸리는 명령은 뒤에서 돌리기' : c.kind === 'off' ? `${c.name} 플러그인 끔` : c.kind === 'on' ? `${c.name} 플러그인 켬` : gnName(c.key.startsWith('hook|') ? { kind: 'hook', owner: c.name } : { kind: c.key.split('|')[0], title: c.name }));
@@ -1001,7 +1001,7 @@ function gnCard(c) {
   const say = c.state === 'wait' ? `아직 견주기 이릅니다. 바꾼 다음 날부터 Claude와 ${gnMin(c.left)}쯤 더 일하고 다시 검사하면 앞뒤를 보여 드립니다.`
     : c.state === 'no_before' ? '바꾸기 전 2주의 기록이 모자라 견줄 수 없습니다.' : c.state === 'no_after' ? '바꾼 뒤 2주 동안 일한 시간이 모자라 견줄 수 없습니다.'
       : `바꾼 날의 앞뒤 2주를 견줬습니다(일한 시간 ${gnMin(c.before.act)}, ${gnMin(c.after.act)}). 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.`;
-  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}<div class="st">${esc(say + gnOld(c))}${c.others ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto ? '<div class="row"><button class="btn g" data-op="unmark">표시 지우기</button></div>' : ''}</article>`;
+  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}<div class="st">${esc(say + gnOld(c))}${c.others ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto ? '<div class="row"><button class="btn g" data-op="unmark">표시 삭제</button></div>' : ''}</article>`;
 }
 function renderGains() {
   const cs = gnOpen();
@@ -1014,8 +1014,8 @@ function renderGains() {
   }
   top.innerHTML = oldNote(GN && GN.at) + top.innerHTML;
   $('#gn-list').innerHTML = cs.map((c, i) => `<article class="rp" data-key="${esc(c.key)}"><h3>${esc(gnName(c))}<span class="muted">최대 ${gnMin(c.x)} 아낌</span></h3><p>${esc(gnWhy(c))}</p><p class="muted">${esc(gnLose(c))}</p>${gnCmds(c)}`
-    + (c.marked ? `<div class="st">${esc(gnDay(c.marked))}에 바꿨다고 표시했습니다. 위 “이미 줄인 것”에서 앞뒤를 견줍니다.</div>` : '')
-    + `<div class="row"><button class="btn${i || c.marked ? ' g' : ''}" data-op="ask">Claude Code로 줄이기</button>${c.marked ? '' : '<button class="btn g" data-op="mark">바꿨습니다(앞뒤 견주기)</button>'}<button class="btn g" data-op="keep">그대로 두기</button></div></article>`).join('');
+    + (c.marked ? `<div class="st">${esc(gnDay(c.marked))}에 바꿨다고 표시했습니다. 위 “변경 내역”에서 앞뒤를 견줍니다.</div>` : '')
+    + `<div class="row"><button class="btn${i || c.marked ? ' g' : ''}" data-op="ask">Claude Code로 줄이기</button>${c.marked ? '' : '<button class="btn g" data-op="mark">변경 완료</button>'}<button class="btn g" data-op="keep">그대로 두기</button></div></article>`).join('');
   const rest = GN ? GN.causes.filter((c) => !c.keep && !cs.includes(c) && !c.off && !c.ruled && !c.done && c.s >= GN_NONE) : [];
   $('#gn-small').hidden = !rest.length;
   $('#gn-small').textContent = rest.length ? `작거나 여기서 바꿀 수 없는 것: ${rest.map((c) => `${gnName(c)} ${gnMin(c.s)}`).join(' · ')}` : '';
@@ -1031,8 +1031,8 @@ function renderGains() {
   $('#gn-after').hidden = !GN && !rules.length;
   const quiet = ch.filter((c) => c.kind === 'off' && c.state !== 'ok');      // 끈 것 가운데 아직 견줄 것이 없는 것은 한 칸에
   const rest2 = quiet.filter((c) => !gone.some((x) => x.change === c));
-  $('#gn-changes').innerHTML = ch.filter((c) => !quiet.includes(c)).map(gnCard).join('') + (rest2.length ? `<article class="rp"><h3>그 밖에 끈 플러그인 ${nf(rest2.length)}개</h3><p>${rest2.map((c) => `${esc(c.name)} <span class="muted">${esc(gnDay(c.day))}</span>`).join(' · ')}</p><div class="st">시간을 잃게 하던 것은 아닙니다. ${esc(goneState(rest2[0]).replace('정말 줄었는지는', '열 때 읽는 양이 줄었는지는'))}</div></article>` : '') + (rules.length ? `<article class="rp"><h3>규칙 ${nf(rules.length)}개를 넣음</h3><div class="st${again ? ' bad' : ''}">${again ? `그중 ${nf(again)}개는 넣은 뒤에도 다시 말했습니다.` : '같은 말을 또 하지 않아도 되게 넣은 것입니다.'}</div><div class="row"><button class="btn g" data-op="rules">규칙 만들기 보기</button></div></article>` : '')
-    || (gone.length ? '' : '<div class="note">아직 바꾼 것이 없습니다. 아래에서 하나를 바꾼 뒤 <b>바꿨습니다</b>를 누르거나 플러그인을 끄고 다시 검사하면, 바꾼 날의 앞뒤를 견줘 드립니다.</div>');
+  $('#gn-changes').innerHTML = ch.filter((c) => !quiet.includes(c)).map(gnCard).join('') + (rest2.length ? `<article class="rp"><h3>기타 꺼진 플러그인 ${nf(rest2.length)}개</h3><p>${rest2.map((c) => `${esc(c.name)} <span class="muted">${esc(gnDay(c.day))}</span>`).join(' · ')}</p><div class="st">시간을 잃게 하던 것은 아닙니다. ${esc(goneState(rest2[0]).replace('정말 줄었는지는', '열 때 읽는 양이 줄었는지는'))}</div></article>` : '') + (rules.length ? `<article class="rp"><h3>적용한 규칙 ${nf(rules.length)}개</h3><div class="st${again ? ' bad' : ''}">${again ? `그중 ${nf(again)}개는 넣은 뒤에도 다시 말했습니다.` : '같은 말을 또 하지 않아도 되게 넣은 것입니다.'}</div><div class="row"><button class="btn g" data-op="rules">규칙 관리 보기</button></div></article>` : '')
+    || (gone.length ? '' : '<div class="note">아직 바꾼 것이 없습니다. 아래에서 하나를 바꾼 뒤 <b>변경 완료</b>를 누르거나 플러그인을 끄고 다시 검사하면, 바꾼 날의 앞뒤를 견줘 드립니다.</div>');
 }
 async function gnCall(op, arg, done) {
   lockBtns(true);
@@ -1085,13 +1085,14 @@ function renderHomeWork() {
   const tk = !w && f ? [wkWeek('this'), wkWeek('last')].find((x) => x && x.talks.length) : null;   // 커밋 없이 일하는 사람에게도 길을 알린다
   $('#h-wk').hidden = !w && !tk;
   $('#h-wk').innerHTML = w ? lineHtml('✓', 'ok', { t: `${w.id === 'this' ? '이번 주' : '지난주'} ${wkHead(w)}`, why: `${w.projects.filter((p) => p.done.length || p.rel.length).map((p) => p.name).slice(0, 3).join(', ')} · 주간 보고에 붙여 넣을 글로 만들어 두었습니다` }, `<span class="two"><button class="btn g" data-wkcopy="${w.id}">글 복사</button><button class="btn g" data-wk="${w.id}">보기</button></span>`)
-    : tk ? lineHtml('✓', '', { t: `${tk.id === 'this' ? '이번 주' : '지난주'} 커밋 없이 한 일 ${nf(tk.talks.length)}건`, why: '끝낸 것을 고르면 주간 보고에 붙여 넣을 글이 됩니다' }, `<button class="btn g" data-wk="${tk.id}">고르기</button>`) : '';
+    : tk ? lineHtml('✓', '', { t: `${tk.id === 'this' ? '이번 주' : '지난주'} 커밋 없는 작업 ${nf(tk.talks.length)}건`, why: '끝낸 것을 고르면 주간 보고에 붙여 넣을 글이 됩니다' }, `<button class="btn g" data-wk="${tk.id}">고르기</button>`) : '';
 }
 $('#h-wk').addEventListener('click', async (e) => { const c = e.target.closest('[data-wkcopy]'); if (c) { flash(c, await window.api.copy(wkText(wkWeek(c.dataset.wkcopy))).catch(() => false)); return; } const b = e.target.closest('[data-wk]'); if (b) { wkId = b.dataset.wk; renderWork(); go('work'); } });
-const wkTitle = (w) => `${wkSpan(w)} 한 일`;
+const wkTitle = (w) => `${wkSpan(w)} 작업 기록`;
 function wkText(w) {   // 고친 글이 있으면 그 글, 없으면 고른 일로 새로 만든 글
   const st = wkSt(w);
   if (st.text === null) return WKM.build(wkTitle(w), WKM.items(w).filter((x) => WKM.on(st, x)));
+  if (st.text.includes('[그 밖에 한 일]')) st.text = st.text.replace('[그 밖에 한 일]', `[${WKM.ETC}]`);   // 0.18.1까지 쓰던 묶음 이름
   if (st.head && st.head !== wkTitle(w) && st.text.startsWith(`${st.head}\n`)) st.text = wkTitle(w) + st.text.slice(st.head.length);   // 하루가 지나면 날짜만 바꾼다
   st.head = wkTitle(w);
   return st.text;
@@ -1125,27 +1126,27 @@ const wkPicks = (xs, st, more) => { const li = (a) => `<ul class="pick">${a.map(
 function renderWork() {
   const w = wkWeek();
   $$('#wk-tabs button').forEach((b) => { const on = b.dataset.w === wkId; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-  $('#wk-again').textContent = WK ? '다시 모으기' : '모으기';
+  $('#wk-again').textContent = WK ? '새로고침' : '작업 수집';
   if (!w) {
-    $('#wk-top').innerHTML = '<div class="note">아직 모은 것이 없습니다. <b>모으기</b>를 누르면 이 PC 안에서 모읍니다.</div>';
+    $('#wk-top').innerHTML = '<div class="note">아직 모은 것이 없습니다. <b>작업 수집</b>을 누르면 이 PC 안에서 모읍니다.</div>';
     $('#wk-list').innerHTML = ''; $('#wk-out').hidden = true; $('#wk-pick').hidden = true;
     return;
   }
   const none = !w.projects.length && !w.talks.length;
   const all = WKM.items(w), st = wkSt(w);
   const etc = w.act - w.projects.reduce((a, p) => a + p.act, 0) - w.talks.reduce((a, x) => a + x.act - (x.dup || 0), 0);   // 어느 칸에도 안 들어간 시간
-  $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}${etc >= GN_NONE && etc < w.act ? `(그중 ${gnMin(etc)}은 5분이 안 되는 대화이거나 끝낸 일이 없는 곳이라 아래에 나오지 않습니다)` : ''}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “다시 모으기”를 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
+  $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}${etc >= GN_NONE && etc < w.act ? `(그중 ${gnMin(etc)}은 5분이 안 되는 대화이거나 끝낸 일이 없는 곳이라 아래에 나오지 않습니다)` : ''}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “새로고침”을 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
   $('#wk-list').innerHTML = w.projects.map((p) => `<article class="rp wk"><h3>${esc(p.name)}<span class="muted">${p.done.length ? `끝낸 일 ${nf(p.done.length)}건` : '끝낸 일 없음'}${p.act >= GN_NONE ? ` · ${gnMin(p.act)}` : ''}</span></h3>`
     + (p.done.length ? wkPicks(all.filter((x) => x.key === p.key && x.rel === undefined), st, (x) => ` · ${gnDay(x.day)}`) : '')
     + (p.rel.length ? `<div class="st">내보낸 버전: ${esc(p.rel.slice().reverse().join(', '))}</div>` : '')
     + (p.doing.length ? `<details><summary>기본 브랜치에 없는 커밋 ${nf(p.doing.length)}개</summary><p class="muted">하는 중이거나, 다른 커밋으로 합쳤거나, 쓰지 않기로 한 것입니다. 보고 글에는 넣지 않습니다.</p>${wkUl(p.doing.map((x) => x.t), '커밋')}</details>` : '')
     + (p.done.length || p.rel.length ? wkBox(p.key, all.filter((x) => x.key === p.key), st) : '') + '</article>').join('')
-    + (w.talks.length ? `<article class="rp wk"><h3>커밋 없이 한 일<span class="muted">끝냈는지 확인하세요</span></h3><p class="muted small">끝낸 일인지는 앱이 알 수 없어 고르신 것만 글에 넣습니다. “ ”로 묶은 것은 제목이 없는 대화에서 처음 시키신 말입니다.</p>${wkPicks(all.filter((x) => x.opt), st, (x) => `${x.repo ? ` · ${x.repo}` : ''} · ${gnMin(x.act)}`)}${wkBox('talks', all.filter((x) => x.opt), st)}</article>` : '');
+    + (w.talks.length ? `<article class="rp wk"><h3>커밋 없는 작업<span class="muted">끝냈는지 확인하세요</span></h3><p class="muted small">끝낸 일인지는 앱이 알 수 없어 고르신 것만 글에 넣습니다. “ ”로 묶은 것은 제목이 없는 대화에서 처음 시키신 말입니다.</p>${wkPicks(all.filter((x) => x.opt), st, (x) => `${x.repo ? ` · ${x.repo}` : ''} · ${gnMin(x.act)}`)}${wkBox('talks', all.filter((x) => x.opt), st)}</article>` : '');
   wkDraw(w);
   $('#wk-out').hidden = none;
   $('#wk-pick').hidden = none;
   const picked = all.filter((x) => WKM.on(st, x)).length;
-  $('#wk-pick-t').textContent = `넣을 일 고르기(${nf(all.length)}개 중 ${nf(picked)}개 넣음)`;
+  $('#wk-pick-t').textContent = `작업 선택(${nf(all.length)}개 중 ${nf(picked)}개 선택)`;
   if (!picked) $('#wk-pick').open = true;   // 아직 고른 것이 없으면 글보다 목록이 필요하다
 }
 $('#wk-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-w]'); if (b) { wkId = b.dataset.w; $('#wk-msg').textContent = ''; renderWork(); } });
@@ -1212,9 +1213,9 @@ const rpNoLike = (g) => (g.like && g.like.gone ? '비슷하던 규칙 줄이 바
 const rpState = (g) => (rpLike(g) ? ['', '또 넣기보다 지금 줄을 이 문장으로 바꾸는 편이 낫습니다. 규칙을 넣기 전에 한 말뿐이라면 그대로 두셔도 됩니다.']
   : !g.added ? ['', `${rpNoLike(g)} 넣을 곳: ${rpWhere(g)}`]
   : g.after ? ['bad', `규칙을 넣은 뒤에도 ${nf(g.after)}번 다시 말했습니다. 규칙을 더 분명하게 고치거나 훅으로 막는 것을 생각해 보세요.`]
-    : g.near && !g.checked ? ['', '문장을 조금 다듬어 넣은 것으로 봤습니다. 며칠 쓴 뒤 새로 친 말을 묶어 보면 지켜지는지 알 수 있습니다.']
+    : g.near && !g.checked ? ['', '문장을 조금 다듬어 넣은 것으로 봤습니다. 며칠 쓴 뒤 새 요청을 분석하면 지켜지는지 알 수 있습니다.']
     : g.checked ? ['good', `규칙을 넣은 뒤 친 말 ${nf(g.checked)}개에서는 다시 나오지 않았습니다.`]
-      : ['', '규칙을 넣었습니다. 며칠 쓴 뒤 새로 친 말을 묶어 보면 지켜지는지 알 수 있습니다.']);
+      : ['', '규칙을 넣었습니다. 며칠 쓴 뒤 새 요청을 분석하면 지켜지는지 알 수 있습니다.']);
 const rpReach = (g) => (g.only === null ? '모든 프로젝트에 적용' : Array.isArray(g.only) && g.only.length ? `${g.only.join(', ')}에서만 적용` : '');   // 옛 자료에는 없다
 const rpDay = (iso) => fmtNow(localStamp(iso)).split(' ').slice(0, 2).join(' ');
 const rpQuote = (a) => `<blockquote>${esc(a.text)} <span class="muted small">${esc(rpDay(a.at))} · ${esc(a.project)}</span></blockquote>`;
@@ -1227,7 +1228,7 @@ function renderRepeats() {
     top.innerHTML = `<div class="note"><b>최근 친 말 ${nf(RP.asks)}개 가운데 다시 시킨 말처럼 보이는 것이 ${nf(h.length)}개입니다.</b><br>낱말로 찾은 어림이라 빠지거나 잘못 든 것이 있습니다. 뜻이 같은 것끼리 정확히 묶고 규칙으로 만들려면 친 말을 Claude에게 한 번 보내야 합니다.</div>`
       + h.slice(0, 3).map(rpQuote).join('') + (h.length > 3 ? `<details><summary>나머지 ${nf(h.length - 3)}개 보기</summary>${h.slice(3).map(rpQuote).join('')}</details>` : '');
   } else {
-    top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지${gs.length > rpOpen().length ? `, 그중 ${nf(gs.length - rpOpen().length)}가지는 규칙으로 넣음` : ''}</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 묶음${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
+    top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지${gs.length > rpOpen().length ? `, 그중 ${nf(gs.length - rpOpen().length)}가지는 규칙으로 넣음` : ''}</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 분석함${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
   }
   top.innerHTML = oldNote(RP && RP.made) + top.innerHTML;
   const todo = gs.filter((g) => !g.added || g.after), fresh = gs.filter((g) => !g.added), kept = gs.filter((g) => g.added && !g.after), sel = rpChosen();
@@ -1238,9 +1239,9 @@ function renderRepeats() {
     const k = rpLike(g);
     const said = g.said.slice().reverse();
     const rule = `<div class="rule">${esc(g.near ? g.near.text : g.rule)}${g.near ? ` <span class="muted small">${esc(rpSpot(g.near))}</span>` : ''}</div>`, st = `<div class="st ${cls}">${esc(txt)}</div>`;
-    const btns = `<div class="row">${g.after ? '<button class="btn" data-op="ask">Claude Code로 넣기</button>' : ''}<button class="btn g" data-op="rule">규칙만 복사</button>${g.file || k ? '<button class="btn g" data-op="file">규칙 파일 열기</button>' : ''}${k || g.near ? '<button class="btn g" data-op="unlike">이 규칙이 아님</button>' : g.unliked && !g.added ? '<button class="btn g" data-op="like">비슷한 규칙 다시 보기</button>' : ''}<button class="btn g" data-op="hide">숨기기</button></div>`;
+    const btns = `<div class="row">${g.after ? '<button class="btn" data-op="ask">Claude Code로 넣기</button>' : ''}<button class="btn g" data-op="rule">규칙만 복사</button>${g.file || k ? '<button class="btn g" data-op="file">규칙 파일 열기</button>' : ''}${k || g.near ? '<button class="btn g" data-op="unlike">다른 규칙으로 표시</button>' : g.unliked && !g.added ? '<button class="btn g" data-op="like">비슷한 규칙 다시 보기</button>' : ''}<button class="btn g" data-op="hide">숨기기</button></div>`;
     const n = `<span class="muted">${nf(g.n)}번${g.added && rpReach(g) ? ` · ${esc(rpReach(g))}` : ''}</span>`;
-    if (g.added && !g.after) return `<article class="rp" data-key="${esc(g.key)}"><h3>${esc(g.title)}${n}</h3>${st}<details><summary>넣은 규칙과 친 말 보기</summary>${rule}${said.map(rpQuote).join('')}${btns}</details></article>`;
+    if (g.added && !g.after) return `<article class="rp" data-key="${esc(g.key)}"><h3>${esc(g.title)}${n}</h3>${st}<details><summary>규칙·요청 내용 보기</summary>${rule}${said.map(rpQuote).join('')}${btns}</details></article>`;
     return `<article class="rp" data-key="${esc(g.key)}"><h3>${g.added ? esc(g.title) : `<label><input type="checkbox" data-pick${rpOn(g) ? ' checked' : ''}> ${esc(g.title)}</label>`}${n}</h3>${said.slice(0, 2).map(rpQuote).join('')}`
       + (said.length > 2 ? `<details><summary>나머지 ${nf(said.length - 2)}개 보기</summary>${said.slice(2).map(rpQuote).join('')}</details>` : '')
       + (k ? `<div class="like"><b>비슷한 규칙이 이미 있습니다</b> <span class="muted small">${esc(rpSpot(k))}</span><blockquote>${esc(k.text)}</blockquote></div><p class="small">이렇게 더 분명하게 바꿔 보세요</p>` : '')
@@ -1248,12 +1249,12 @@ function renderRepeats() {
   };
   $('#rp-list').innerHTML = todo.map(card).join('')
     + (fresh.length ? `<div id="rp-bar"><span>${sel.length ? `<b>${nf(sel.length)}개 고름.</b> 넣기 전에 바뀔 내용을 Claude Code가 먼저 보여 줍니다.` : '넣을 규칙을 위에서 체크하세요.'}</span><button class="btn g" data-all="${sel.length < fresh.length ? 1 : 0}">${sel.length < fresh.length ? '모두 고르기' : '모두 풀기'}</button><button class="btn" id="rp-put"${sel.length ? '' : ' disabled'}>${sel.length === 1 && rpLike(sel[0]) ? 'Claude Code로 바꾸기' : sel.length ? `고른 규칙 ${nf(sel.length)}개 Claude Code로 넣기` : 'Claude Code로 넣기'}</button></div>` : '')
-    + (kept.length ? `<h3>넣은 규칙 ${nf(kept.length)}개</h3>${kept.map(card).join('')}` : '');
+    + (kept.length ? `<h3>적용한 규칙 ${nf(kept.length)}개</h3>${kept.map(card).join('')}` : '');
   const hid = RP ? RP.groups.filter((g) => g.hidden) : [];
   $('#rp-hidden').hidden = !hid.length;
   $('#rp-hidden-list').innerHTML = hid.map((g) => `<li>${esc(g.title)} <button class="btn g" data-key="${esc(g.key)}">되돌리기</button></li>`).join('');
-  $('#rp-plan').hidden = !RP || !RP.new;
-  $('#rp-plan').textContent = RP && RP.at ? '새로 친 말도 묶기(보낼 것 먼저 확인)' : '묶어 보기(보낼 것 먼저 확인)';
+  $('#rp-plan').hidden = $('#rp-first').hidden = !RP || !RP.new;
+  $('#rp-plan').textContent = RP && RP.at ? '새 요청 분석하기' : '분석하기';
 }
 async function rpCall(op, arg, msg) {
   rpBusy = true; lockBtns(true);
@@ -1328,7 +1329,7 @@ $('#rp-list').addEventListener('click', async (e) => {
   if (!b) return;
   const g = RP.groups.find((x) => x.key === b.closest('.rp').dataset.key);
   const op = b.dataset.op;
-  if (op === 'hide') { const r = await rpCall('hide', g.key); $('#rp-msg').textContent = r.ok ? '숨겼습니다. 아래 "숨긴 것"에서 되돌릴 수 있습니다.' : rpFail(r); rpTake(r); return; }
+  if (op === 'hide') { const r = await rpCall('hide', g.key); $('#rp-msg').textContent = r.ok ? '숨겼습니다. 아래 "숨김 항목"에서 되돌릴 수 있습니다.' : rpFail(r); rpTake(r); return; }
   if (op === 'unlike' || op === 'like') { const r = await rpCall(op, g.key); $('#rp-msg').textContent = !r.ok ? rpFail(r) : op === 'unlike' ? '비슷한 규칙에서 뺐습니다.' : '되돌렸습니다.'; rpTake(r); return; }
   if (op === 'file') { const x = await window.api.openPath(g.file || g.like.file); if (!x.ok) $('#rp-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); return; }
   if (op === 'ask') { await clOpen({ text: rpAsk(g), cwd: (g.scope === 'project' && placeOf(((g.said || [])[0] || {}).project)) || S.home }); $('#rp-msg').textContent = '넣거나 바꾼 뒤 다시 검사하면 지켜지는지 세기 시작합니다.'; return; }

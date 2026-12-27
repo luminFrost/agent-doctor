@@ -1,6 +1,6 @@
 // 주간 보고 글: 일마다 넣고 빼기, 사람이 고친 글 지키기. PC에 닿지 않는 순수 계산만 둔다(화면 app.js와 시험이 함께 쓴다).
 (function (root) {
-  const ETC = '그 밖에 한 일';
+  const ETC = '기타 작업';
   const REL = '- 내보낸 버전: ';
   // 한 주의 일을 글의 차례(먼저 한 것부터)로. id는 다시 모아도 같다
   function items(w) {
@@ -51,7 +51,7 @@
     return { text: ls.join('\n').replace(/\s+$/, ''), ok: true };
   }
   const build = (head, xs) => (xs.length ? xs.reduce(put, head) : '');
-  // 글에 넣을 것인가. 끝낸 일은 빼지 않았으면, 커밋 없이 한 일은 사람이 골랐으면(예전 버전에서 고친 글에 이미 든 것도)
+  // 글에 넣을 것인가. 끝낸 일은 빼지 않았으면, 커밋 없는 작업은 사람이 골랐으면(예전 버전에서 고친 글에 이미 든 것도)
   const on = (st, x) => (x.opt ? st.on.includes(x.id) || (st.seen.includes(x.id) && !st.out.includes(x.id)) : !st.out.includes(x.id));
-  root.week = { items, on, put, cut, build };
+  root.week = { ETC, items, on, put, cut, build };
 }(typeof module !== 'undefined' && module.exports ? module.exports : window));

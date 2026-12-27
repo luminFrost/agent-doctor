@@ -1266,7 +1266,7 @@ def _swap(text, a, b):
 
 
 def hints_html(hs):
-    h = '<div class="gsec"><h3>' + ('혹시 이것인가요?' if any(x['to'] for x in hs) else '언제 없어졌나요?') + '</h3>'
+    h = '<div class="gsec"><h3>' + ('추정 파일' if any(x['to'] for x in hs) else '삭제 시점') + '</h3>'
     for x in hs:
         h += f'<p><code>{E(x["name"])}</code>' + (f' → <code>{E(x["to"])}</code>' if x['to'] else '') + f'<br><span class="gnote">{E(x["why"])}' + ('' if x['to'] else '. 없앤 것이면 그 안내를 지우세요') + '</span></p>'
     for x in hs:
@@ -1487,27 +1487,27 @@ OFFICIAL = {'plugin': ('/skill-doctor', '남은 대화 기록보다 더 오래�
 def guide_html(r):
     c, sev = SEV_NAME[r['g']]
     h = f'<span class="gbadge {c}">{sev}</span><h1 class="gt">{E(r["title"])}</h1><div class="gmeta">{E(r["where_short"])} · <code>{E(r["k"])}</code></div>'
-    h += f'<div class="gbtns gask"><button class="gcopy p" data-copy="{E(r["ask"])}">Claude에게 맡길 말 복사</button></div><p class="gnote">이 항목 하나만 맡기는 글입니다. Claude Code에 붙여 넣으면 바뀔 내용을 먼저 보여 주고, 좋다고 하면 고칩니다.</p><details class="gnote"><summary>맡길 말 보기</summary><div class="gcode"><div class="cl">{E(r["ask"])}</div></div></details>'
-    h += f'<div class="gsec"><h3>무엇이 문제인가요?</h3><p>{E(r["problem"])}</p></div>'
+    h += f'<div class="gbtns gask"><button class="gcopy p" data-copy="{E(r["ask"])}">Claude에게 맡길 말 복사</button></div><p class="gnote">이 항목 하나만 맡기는 글입니다. Claude Code에 붙여 넣으면 바뀔 내용을 먼저 보여 주고, 좋다고 하면 고칩니다.</p><details class="gnote"><summary>요청 내용</summary><div class="gcode"><div class="cl">{E(r["ask"])}</div></div></details>'
+    h += f'<div class="gsec"><h3>문제</h3><p>{E(r["problem"])}</p></div>'
     if r['where_html']:
-        h += f'<div class="gsec"><h3>어디에 있나요?</h3><div class="gcode">{r["where_html"]}</div>' + ('<p class="gnote">노란 부분이 문제인 곳입니다.</p>' if '<mark>' in r["where_html"] else '') + '</div>'
+        h += f'<div class="gsec"><h3>위치</h3><div class="gcode">{r["where_html"]}</div>' + ('<p class="gnote">노란 부분이 문제인 곳입니다.</p>' if '<mark>' in r["where_html"] else '') + '</div>'
     if r.get('hints'):
         h += hints_html(r['hints'])
     if r['checks']:
-        h += '<div class="gsec"><h3>직접 확인하기</h3><p class="gnote">터미널에 붙여 넣어 실행하면 내용을 볼 수 있습니다. 파일은 바뀌지 않습니다.</p>' + ''.join(
+        h += '<div class="gsec"><h3>확인 방법</h3><p class="gnote">터미널에 붙여 넣어 실행하면 내용을 볼 수 있습니다. 파일은 바뀌지 않습니다.</p>' + ''.join(
             f'<div class="gcmd"><code>{E(x["cmd"])}</code><button class="gcopy" data-copy="{E(x["cmd"])}">복사</button></div><p class="gnote">↑ {E(x["desc"])}</p>' for x in r['checks'])
         if r.get('path'):
             h += f'<div class="gbtns app-only"><button class="gopen" data-path="{E(r["path"])}">파일 열기</button><button class="gfinder" data-path="{E(r["path"])}">Finder에서 보기</button></div>'
         h += '</div>'
-    h += '<div class="gsec"><h3>이렇게 고치세요</h3><ol>' + ''.join(f'<li>{E(s)}</li>' for s in r['steps']) + '</ol>'
+    h += '<div class="gsec"><h3>해결 방법</h3><ol>' + ''.join(f'<li>{E(s)}</li>' for s in r['steps']) + '</ol>'
     h += ''.join(f'<div class="gcmd"><code>{E(x["cmd"])}</code><button class="gcopy" data-copy="{E(x["cmd"])}">복사</button></div><p class="gnote">↑ {E(x["desc"])}</p>' for x in r.get('cmds') or [])
     if r.get('ba'):
         h += f'<div class="gba"><div><div class="gh bad">고치기 전</div><div class="gcode"><div class="cl">{E(r["ba"][0])}</div></div></div><div><div class="gh good">고친 뒤</div><div class="gcode"><div class="cl">{E(r["ba"][1])}</div></div></div></div>'
     h += '</div>'
     of = r.get('official')
     if of:
-        h += f'<div class="gsec"><h3>Claude Code의 {E(of[0])}로도 볼 수 있습니다</h3><p>{E(of[1])}. {"Claude에게 시키는 일이라 사용량이 듭니다." if of[2] else "사용량은 들지 않습니다."}</p><div class="gcmd"><code>{E(of[0])}</code><button class="gcopy" data-copy="{E(of[0])}">복사</button></div></div>'
-    h += f'<div class="gsec ok"><h3>그대로 둬도 되는 경우</h3><p>{E(r["keep"])}</p><div class="gbtns app-only"><button class="gignore">다음 검사부터 이 항목 보지 않기</button></div></div>'
+        h += f'<div class="gsec"><h3>관련 명령: {E(of[0])}</h3><p>{E(of[1])}. {"Claude에게 시키는 일이라 사용량이 듭니다." if of[2] else "사용량은 들지 않습니다."}</p><div class="gcmd"><code>{E(of[0])}</code><button class="gcopy" data-copy="{E(of[0])}">복사</button></div></div>'
+    h += f'<div class="gsec ok"><h3>예외 상황</h3><p class="gnote">아래에 해당하면 그대로 둬도 됩니다.</p><p>{E(r["keep"])}</p><div class="gbtns app-only"><button class="gignore">다음 검사부터 이 항목 보지 않기</button></div></div>'
     h += f'<p class="gnote">더 알아보기: <a href="{E(r["doc"][0])}">{E(r["doc"][1])}</a></p>'
     return h
 
@@ -1672,7 +1672,7 @@ def ai_report_md(meta, rows, scope='act', big=None):
 
 
 def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
-    """해결 계획의 줄: 묶음·무엇·할 일·정하는 기준·내용(실제 문장)·바뀌는 줄·아끼는 양·얼마나 확실한가"""
+    """해결 계획의 줄: 묶음·무엇·할 일·판단 기준·내용(실제 문장)·바뀌는 줄·절감량·확실한 정도"""
     S = sum(p['sessions'] for p in P.values())
     sh = lambda p: p.replace(HOME, '~')
     byf = {sh(f['path']): f for f in files}
@@ -1774,7 +1774,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             k = sh(f['path'])
             add(2, k, label(k), f"{f['lines']}줄 중 {mx}줄 뒤 {f['lines'] - mx}줄을 다른 문서로 옮기세요",
                 '아래 절 가운데 늘 지켜야 할 것만 남기고, 특정 파일·작업에만 필요한 절은 docs 문서나 .claude/rules(paths 지정)로 옮기세요.', _outline(f, mx),
-                n=f['lines'] - mx, ch=f['chars'] - keep, s=sess(f), sure='확실함', sure_why='줄 수를 센 값' + ('' if sess(f) is not None else ' · 대화 기록이 없어 아끼는 양은 모름'), ev=ev_txt[f.get('evidence', 'ok')],
+                n=f['lines'] - mx, ch=f['chars'] - keep, s=sess(f), sure='확실함', sure_why='줄 수를 센 값' + ('' if sess(f) is not None else ' · 대화 기록이 없어 절감량은 모름'), ev=ev_txt[f.get('evidence', 'ok')],
                 gx=dict(kind='long', path=f['path'], lines=f['lines'], chars=f['chars'], mx=mx, outline=_outline(f, mx)))
     hist = defaultdict(list)
     for x in F:
@@ -1843,7 +1843,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
     for r in rows:
         r['tok'] = r['ch'] * (r['s'] or 0) / cpt
         r['todo_line'] = f"[{r['name']}] {r['todo']} ({r['k']})"
-        # 번호 = 종류 | 위치 | 무엇에 대한 것인지(데이터). 안내 문구·판정 등급·줄 번호는 넣지 않는다 — 고쳐도 사용자의 "보지 않기"(숨긴 항목)가 유지되게. 바꾸면 tests/expected_ids.txt가 실패한다
+        # 번호 = 종류 | 위치 | 무엇에 대한 것인지(데이터). 안내 문구·판정 등급·줄 번호는 넣지 않는다 — 고쳐도 사용자의 "보지 않기"(숨김 항목)가 유지되게. 바꾸면 tests/expected_ids.txt가 실패한다
         gx_ = r.get('gx') or {}
         kd = gx_.get('kind', '')
         what = {'hook': lambda: '|'.join(sorted(os.path.basename(x) for x in gx_.get('scripts', []))),
@@ -1908,24 +1908,24 @@ def render_fixplan(out, rows, S, groups, cpt, now, page, days=30):
             more = f'<details><summary>나머지 보기</summary>{rest[0]}</details>' if rest and rest[0].strip() else ''
             trs += (f'<tr><td><input type="checkbox" class="pick" data-lines="{r["n"]}" data-save="{r["tok"]:.0f}" data-unknown="{1 if (r["s"] is None and r["ch"]) else 0}" data-todo="{E(r["todo_line"])}"></td>'
                     f'<td><b>{E(r["name"])}</b><div class="cap">{E(r["k"])}</div></td>'
-                    f'<td>{E(r["todo"])}<div class="how">정하는 기준: {E(r["how"])}</div><div class="show">{prev}{more}</div></td>'
+                    f'<td>{E(r["todo"])}<div class="how">판단 기준: {E(r["how"])}</div><div class="show">{prev}{more}</div></td>'
                     f'<td class="n">{r["n"] or "—"}</td><td class="n">{save}</td><td><b>{E(r["sure"])}</b><div class="cap">{E(r["sure_why"])}</div></td></tr>')
-        body += f'<table><tr><th>고침</th><th>무엇</th><th>할 일 · 정하는 기준 · 실제 내용</th><th>바뀌는 줄</th><th>아끼는 양({days}일)</th><th>얼마나 확실한가</th></tr>{trs}</table>' + ('<p class="cap">화면에는 300개까지.</p>' if len(rs) > 300 else '')
+        body += f'<table><tr><th>고침</th><th>항목</th><th>조치 · 판단 기준 · 실제 내용</th><th>바뀌는 줄</th><th>절감량({days}일)</th><th>확실한 정도</th></tr>{trs}</table>' + ('<p class="cap">화면에는 300개까지.</p>' if len(rs) > 300 else '')
     css = ('<style>.n{text-align:right;white-space:nowrap}.w{color:#b26b00;font-weight:600}.how{margin:4px 0;padding:4px 8px;border-left:3px solid var(--series-1);font-size:12px}'
            '.show{margin-top:4px}.ln{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all}.ln .no{color:var(--text-secondary);margin-right:6px}.ln.del{text-decoration:line-through;text-decoration-color:#c0392b}.ln.hit{background:#fff3c4}'
            '.outline b{display:block;margin-top:4px;font-size:12px}.pick{width:18px;height:18px}'
            '.panel{position:sticky;top:0;z-index:5;background:var(--surface-1);border:2px solid var(--series-1);border-radius:10px;padding:10px 14px;margin:10px 0}'
            '.panel b{font-size:18px}.panel textarea{width:100%;height:70px;font-size:12px;margin-top:6px}.steps li{margin:3px 0}</style>')
     head = (f'<h1>해결 계획</h1><div class="sub">기준 {E(now)} · 지난 {days}일 대화 {S}번</div>'
-            '<div class="card" style="margin:12px 0"><div class="k">이렇게 정하세요</div><ol class="steps" style="margin:6px 0 0">'
+            '<div class="card" style="margin:12px 0"><div class="k">결정 방법</div><ol class="steps" style="margin:6px 0 0">'
             '<li><b>위 묶음부터 보세요.</b> 1번은 Claude가 실제로 실패하는 곳, 2·3번은 대화마다 비용이 드는 곳입니다. 5번은 프로그램이 확실히 판단하지 못한 것입니다.</li>'
-            '<li><b>줄마다 "실제 내용"을 읽고 "정하는 기준"대로 정하세요.</b> 줄이 그어진 문장이 지우거나 옮길 내용입니다. "얼마나 확실한가"가 낮으면 한 번 더 보세요.</li>'
-            '<li><b>개선할 것에 체크하세요.</b> 바로 아래 칸에 바뀌는 줄 수와 아끼는 양이 쌓이고, 할 일 목록이 만들어집니다. 목록을 복사해 Claude에게 "이대로 고쳐 줘"라고 맡기면 됩니다.</li></ol></div>'
-            '<div class="panel">내가 고른 것 <b id="sel-count">0</b>개 · 바뀌는 줄 <b id="sel-lines">0</b>줄 · 아끼는 양 <b id="sel-save">0</b>'
-            f' <span class="cap">({days}일 추정)</span> · 아끼는 양을 모르는 것 <b id="sel-unknown">0</b>개'
+            '<li><b>줄마다 "실제 내용"을 읽고 "판단 기준"대로 정하세요.</b> 줄이 그어진 문장이 지우거나 옮길 내용입니다. "확실한 정도"가 낮으면 한 번 더 보세요.</li>'
+            '<li><b>개선할 것에 체크하세요.</b> 바로 아래 칸에 바뀌는 줄 수와 절감량이 쌓이고, 할 일 목록이 만들어집니다. 목록을 복사해 Claude에게 "이대로 고쳐 줘"라고 맡기면 됩니다.</li></ol></div>'
+            '<div class="panel">내가 고른 것 <b id="sel-count">0</b>개 · 바뀌는 줄 <b id="sel-lines">0</b>줄 · 절감량 <b id="sel-save">0</b>'
+            f' <span class="cap">({days}일 추정)</span> · 절감량을 모르는 것 <b id="sel-unknown">0</b>개'
             '<textarea id="todo" readonly placeholder="체크하면 여기에 Claude에게 맡길 할 일 목록이 생깁니다"></textarea>'
             '<button id="copy" type="button">할 일 목록 복사</button> <span class="cap" id="copied"></span></div>'
-            f'<p class="cap">아끼는 양 = 줄어드는 글자 × 그 글이 실린 대화 수 ÷ {cpt}(글자당 토큰 추정). 대화 중 응답마다 다시 읽히는 몫은 넣지 않아 실제보다 작게 잡힙니다.</p>')
+            f'<p class="cap">절감량 = 줄어드는 글자 × 그 글이 실린 대화 수 ÷ {cpt}(글자당 토큰 추정). 대화 중 응답마다 다시 읽히는 몫은 넣지 않아 실제보다 작게 잡힙니다.</p>')
     js = ('<script>function fmt(t){return t>=1e4?"약 "+Math.round(t/1e4).toLocaleString()+"만 토큰":(t?"약 "+Math.round(t).toLocaleString()+" 토큰":"0")}'
           'function u(){var c=0,l=0,s=0,k=0,todo=[];document.querySelectorAll("input.pick:checked").forEach(function(e){c++;l+=+e.dataset.lines;s+=+e.dataset.save;k+=+e.dataset.unknown;todo.push("- "+e.dataset.todo)});'
           'document.getElementById("sel-count").textContent=c;document.getElementById("sel-lines").textContent=l.toLocaleString();document.getElementById("sel-save").textContent=fmt(s);'
@@ -2095,7 +2095,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     prow, S, groups = plan_rows(files, plugins, F, G, P, cfg, cpt, days)
     back = kept_back(prow, ignore_ids)   # 그대로 두기로 했지만 그 뒤 달라진 것은 다시 보인다
     ignore_ids = set(ignore_ids) - set(back)
-    ign_ids = sorted(r['id'] for r in prow if r['id'] in ignore_ids)  # 숨긴 항목 — 되돌린 것을 다음 검사가 "새 문제"로 세지 않게 번호를 남긴다
+    ign_ids = sorted(r['id'] for r in prow if r['id'] in ignore_ids)  # 숨김 항목 — 되돌린 것을 다음 검사가 "새 문제"로 세지 않게 번호를 남긴다
     n_ign = len(ign_ids)
     prow = [r for r in prow if r['id'] not in ignore_ids]
     render_fixplan(out, prow, S, groups, cpt, now, page, days)
@@ -2126,7 +2126,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
         chosen.append(r)
         if len(chosen) == 3:
             break
-    eff = lambda r: (f" · 아끼는 양 {fmt_tok(r['tok'])}(추정)" if r['tok'] else ('' if r['s'] is not None or not r['ch'] else ' · 아끼는 양은 기록이 없어 모름'))
+    eff = lambda r: (f" · 절감량 {fmt_tok(r['tok'])}(추정)" if r['tok'] else ('' if r['s'] is not None or not r['ch'] else ' · 절감량은 기록이 없어 모름'))
     first3 = [f'<li><a href="fixplan.html"><b>{E(r["name"])}</b></a> — {E(groups[r["g"]][0])} <span class="cap">{E(r["k"])}</span><br>할 일: {E(r["todo"])}'
               + (f' (약 {r["n"]}줄)' if r['n'] else '') + E(eff(r)) + '</li>' for r in chosen]
     crit3 = '고른 기준: ① 에이전트가 따라 하다 실패하는 것 중 대화 기록이 충분한 곳(실린 세션이 많은 순) ② 그다음 고치면 줄어드는 토큰이 큰 낭비 ③ 근거가 약하거나 효과를 모르는 것은 뒤로. 전체는 "해결 계획".'
@@ -2161,8 +2161,8 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     body = (f'<h1>Claude Code 설정·문서 점검</h1><div class="sub">{now} · 대화 기록 {ntr}개 · 점검 대상 {sum(1 for x in G.get("targets", []) if x["included"])}곳 · 이 프로그램은 파일을 바꾸지 않습니다</div>'
             + limits
             + '<p><a class="dl" href="fixplan.html" style="font-size:15px;padding:8px 16px;font-weight:600">해결 계획 — 무엇을 얼마나 고치고, 고치면 얼마나 줄어드나</a></p>'
-            + (f'<p class="cap">숨긴 항목 {n_ign}개는 뺐습니다</p>' if n_ign else '')
-            + (f'<div class="box" style="border-left:5px solid #c03a3a;padding:10px 14px;background:#fff"><b>검사할 Claude Code 대화 기록을 찾지 못했습니다.</b> 찾아본 곳: <code>{E(G.get("projects_dir", "").replace(HOME, "~"))}</code> — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 결과가 비어 보입니다. "개선할 점이 없다"는 뜻이 아닙니다.</div>' if not ntr else '')
+            + (f'<p class="cap">숨김 항목 {n_ign}개는 뺐습니다</p>' if n_ign else '')
+            + (f'<div class="box" style="border-left:5px solid #c03a3a;padding:10px 14px;background:#fff"><b>검사할 Claude Code 대화 기록을 찾지 못했습니다.</b> 찾아본 곳: <code>{E(G.get("projects_dir", "").replace(HOME, "~"))}</code> — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 결과가 비어 보입니다. "개선 항목이 없다"는 뜻이 아닙니다.</div>' if not ntr else '')
             + '<h2>먼저 볼 3곳</h2><ol>' + ''.join(first3) + f'</ol><p class="cap">{E(crit3)}</p>'
             + '<div class="tiles">' + ''.join(f'<div class="tile"><div class="k">{E(k)}</div><div class="v">{v:,}</div><div class="n">{E(n)}</div></div>' for k, v, n in tiles) + '</div>'
             f'<p class="sub">점검 대상 {sum(1 for x in G.get("targets", []) if x["included"])}곳 · 제외 {sum(1 for x in G.get("targets", []) if not x["included"])}곳 <a class="dl" href="details/targets.html">대상·회계 보기</a></p>'
@@ -2184,7 +2184,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.18.1'
+VERSION = '0.18.2'
 
 
 def fail(msg, code=2):
@@ -2204,7 +2204,7 @@ def main(argv=None):
     ap.add_argument('--samples', action='store_true', help='사람 메시지 앞 90자 표본 포함(개인정보, 기본 끔)')
     ap.add_argument('--lang', default='ko,en', help='낱말 점검 언어(기본 ko,en)')
     ap.add_argument('--chars-per-token', type=float, default=2.5, help='글자당 토큰 추정(기본 2.5)')
-    ap.add_argument('--ignore', help='숨긴 항목 파일(JSON {"ids": [...]}) — 여기 있는 항목은 결과에서 숨기고 개수만 보인다')
+    ap.add_argument('--ignore', help='숨김 항목 파일(JSON {"ids": [...]}) — 여기 있는 항목은 결과에서 숨기고 개수만 보인다')
     ap.add_argument('--progress-json', action='store_true', help='진행 상황을 JSON 한 줄씩 낸다(앱이 씀)')
     ap.add_argument('--debug', action='store_true', help='예상하지 못한 오류가 나면 파이썬 오류 내용 전체를 보인다')
     ap.add_argument('--ai-report', metavar='결과폴더', help='검사는 하지 않고, 이미 있는 결과 폴더에서 AI에게 맡길 보고서(Markdown)만 다시 만든다(--scope·--report-out·--ignore와 함께)')
@@ -2251,7 +2251,7 @@ def _read_ignore(p):
         kept = {x.get('id'): x for x in d_.get('items') or [] if isinstance(x, dict) and x.get('by') == 'ai'}
         return {x: kept.get(x) for x in d_.get('ids', [])}
     except (ValueError, OSError) as e:
-        fail(f'숨긴 항목 파일 {p}을(를) 읽지 못했습니다: {e}')
+        fail(f'숨김 항목 파일 {p}을(를) 읽지 못했습니다: {e}')
 
 
 def _read_json(p):
@@ -2345,7 +2345,7 @@ def _run(a):
     print('완료:', idx)
     print('  해결 계획:', os.path.abspath(os.path.join(out, 'fixplan.html')))
     if not G.get('ntr_', 1):
-        print('  검사할 Claude Code 대화 기록을 찾지 못했습니다 — 찾아본 곳:', a.projects_dir.replace(HOME, '~'), '("개선할 점 없음"이 아닙니다)')
+        print('  검사할 Claude Code 대화 기록을 찾지 못했습니다 — 찾아본 곳:', a.projects_dir.replace(HOME, '~'), '("개선 항목 없음"이 아닙니다)')
     if any(SKIP.values()):
         print('  읽지 못한 것(건너뜀):', skip_txt())
     print('  AI에게 맡길 보고서:', os.path.abspath(os.path.join(out, 'ai-report.md')), '(Claude Code·Cursor 등에 "이 파일대로 처리해 줘"라고 넘기세요)')

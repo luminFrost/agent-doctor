@@ -73,7 +73,7 @@ def main():
     bad = links_ok(out1) if out1 else ['결과 없음']
     step('E07', '결과의 모든 링크가 실제 파일', not bad, f'깨진 링크 {len(bad)}개 ' + '; '.join(bad[:3]))
     ok, note = ui_click(os.path.join(out1, 'fixplan.html')) if out1 else (False, '결과 없음')
-    step('E08', '해결 계획 화면을 띄워 체크하면 고른 것·바뀌는 줄·아끼는 양·할 일 목록이 바뀜', ok if ok is not None else True, note if ok is not None else '건너뜀: ' + note)
+    step('E08', '해결 계획 화면을 띄워 체크하면 고른 것·바뀌는 줄·절감량·할 일 목록이 바뀜', ok if ok is not None else True, note if ok is not None else '건너뜀: ' + note)
     fx = open(os.path.join(out1, 'fixplan.html'), encoding='utf8').read() if out1 else ''
     step('E09', '해결 계획에 이번에 고칠 세 가지가 보임(없는 hook gone.js, 안 쓰는 플러그인 plug-dead, 이력 줄)', all(w in fx for w in ('gone.js', '플러그인 plug-dead', '70번에 1번 실패')), '')
     # 4. 사람처럼 고치기(해결 계획의 할 일대로)
@@ -101,7 +101,7 @@ def main():
     os.makedirs(H2)
     r3 = run(['python3', exe], H2)
     o3 = sorted(glob.glob(os.path.join(H2, 'agent-doctor-reports', '*', 'index.html')))
-    step('E13', 'Claude를 처음 설치해 기록이 없는 사람: 오류 없이 끝나고 "개선할 점 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"(요약·명령 출력)', r3.returncode == 0 and o3 and '기록을 찾지 못했습니다' in open(o3[-1], encoding='utf8').read() and '찾아본 곳' in open(o3[-1], encoding='utf8').read() and '기록을 찾지 못했습니다' in r3.stdout and 'Traceback' not in r3.stderr, last(r3))
+    step('E13', 'Claude를 처음 설치해 기록이 없는 사람: 오류 없이 끝나고 "개선 항목 없음"이 아니라 "검사할 기록을 찾지 못함 — 찾아본 곳"(요약·명령 출력)', r3.returncode == 0 and o3 and '기록을 찾지 못했습니다' in open(o3[-1], encoding='utf8').read() and '찾아본 곳' in open(o3[-1], encoding='utf8').read() and '기록을 찾지 못했습니다' in r3.stdout and 'Traceback' not in r3.stderr, last(r3))
     badc = os.path.join(WORK, 'bad.json')
     open(badc, 'w').write('{ "checks": { 이건 JSON이 아님 ')
     r4 = run(['agent-doctor', '--config', badc, '--out', os.path.join(WORK, 'o4')], H)

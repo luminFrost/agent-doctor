@@ -138,8 +138,8 @@ def main():
     cases.append(('R19', '"계정 공통으로" 제안에는 모든 세션에 실려 늘 수 있다는 주의, 잃는 것·되돌리기 칸(비면 "적지 않음")',
                   '모든 세션에 실' in h19 and '잃는 것' in h19.split('계정으로')[1] and '적지 않음' in h19.split('계정으로')[1] and '>u<' in h19.split('계정으로')[1]))
     cases.append(('R20', '머리말이 숫자 성격을 사실대로: 기록·디스크에서 셈 / 계산 / 실측 / Claude 어림', '모든 숫자는' not in h and all(x in h.split('결론')[0] for x in ('계산', '실측', 'Claude 어림'))))
-    cases.append(('R21', '읽는 사람: 낱말 풀이(토큰·세션·플러그인·skill·훅·MCP), 효과가 무엇으로 이어지나, "매번 실리는 문서" 합은 여러 곳의 합이라는 설명',
-                  all(x in h for x in ('낱말 풀이', '토큰', '훅', 'MCP')) and '대화 공간' in h and '여러 폴더' in h))
+    cases.append(('R21', '읽는 사람: 용어 설명(토큰·세션·플러그인·skill·훅·MCP), 효과가 무엇으로 이어지나, "매번 실리는 문서" 합은 여러 곳의 합이라는 설명',
+                  all(x in h for x in ('용어 설명', '토큰', '훅', 'MCP')) and '대화 공간' in h and '여러 폴더' in h))
     R22 = copy.deepcopy(R5)
     h22 = report.render(R22, out)
     cases.append(('R22', '실측 값과 기록 중앙값이 다른 까닭을 적음(빈 폴더에서 잼)', '빈 폴더' in h22))
@@ -173,8 +173,8 @@ def main():
         print('  주입 그리기 오류:', repr(ex))
     cases.append(('R23', '결과의 모든 글자(설정·기록·파일·제안·이름·날짜)에 HTML을 넣어도 진단서에 날것으로 들어가지 않음', ok23))
     pos = [h.find(x) for x in ('id="sum"', 'class="apx"', 'id="concl"', 'id="trust"', 'id="docs"', 'id="s1"')]
-    cases.append(('R24', '구성(사람 결정): 맨 위 "한눈에"(결론·할 일·효과·믿을 근거) → 부록(개선안 자세히·믿을 근거·내 문서·구조…)',
-                  all(x >= 0 for x in pos) and pos == sorted(pos) and '할 일' in h[pos[0]:pos[1]] and '믿을 근거' in h[pos[0]:pos[1]] and 'recount' in h[pos[3]:pos[4]] and h.count('class="one"') == 1))
+    cases.append(('R24', '구성(사람 결정): 맨 위 "요약"(결론·할 일·효과·근거) → 부록(개선안·근거·내 문서·구조…)',
+                  all(x >= 0 for x in pos) and pos == sorted(pos) and '할 일' in h[pos[0]:pos[1]] and '근거' in h[pos[0]:pos[1]] and 'recount' in h[pos[3]:pos[4]] and h.count('class="one"') == 1))
     R25 = copy.deepcopy(R)
     R25['scan']['start_size']['skill_chars_median'] = 14
     R25['scan']['start_size']['per_source']['plugin:pl'].update(chars=710, chars_all=142)
@@ -223,9 +223,9 @@ def main():
     cases.append(('R33', '효과를 전체 기준으로(실측: 첫 답 전 토큰 중 몇 %가 줄었나) — 맨 위 큰 칸', ('<div class="kv">−%d%%</div>' % round(100 * 7100 / 44000)) in s29))
     cases.append(('R34', '"할 일" 줄마다 잃는 것과 되돌리기', summ.count('잃는 것') >= 1 and summ.count('되돌리기') >= 1 and all(('잃는 것' in li and '되돌리기' in li) for li in re.findall(r'<li[^>]*><a href="#opt\d">.*?</li>', summ))))
     gl = re.search(r'<details class="gl"[^>]*>.*?</details>', h, re.S).group(0)
-    cases.append(('R35', '낱말 풀이에 앱 기록·중앙값·실측·사분면, 결론에 1위 플러그인의 설명', all(x in gl for x in ('앱 기록', '중앙값', '실측', '사분면')) and '시험용 플러그인 설명' in h))
+    cases.append(('R35', '용어 설명에 앱 기록·중앙값·실측·사분면, 결론에 1위 플러그인의 설명', all(x in gl for x in ('앱 기록', '중앙값', '실측', '사분면')) and '시험용 플러그인 설명' in h))
     pr = re.search(r'<pre id="ho">(.*?)</pre>', h, re.S).group(1)
-    cases.append(('R36', '붙여 넣을 글은 실제 절 이름("한눈에")과 실제 개선안 개수', '한눈에' in pr and '"결론"' not in pr and ('개선안 1·2' not in pr if len(re.findall(r'id="opt\d"', h)) < 2 else True)))
+    cases.append(('R36', '붙여 넣을 글은 실제 절 이름("요약")과 실제 개선안 개수', '요약' in pr and '"결론"' not in pr and ('개선안 1·2' not in pr if len(re.findall(r'id="opt\d"', h)) < 2 else True)))
     R36 = copy.deepcopy(R)
     R36['rx'] = [x for x in R36['rx'] if x['kind'] != 'idle']                               # 개선안이 하나뿐
     pr36 = re.search(r'<pre id="ho">(.*?)</pre>', report.render(R36, out), re.S).group(1)
@@ -333,7 +333,7 @@ def main():
     cases.append(('R55', '진단서의 "기록은 ~ 이후" 날짜도 이 PC 날짜', '2026-12-20' in h55 and '2026-12-19' not in h55))
     report.render(R6, out)
     sm = getattr(report.render, 'summary', None) or {}
-    cases.append(('R56', '진단서를 만들면 앱 홈에 보일 결론 한 줄·할 일 목록을 글자만으로 냄(태그 없음, 결론은 진단서의 한눈에 첫 줄과 같은 뜻)',
+    cases.append(('R56', '진단서를 만들면 앱 홈에 보일 결론 한 줄·할 일 목록을 글자만으로 냄(태그 없음, 결론은 진단서의 요약 첫 줄과 같은 뜻)',
                   bool(sm.get('one')) and '<' not in sm.get('one', '<') and isinstance(sm.get('todo'), list) and len(sm['todo']) >= 1 and all('<' not in t for t in sm['todo']) and not any('바꾸는 법' in t for t in sm['todo'])))
     o56 = os.path.join(os.path.dirname(out), 'm56', 'index.html')
     os.makedirs(os.path.dirname(o56), exist_ok=True)
@@ -421,13 +421,13 @@ def main():
     # ---- 2단계: 첫 화면(시안 A, 사람 결정 2026-12-23)
     import diagnose as D_
     first = lambda doc: doc[doc.find('id="sum"'):doc.find('class="apx"')] if 'id="sum"' in doc and 'class="apx"' in doc else ''
-    cases.append(('R66', '순서: "한눈에"가 맨 위(쓰는 이유 상자·낱말 풀이보다 앞)', 0 <= h.find('id="sum"') < h.find('이 진단서를 쓰는 이유') and h.find('id="sum"') < h.find('낱말 풀이')))
+    cases.append(('R66', '순서: "요약"가 맨 위(쓰는 이유 상자·용어 설명보다 앞)', 0 <= h.find('id="sum"') < h.find('진단서의 목적') and h.find('id="sum"') < h.find('용어 설명')))
     f67 = first(h51b)
     cases.append(('R67', '실측이 있으면 맨 위 큰 칸은 실측 "첫 답 전 토큰 −N%"(● 실측), 효과 네 줄(사용량·기다림·끊김·잃는 것), 목록 막대는 "효과가 아니라 몫"(옛 "효과" 막대 제목 없음)',
                   '<div class="kv">−30%</div>' in f67 and '● 실측' in f67 and all(('<b>%s</b>' % x) in f67 for x in ('사용량', '잃는 것')) and (('<b>기다림</b>' in f67) == (sum(hh['runs'].get('ms') or 0 for hh in R51b['structure']['hook_list'] if hh['plugin'] == 'pl') / 60000.0 / (R51b['scan']['days'] or 30) >= 0.05))
                   and '효과가 아니라 몫' in f67 and '— 세션마다 Claude가 읽는 skill·명령 목록 글자 수(중앙값), 주황' not in h51b))
     f68 = first(h)
-    cases.append(('R68', '실측이 없으면 큰 칸은 "잰 값 없음"과 실측으로 확인하는 곳(숫자를 지어내지 않음), 상한 말은 상한에 걸렸을 때만', 'class="kpi none"' in f68 and (('상한 때문에' in f68) == bool(((R['scan'].get('start_size') or {}).get('cap') or {}).get('hit'))) and '잰 값 없음' in f68 and '끈 효과 실측' in f68))
+    cases.append(('R68', '실측이 없으면 큰 칸은 "잰 값 없음"과 실측으로 확인하는 곳(숫자를 지어내지 않음), 상한 말은 상한에 걸렸을 때만', 'class="kpi none"' in f68 and (('상한 때문에' in f68) == bool(((R['scan'].get('start_size') or {}).get('cap') or {}).get('hit'))) and '잰 값 없음' in f68 and '절감 효과 실측' in f68))
     st69 = R['scan']
     w69 = D_.judge('start_tokens', st69.get('start_median'))
     cases.append(('R69', '"지금 상태" 칸마다 판정 낱말(엔진 기준표대로), 부록에 판정 기준표 다섯 줄을 그대로 공개',
@@ -436,7 +436,7 @@ def main():
                   'class="share"' in h and '혼자 보는 판' in h and all(x in h for x in ('친 글', '경로', '세션 번호'))))
     toc = re.search(r'<nav class="toc">(.*?)</nav>', h, re.S)
     ids71 = re.findall(r'href="#([\w-]+)"', toc.group(1)) if toc else []
-    cases.append(('R71', '부록 머리에 목차(개선안·믿을 근거·내 문서·1~4절·낱말 풀이), 목차 앵커가 모두 문서에 있음, 낱말 풀이는 맨 끝(4절 뒤)',
+    cases.append(('R71', '부록 머리에 목차(개선안·근거·내 문서·1~4절·용어 설명), 목차 앵커가 모두 문서에 있음, 용어 설명은 맨 끝(4절 뒤)',
                   bool(toc) and {'concl', 'trust', 'docs', 's1', 's2', 's3', 's4', 'gloss'} <= set(ids71) and all(('id="%s"' % i) in h for i in ids71)
                   and h.find('class="apx"') < h.find('<nav class="toc">') and 0 <= h.find('id="s4"') < h.find('id="gloss"')))
     svgs = re.findall(r'<svg[^>]*>', h) + re.findall(r'<svg[^>]*>', h51b)
@@ -490,7 +490,7 @@ def main():
                   len(lis) >= 2 and ('(권장)' in lis[0] or '켜 둘지 검토' in lis[0]) and '/plugin → pl → 끄기' in lis[0] and '(선택)' in lis[1] and '개선안 1의' not in lis[1]
                   and '(맨 위 2개에서 개선안 1의 pl을 뺀 수)' in (lambda d: d[d.find('할 일</div>'):d.find('class="apx"')])(h77)))
     nums78 = re.search(r'아래 숫자 (\d+)개\(([^)]*(?:\([^)]*\)[^)]*)*)\)는 직접 세어 볼 수 있습니다', sm77)
-    cases.append(('R78', '믿을 근거: "직접 세어 볼 수 있는 숫자"가 무엇인지 이름과 값을 적음(세어 볼 수 있는 수와 같은 개수)',
+    cases.append(('R78', '근거: "직접 세어 볼 수 있는 숫자"가 무엇인지 이름과 값을 적음(세어 볼 수 있는 수와 같은 개수)',
                   bool(nums78) and int(nums78.group(1)) == len(re.findall(r'<pre class="recount"', h)) and ('사람 세션 수 %d' % R['scan']['sessions']) in nums78.group(2)))
     # ---- 검증 5회차: 부록 카드도 몫을 효과처럼 보이지 않음(A), 실측은 그 플러그인을 잰 것만(E)
     R79 = copy.deepcopy(R51b)
@@ -530,7 +530,7 @@ def main():
     cases.append(('R84', '인쇄 때 펼치는 것은 숨겨 둔 사람 요청 인용(details.rq)을 빼고', 'querySelectorAll("details:not(.rq)")' in h and 'querySelectorAll("details")' not in h))
     cases.append(('R85', '조사는 이름 끝소리에 맞춤(pl을·pl은·browser를·learning을·hook을·notebook을·understand-anything을·개선안 1을·할 일을)', report.josa('pl', '을', '를') == '을' and report.josa('ecc', '은', '는') == '는' and report.josa('플러그인', '을', '를') == '을'
                   and all(report.josa(w_, '을', '를') == j_ for w_, j_ in (('browser', '를'), ('learning', '을'), ('hook', '을'), ('notebook', '을'), ('understand-anything', '을'), ('개선안 1', '을'), ('할 일', '을'), ('개선안 1·2', '를')))
-                  and '개선안 1를' not in h74 and '할 일를' not in h74 and '&quot;한눈에&quot;의 개선안 1을 나와' in report.render(dict(copy.deepcopy(R), rx=[x for x in R['rx'] if x['kind'] != 'idle']), out)
+                  and '개선안 1를' not in h74 and '할 일를' not in h74 and '&quot;요약&quot;의 개선안 1을 나와' in report.render(dict(copy.deepcopy(R), rx=[x for x in R['rx'] if x['kind'] != 'idle']), out)
                   and report.josa('aif', '은', '는') == '는' and '(맨 위 2개에서 개선안 1의 pl을 뺀 수)' in h77))
     f86 = first(h51b)
     one86 = re.search(r'<div class="one">(.*?)</div>', f86, re.S).group(1)
@@ -641,7 +641,7 @@ def main():
     cases.append(('R100', '다른 프로젝트 이름: 기본은 그대로, 체크하면 "프로젝트 A" 꼴로 바꿈(숫자·플러그인 이름은 그대로)',
                   re.search(r'\b%s\b' % re.escape(pn), re.sub(r'<[^>]+>', ' ', hs)) is not None and re.search(r'\b%s\b' % re.escape(pn), re.sub(r'<[^>]+>', ' ', hp)) is None
                   and '프로젝트 A' in hp and 'pl 플러그인' in hp))
-    cases.append(('R101', '공유용도 같은 결론·숫자(사람 세션 수·한눈에 결론)', ('사람 세션 %d개' % S['sessions']) in hs and 'id="sum"' in hs and hs.count('class="one"') == 1))
+    cases.append(('R101', '공유용도 같은 결론·숫자(사람 세션 수·요약 결론)', ('사람 세션 %d개' % S['sessions']) in hs and 'id="sum"' in hs and hs.count('class="one"') == 1))
     d102 = tempfile.mkdtemp(prefix='ad-share-')
     jr = os.path.join(d102, 'result.json')
     json.dump(RS, open(jr, 'w', encoding='utf8'), ensure_ascii=False)
@@ -689,7 +689,7 @@ def main():
     h105 = report.render(R105, out)
     cases.append(('R105', '훅이 돌지 않은 플러그인이면 효과 줄에 "−0초"·"훅 0개" 같은 빈 줄을 쓰지 않음', '−0초' not in first(h105) and '훅 0개' not in first(h105) and '0.0분' not in first(h105)))
     trust106 = (re.search(r'아래 숫자 \d+개\((.*?)\)는 직접 세어 볼 수 있습니다', h, re.S) or re.search('(x)', 'x')).group(1)
-    cases.append(('R106', '믿을 근거의 숫자 이름은 따옴표가 짝이 맞고(중간에 안 잘림), 다시 쓰게 한 횟수는 어느 훅인지 이름이 붙음',
+    cases.append(('R106', '근거의 숫자 이름은 따옴표가 짝이 맞고(중간에 안 잘림), 다시 쓰게 한 횟수는 어느 훅인지 이름이 붙음',
                   trust106.count('“') == trust106.count('”') and trust106.count('“') >= 1 and ('다시 쓰게 한 횟수' not in trust106 or re.search(r'“[^”]+” 훅이 답을 다시 쓰게 한 횟수', trust106) is not None)))
     R107 = copy.deepcopy(R)
     cfg = R107['read']['config']
@@ -925,7 +925,7 @@ def main():
         print('  R133', c133, twice[:3])
     cases.append(('R133', '프로젝트 가리기: 폴더 이름이 main·body·details·function·Claude·skill·docs여도 꾸밈·스크립트·제목·태그 수가 그대로, 같은 이름의 플러그인은 그대로(계정 skill skills/docs/는 기본 공유용에서만 그대로), "프로젝트 G/프로젝트 G"처럼 겹치지 않음', all(c133.values())))
     num_ = lambda d: re.findall(r'\d[\d,.]*', re.sub(r'프로젝트 [A-Z0-9]+|폴더 \d+|파일 \d+|이름 \d+|기억 \d+|세션 \d+', '', re.sub(r'<[^>]+>', ' ', d.split('id="sum"')[1].split('부록 — ')[0])))
-    cases.append(('R134', '가려도 "한눈에"의 숫자는 공유용 기본 판과 같고, 문서 줄 수·그림 점 수도 같음(가린 이름이 겹쳐 합쳐지지 않음)',
+    cases.append(('R134', '가려도 "요약"의 숫자는 공유용 기본 판과 같고, 문서 줄 수·그림 점 수도 같음(가린 이름이 겹쳐 합쳐지지 않음)',
                   num_(p132) == num_(s132) and len(num_(p132)) > 10 and p132.count('<tr') == s132.count('<tr') and p132.count('<circle') == s132.count('<circle')))
 
     def hooks135(r_, home):
@@ -1079,7 +1079,7 @@ def main():
     c1_116 = (re.search(r'<figure class="ch c1">.*?</figure>', h, re.S) or re.search('x', 'x')).group(0)
     cases.append(('R116', '실측이 없어도 그림 ①을 빼지 않고 "잰 값 없음" 빈 칸과 "효과 아님" 몫 줄(전제: 이 자료엔 실측이 없음)', not R.get('measure') and '<figure class="ch c1">' in h and '잰 값 없음' in c1_116 and '효과 아님' in c1_116 and 'class="mdot"' not in c1_116))
     cases.append(('R117', '상한이면 부록 카드의 이름 줄도 "−N개"가 아니라 "목록에서 빠짐(빈자리는 다른 설명이 채움)"', 'skill·명령 이름 <b>−' not in apx79 and '목록에서 빠짐' in apx79))
-    cases.append(('R118', '인쇄: 맨 위 한눈에 칸은 쪽 안에서 나뉠 수 있게(통째로 다음 쪽으로 밀려 1쪽이 비지 않게)', re.search(r'@media print\{[^@]*\.card\.sum\{break-inside:auto', h) is not None))
+    cases.append(('R118', '인쇄: 맨 위 요약 칸은 쪽 안에서 나뉠 수 있게(통째로 다음 쪽으로 밀려 1쪽이 비지 않게)', re.search(r'@media print\{[^@]*\.card\.sum\{break-inside:auto', h) is not None))
     cases.append(('R119', '할 일은 카드 모양(한 줄에 하나, 테두리 칸)', h.count('class="todo-card"') == len(re.findall(r'<li class="todo-card">', first(h))) and h.count('class="todo-card"') >= 2 and all(re.search(r'<li class="todo-card"><a href="#opt1">', first(x_)) for x_ in (h, h104))))
     report.USED_MIN = used_min
     # ---- 실사용 후기 1회차(0.8.1): 한 결론 · 전후 · 실제 기간 · 그림 · 빈 칸
@@ -1130,7 +1130,7 @@ def main():
     cases.append(('R165', '앱 홈의 숫자(열 때 읽는 양과 판정·막힌 횟수)와 안 부른 것 이름을 요약에 넘기고 진단서 첫 화면과 같음, 기록에 없으면 비움(0이 아님)',
                   s9['start'] == 23456 and s9['start_word'] == '보통' and '2.3만' in first(h9) and isinstance(s9['blocks'], int) and (not s9['blocks'] or format(s9['blocks'], ',') in first(h9))
                   and len(idle9) > 0 and set(s9['idle_names']) <= set(idle9) and len(s9['idle_names']) >= len(idle9) - 1 and s9n['start'] is None and s9n['start_word'] is None))
-    app = dict(change='mega 끔 · 개선할 점 3건 → 1건', change_from='2026-12-24T23:05', better=True, red=2, yellow=1, unread=1)
+    app = dict(change='mega 끔 · 개선 항목 3건 → 1건', change_from='2026-12-24T23:05', better=True, red=2, yellow=1, unread=1)
     ha, sa = draw(dict(copy.deepcopy(R3), app=app))
     fa = re.sub(r'<[^>]+>', ' ', first(ha))
     cases.append(('R157', '앱 검사 결과를 받으면 진단서도 같은 결론: 전후 한 줄이 맨 위, 조치 필요 2건·읽지 못한 설정 파일이 할 일에, 초록 배지 없음',
@@ -1172,7 +1172,7 @@ def main():
     cases.append(('R172', '빨간 배지는 조치 필요일 때만, 정리 권장·읽지 못한 파일은 황토색', 'badge mid">! 읽지 못한' in hu and 'badge mid">! 정리 권장' in b1 and 'badge warn">! 조치 필요' in ha))
     # ---- 실사용 후기 3회차(0.8.3)
     top_ = lambda h_: first(h_).split('<details class="more" id="more">')[0]
-    cases.append(('R174', '첫 화면은 결론·근거 숫자 셋까지·할 일만(0은 뺌), 그림·효과·믿을 근거는 접은 칸 안', all('<details class="more" id="more">' in first(x_) and top_(x_).count('class="t4"') <= 3 and '<figure' not in top_(x_) and 'class="eff"' not in top_(x_) and '<b class="tv">0</b>' not in top_(x_)
+    cases.append(('R174', '첫 화면은 결론·근거 숫자 셋까지·할 일만(0은 뺌), 그림·효과·근거는 접은 칸 안', all('<details class="more" id="more">' in first(x_) and top_(x_).count('class="t4"') <= 3 and '<figure' not in top_(x_) and 'class="eff"' not in top_(x_) and '<b class="tv">0</b>' not in top_(x_)
                   and '할 일</div>' in top_(x_) and '근거: 이 PC의 최근' in top_(x_) for x_ in (empty_h, b1, ho_, h)) and '<figure' in first(b1)))
     noh = first(b1) + b1.split('id="concl"')[1].split('id="trust"')[0]
     cases.append(('R175', '0뿐인 문장("훅이 0번"·"훅 0개"·"하루 약 0.0번"), 그림 없는 색 설명, 없는 "개선안 2" 번호가 없음(전제: 훅 없는 플러그인)', not re.search(r'훅이 <b>0번|훅 0개|돈 훅 0개|하루 약 0\.0[번분]|막힘 0번|따로 실행 0번|그 밖 0개', noh) and ('개선안 2' not in noh or 'id="opt2"' in b1) and '초록 안 부른 다른 것' not in first(draw(dict(copy.deepcopy(R3), scan=dict(copy.deepcopy(R3['scan']), listing_series=[], start_size=dict(per_source={}, skill_chars_median=0))))[0])))

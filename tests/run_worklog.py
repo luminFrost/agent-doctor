@@ -107,7 +107,7 @@ def main():
     H = dict(origin=dict(kind='human'))
     log('n1', 14, plain, [], mins=15, ask='경쟁사 비교를 한 장으로 줄여 줘\n표는 빼고 kim@example.com 에게 보낼 글로', **H)       # 제목이 없는 대화
     log('n2', 14, plain, [], mins=14, hour=13, ask='<system-reminder>알림</system-reminder>', **H)                                  # 사람이 친 말이 없음
-    log('n3', 14, shop, [], '결제 방식 비교', mins=13, hour=15, ask='어떤 방식이 나은지 비교해 줘', **H)                                  # 커밋이 있는 저장소에서 커밋 없이 한 일
+    log('n3', 14, shop, [], '결제 방식 비교', mins=13, hour=15, ask='어떤 방식이 나은지 비교해 줘', **H)                                  # 커밋이 있는 저장소에서 커밋 없는 작업
     log('n4', 14, shop, [('Bash', dict(command='git add -A && git -C . commit -m x'))], '커밋한 대화', mins=11, hour=17, ask='고쳐 줘', **H)
     log('s7', 9, shop, [], '지난주 대화', mins=60)
     log('s8', 13, plain, [], '일요일 밤에 연 대화', hour=23, mins=70)       # 월요일 0시를 넘김: 60분 + 10분

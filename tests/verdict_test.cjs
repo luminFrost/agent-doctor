@@ -4,10 +4,10 @@ let bad = 0, n = 0;
 const ok = (id, desc, pass, note) => { n += 1; if (!pass) bad += 1; console.log(`${pass ? '통과' : '실패'} ${id} ${desc}${pass ? '' : ' | ' + JSON.stringify(note)}`); };
 const row = (id, g, kind = 'missing', k = 'f' + id) => ({ id, g, kind, k, title: 't' + id });
 const plan = (rows, o = {}) => ({ now: '2026-12-24T23:05', version: '0.8.1', ntr: 5, rows, plugins: ['a'], unread: [], targets: [{ name: 'p', included: true }], ...o });
-const diag = (o = {}) => ({ summary: { badge: '크게 개선할 점 없음', one: '결론', todo: [], ...o } });
+const diag = (o = {}) => ({ summary: { badge: '크게 개선할 것 없음', one: '결론', todo: [], ...o } });
 const v = (p, d, ig) => V.verdict(p, d, ig || []);
 
-ok('V01', '조치 필요가 있으면 플러그인이 깨끗해도 초록이 아님', v(plan([row(1, 0)]), diag()).level === 'red' && /^개선할 점 1건, 급합니다$/.test(v(plan([row(1, 0)]), diag()).badge), v(plan([row(1, 0)]), diag()));
+ok('V01', '조치 필요가 있으면 플러그인이 깨끗해도 초록이 아님', v(plan([row(1, 0)]), diag()).level === 'red' && /^개선 항목 1건, 급합니다$/.test(v(plan([row(1, 0)]), diag()).badge), v(plan([row(1, 0)]), diag()));
 const u = v(plan([], { unread: ['~/x/.claude/settings.json'] }), diag());
 ok('V02', '읽지 못한 설정 파일이 있으면 초록이 아니고 그 파일을 할 일로 알림', u.level === 'yel' && u.todo.some((t) => t.t.includes('~/x/.claude/settings.json')), u);
 const u2 = v(plan([row(1, 0)], { unread: ['~/x'] }), diag());
@@ -20,8 +20,8 @@ ok('V06', '안 쓰는 플러그인(정리 권장)만 있어도 초록이 아니�
 const rv = v(plan([]), diag({ badge: '검토할 것', todo: ['a 켜 둘지 검토'] }));
 ok('V07', '쓰는 플러그인 검토만 있으면 급하지 않다고 말함', rv.level === 'rev' && /급하지 않/.test(rv.text), rv);
 ok('V08', '진단서가 없어도 검사 결과로 결론을 냄(안 쓰는 플러그인 포함)', v(plan([row(1, 1, 'plugin')]), null).level === 'yel' && v(plan([]), null).level === 'ok', 0);
-ok('V09', '방금 숨긴 항목은 바로 빼고 결론을 냄', v(plan([row(1, 0)]), diag(), [1]).level === 'ok', 0);
-ok('V10', '기록이 없으면 "개선할 점 없음"이라고 하지 않음', v(plan([], { ntr: 0 }), diag()).level === 'none', 0);
+ok('V09', '방금 숨김 항목은 바로 빼고 결론을 냄', v(plan([row(1, 0)]), diag(), [1]).level === 'ok', 0);
+ok('V10', '기록이 없으면 "개선 항목 없음"이라고 하지 않음', v(plan([], { ntr: 0 }), diag()).level === 'none', 0);
 ok('V11', '무엇이 실렸는지 못 본 PC면 결론에 그 말이 붙음', /확인하지 못/.test(v(plan([]), diag({ unknown: true })).text), v(plan([]), diag({ unknown: true })));
 ok('V13', '초록인데 할 일이 있으면 선택이라고 말함', /선택/.test(v(plan([]), diag({ todo: ['x'] })).text) && !/선택/.test(c.text), 0);
 ok('V12', '참고만 있으면 초록이고 참고 건수를 말함', v(plan([row(1, 3)]), diag()).level === 'ok' && /참고 1건/.test(v(plan([row(1, 3)]), diag()).text), 0);
@@ -29,7 +29,7 @@ ok('V12', '참고만 있으면 초록이고 참고 건수를 말함', v(plan([ro
 const d = (a, b, ig) => V.change(a, b, ig || []);
 const big = plan([row(1, 0), row(2, 1, 'plugin'), row(3, 2)], { plugins: ['mega', 'git'] });
 const d1 = d(big, plan([row(3, 2)], { plugins: ['git'] }));
-ok('C01', '끈 플러그인 이름과 개선할 점 전후 건수', /mega/.test(d1.text) && /끔/.test(d1.text) && /3건 → 1건/.test(d1.text) && d1.better, d1);
+ok('C01', '끈 플러그인 이름과 개선 항목 전후 건수', /mega/.test(d1.text) && /끔/.test(d1.text) && /3건 → 1건/.test(d1.text) && d1.better, d1);
 const d2 = d(plan([], { plugins: ['mega'] }), plan([], { plugins: [] }));
 ok('C02', '건수가 그대로 0이어도 끈 플러그인은 "변화 없음"이 아님', /mega 끔/.test(d2.text) && !/변화 없음/.test(d2.text) && d2.better, d2);
 ok('C03', '정말 그대로면 "변화 없음"', d(big, big).text === '변화 없음' && !d(big, big).better, d(big, big));
@@ -93,9 +93,9 @@ ok('N01', '다시 열 때를 말하고, 한 달이 지나면 지난 날수와 �
 const oldD0 = { plan_now: '2026-12-24T09:00', summary: { badge: '검토할 것', todo: [], eff: [] } };
 const PL = { now: '2026-12-25T10:00', ntr: 14, days: 26 };
 const fresh = (o) => ({ plan_now: PL.now, sessions: 14, summary: { days: 15, ...o } });
-const CH = { from: '2026-12-24T09:00', text: 'mega 끔 · 개선할 점 3건 → 1건' };
-const r1 = V.reportLine(PL, { badge: '개선할 점이 없습니다', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: '첫 답 전에 읽는 양 −41%', src: '실측' }] }));
-ok('N02', '보고용 글: 근거(기간·세션 수)·결론·한 일·효과·다음 할 일을 줄로 나눔', /최근 15일·사람 세션 14개/.test(r1) && /\n결론: 개선할 점이 없습니다/.test(r1) && /\n한 일[^\n]*mega 끔 · 개선할 점 3건 → 1건/.test(r1) && /\n효과: 첫 답 전에 읽는 양 −41%\(실측\)/.test(r1) && /\n다음 할 일: 없음/.test(r1), r1);
+const CH = { from: '2026-12-24T09:00', text: 'mega 끔 · 개선 항목 3건 → 1건' };
+const r1 = V.reportLine(PL, { badge: '개선 항목이 없습니다', todo: [] }, CH, fresh({ eff: [{ k: '끈 효과', v: '첫 답 전에 읽는 양 −41%', src: '실측' }] }));
+ok('N02', '보고용 글: 근거(기간·세션 수)·결론·한 일·효과·다음 할 일을 줄로 나눔', /최근 15일·사람 세션 14개/.test(r1) && /\n결론: 개선 항목이 없습니다/.test(r1) && /\n변경 내용[^\n]*mega 끔 · 개선 항목 3건 → 1건/.test(r1) && /\n효과: 첫 답 전에 읽는 양 −41%\(실측\)/.test(r1) && /\n다음 할 일: 없음/.test(r1), r1);
 const r2 = V.reportLine(PL, { badge: '정리하면 좋은 것 있음', todo: [{ t: 'mega 끄기' }] }, null, fresh({ big: { name: 'mega' }, eff: [{ k: '사용량', v: '첫 답 전에 읽는 양 −41%', src: '실측' }] }));
 ok('N03', '아직 켜 둔 플러그인의 실측은 한 일이 아니라 예상으로 적음', /\n예상 효과\(아직 켜 둠\): mega 플러그인을 끄면 첫 답 전에 읽는 양 −41%\(실측\)/.test(r2) && !/\n효과:/.test(r2) && !/한 일/.test(r2) && /\n다음 할 일: mega 끄기/.test(r2), r2);
 const okOld = v(plan([], { now: '2026-12-25T10:00' }), oldD0);
@@ -121,7 +121,7 @@ ok('C19', '겹친 줄도 마찬가지', !b2.better && !/묶음 →/.test(b2.text
 // ---- 0.9.0(새 홈: 결론 한 줄·할 일 셋·확인한 것)
 const full = (o = {}) => ({ plan_now: '2026-12-24T23:05', sessions: 14, summary: { badge: '크게 정리할 플러그인 없음', one: '결론', todo: [], days: 26, start: 14000, start_word: '가벼움', blocks: 0, ...o } });
 const pr = (id, name, o = {}) => ({ ...row(id, 1, 'plugin'), name: `플러그인 ${name}`, where_short: `플러그인 ${name} · 26일 약 5만 토큰`, ...o });
-ok('H01', '결론 한 줄: 급한 것과 아닌 것을 나눠 셈', v(plan([row(1, 0), row(2, 2), row(3, 2)]), full()).badge === '개선할 점 3건, 그중 1건은 급합니다' && v(plan([row(2, 2)]), full()).badge === '개선할 점 1건, 급하지 않습니다' && v(plan([]), full()).badge === '모두 괜찮습니다. 지금 할 일이 없습니다', [v(plan([row(1, 0), row(2, 2), row(3, 2)]), full()).badge, v(plan([]), full()).badge]);
+ok('H01', '결론 한 줄: 급한 것과 아닌 것을 나눠 셈', v(plan([row(1, 0), row(2, 2), row(3, 2)]), full()).badge === '개선 항목 3건, 그중 1건은 급합니다' && v(plan([row(2, 2)]), full()).badge === '개선 항목 1건, 급하지 않습니다' && v(plan([]), full()).badge === '모두 괜찮습니다. 지금 할 일이 없습니다', [v(plan([row(1, 0), row(2, 2), row(3, 2)]), full()).badge, v(plan([]), full()).badge]);
 const h1 = v(plan([row(9, 2), pr(5, 'mega', { tok: 9 }), { ...row(1, 0), where_short: 'a · CLAUDE.md 1번째 줄' }, { ...row(2, 0), where_short: 'shop · CLAUDE.md 2번째 줄', title: '없는 파일', fails: 5 }]), full({ badge: '정리 권장', todo: ['mega 끄기 — Claude Code에서 /plugin → mega → 끄기'], big: { name: 'mega', uses: 0, blocks: 64, days: 26 } }));
 ok('H02', '할 일은 급한 것부터(많이 실패한 순), 줄마다 그 항목 번호·어디·까닭, 플러그인은 진단서의 숫자로 한 번만', JSON.stringify(h1.tasks.map((t) => t.id)) === '[2,1,5,9]' && h1.tasks[0].t === 'shop의 CLAUDE.md 2번째 줄' && /없는 파일/.test(h1.tasks[0].why) && /5번 실패/.test(h1.tasks[0].why) && h1.tasks[2].t === 'mega 플러그인 끄기' && /26일 동안 0번/.test(h1.tasks[2].why) && /64번/.test(h1.tasks[2].why), h1.tasks);
 const h3 = v(plan([row(1, 0), row(2, 0), row(3, 0), row(4, 0)], { unread: ['~/a.json'] }), full());
@@ -134,7 +134,7 @@ ok('H05', '못 본 것에는 ✓를 붙이지 않고 까닭을 쓰며, "모두 �
 const h6 = v(plan([], { skipped: { '문서': 2, '기록 줄': 3 } }), full());
 ok('H06', '읽지 못한 문서·기록이 있으면 그 수를 말하고 "모두 있습니다"라고 하지 않음', !/모두 괜찮/.test(h6.badge) && h6.checks.some((c) => c.m === '?' && /2개/.test(c.why)) && h6.checks.some((c) => c.m === '?' && /기록 줄 3개/.test(c.why)) && !h6.checks.some((c) => c.m === '✓' && /가리키는/.test(c.t)), h6);
 const h7 = v(plan([row(1, 0), row(8, 3)]), full(), [1]);
-ok('H07', '숨긴 것이 있으면 빼고 봤다고 말하고, 참고 건수도 알림', h7.level === 'ok' && h7.hidden === 1 && h7.checks.some((c) => /숨긴 항목 1건/.test(c.t)) && h7.checks.some((c) => /참고 1건/.test(c.t)), h7);
+ok('H07', '숨긴 것이 있으면 빼고 봤다고 말하고, 참고 건수도 알림', h7.level === 'ok' && h7.hidden === 1 && h7.checks.some((c) => /숨김 항목 1건/.test(c.t)) && h7.checks.some((c) => /참고 1건/.test(c.t)), h7);
 ok('H08', '무거우면 ✓를 붙이지 않음', v(plan([]), full({ start: 60000, start_word: '무거움' })).checks[1].m === '!', 0);
 const h9 = v(plan([]), null);
 ok('H09', '진단서가 없거나 오래됐으면 "모두 괜찮습니다·이대로 쓰시면 됩니다"라고 하지 않고 설정 검사만으로 낸 결론이라고 함', h9.partial && !/모두 괜찮/.test(h9.badge) && !/이대로/.test(h9.text) && /설정 검사만으로/.test(h9.text) && h9.checks.some((c) => c.m === '?'), h9);
