@@ -440,6 +440,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
     firsts = Counter(R['first_text'] for R in recs if not R['sub'] and R['inside'] and R['first_text'])
     sessions, auto, starts, loaded, empty = 0, Counter(), [], Counter(), 0
     start_docs, cwd_sessions, per, per_src = {}, Counter(), defaultdict(list), defaultdict(lambda: defaultdict(list))
+    listing_at = []       # 그 세션을 연 시각(목록을 연 순서로 세운다)
     listing_series = []   # 사람 세션마다 실린 skill·명령 목록(날짜·글자·항목·이름만 실린 수·출처별 글자)
     for R in recs:
         if R['sub'] or not R['inside']:
@@ -487,6 +488,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                     per_src[k][kind].append(c[kind])
             if R['sk']:
                 st = R['started']
+                listing_at.append(st.timestamp() if st else 0)
                 listing_series.append(dict(day=st.astimezone().strftime('%Y-%m-%d') if st else None, chars=sum(len(x) + 1 for x in R['sk']), items=len(R['sk']),
                                            name_only=sum(1 for x in R['sk'] if ': ' not in x),   # 설명 없이 이름만 실린 항목(글자 예산에 걸려 설명이 빠짐)
                                            by_source={k: c['chars'] for k, c in sorted(got.items()) if c['chars']}))
@@ -506,7 +508,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 loaded=dict(sorted(loaded.items())), server_names=dict(sorted(orig_names.items())), cwds=sorted(cwds),
                 starts=starts, start_median=int(statistics.median(starts)) if starts else None, coverage=cov,
                 start_docs=dict(sorted(start_docs.items())), cwd_sessions=dict(sorted(cwd_sessions.items())),
-                listing_series=sorted(listing_series, key=lambda x: x['day'] or ''),
+                listing_series=[x for _, x in sorted(zip(listing_at, listing_series), key=lambda p: p[0])],
                 start_size=dict(doc_sessions=len(per['docs']), list_sessions=len(per['skills']), cap=_listing_cap(listing_series),
                                 per_source={k: dict(skills=_med(v['skills']), agents=_med(v['agents']), chars=_med(v['chars']), tools=_med(v['tools']), sessions=len(v['skills']),
                                                   chars_all=_med(v['chars'] + [0] * max(0, len(per['skills']) - len(v['chars'])))) for k, v in sorted(per_src.items())},
