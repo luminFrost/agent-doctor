@@ -243,6 +243,71 @@ def main():
     x = run_one(f)[1]
     one = len('- big:x: 설명') + 1
     ok('G33', '실린 목록의 글자: 플러그인마다 처음 실린 것만, 전체는 따로, 목록에 뜬 이름에 전체 표시가 섞이지 않음', x['list']['big'] == 2 * one and x['list']['late'] == one + 1 and x['list']['*'] == 2 * one + one + 2 and x['on'] == ['big', 'late', 'small'], x)
+
+    # ---------- 끄기 전에 연 창
+    def f(L):
+        L.human(0); L.say(100); L.hook(110, '가', 10000)
+        for k in (1, 2, 3):
+            L.human(86400 * k); L.say(86400 * k + 100)
+            L.hook(86400 * k + 110, '가', 10000)
+            if k == 1:
+                L.add(86400 * 2 - 50, type='attachment', attachment=dict(type='hook_success', hookName='SessionStart:compact', hookEvent='SessionStart', command='', durationMs=0))
+            if k == 2:
+                L.add(86400 * 2 + 120, type='attachment', attachment=dict(type='hook_success', hookName='SessionStart:resume', hookEvent='SessionStart', command='', durationMs=0))
+    days = run_one(f)[0]
+    o = {d: sorted((x.get('old') or {}).items()) for d, x in days.items()}
+    ok('G34', '며칠 이어 쓴 창의 일은 언제 연 창인지 따로 적음(정리는 다시 연 것이 아니고, 이어 열면 새로 연 것)', o['2026-12-05'] == [] and [k for k, _ in o['2026-12-06']] == ['2026-12-05'] and [k for k, _ in o['2026-12-07']] == ['2026-12-05'] and [k for k, _ in o['2026-12-08']] == ['2026-12-07']
+       and o['2026-12-06'][0][1] == dict(act=110.0, lost=10.0, causes={'hook|가': dict(s=10.0, n=1)}), o)
+
+    def f(L):
+        for k in (0, 1):
+            L.base['version'] = '1.%d' % k
+            L.human(86400 * k); L.say(86400 * k + 100)
+    ok('G35', 'Claude Code 버전이 바뀌면 다시 연 것으로 봄', not any(x.get('old') for x in run_one(f)[0].values()), '')
+    d1 = lambda act, s, old=None: dict(act=act, lost=s, first=[], on=[], causes={'hook|plugin:gate': dict(s=s, x=s, n=9)}, **(dict(old=old) if old else {}))
+    st = dict(days={'2026-12-03': d1(20000, 1000), '2026-12-05': d1(20000, 1000), '2026-12-06': d1(20000, 1000, {'2026-12-04': dict(act=6000, lost=900, causes={'hook|plugin:gate': dict(s=900, n=8)}), '2026-12-05': dict(act=100, lost=1, causes={})})}, changes=[dict(id='c', kind='off', name='gate', day='2026-12-04')])
+    st['days'].pop('2026-12-05')
+    r = G.compare(st, st['changes'][0], '2026-12-07')
+    ok('G36', '끄기 전(끈 날까지)에 연 창의 시간은 뒤쪽 셈에서 빼고 얼마나 뺐는지 알림. 끈 뒤에 연 창은 셈', (r['after']['act'], r['after']['n'], r['old'], r['state']) == (14000, 1, 6000, 'ok') and r['after']['cause'] == round(100 / 60 / (14000 / 36000), 1) and r['before']['act'] == 20000, r)
+
+    # ---------- "1분 넘게" 규칙, 훅을 넣은 앱
+    c2, s2 = os.path.join(root, 'c2'), os.path.join(root, 'g2.json')
+    os.makedirs(os.path.join(root, 'Applications', 'Kiwi.app'))
+    KC, MY, NO = 'sh "$HOME/.kiwi/agent-hooks/a.sh"', 'python3 "$HOME/.claude/hooks/check.py"', 'sh "$HOME/.nothing/a.sh"'
+    os.makedirs(c2)
+    json.dump(dict(hooks=dict(PreToolUse=[dict(hooks=[dict(type='command', command=c) for c in (KC, MY, NO)])])), open(os.path.join(c2, 'settings.json'), 'w'))
+    L = Log(os.path.join(c2, 'projects', '-p', 'w.jsonl'), 4)
+    L.human(0); L.call(10, 'a', command='build'); L.add(100, type='queue-operation', operation='enqueue', content='이것도'); L.result(700, 'a')
+    L.hook(720, KC, 5000); L.hook(740, MY, 4000); L.hook(760, NO, 3000); L.say(800); L.write()
+
+    def run2(*a, until='2026-12-05T21:00:00Z'):
+        p = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'gains.py'), '--config', c2, '--store', s2, '--until', until, *a], capture_output=True, text=True, env=dict(os.environ, HOME=root))
+        return json.loads(p.stdout) if p.returncode == 0 else dict(causes=[], changes=[], err=p.stderr[-400:])
+    s = json.load(open(s2, encoding='utf8')) if os.path.exists(s2) else dict(format=1)
+    OLD = 'sh "$HOME/.kiwi/agent-hooks/a.sh" --old'                         # 앱이 명령 글을 바꾸기 전에 돈 것: 저장한 주인은 "내 설정"
+    s['owners'] = {G.D.digest('PreToolUse\n' + OLD): 'settings'}; json.dump(s, open(s2, 'w', encoding='utf8'))
+    L.hook(780, OLD, 2000); L.write()
+    v = run2()
+    c = {x['key']: x for x in v['causes']}
+    ok('G37', '내 설정의 훅 가운데 깔린 앱의 폴더에서 도는 것은 그 앱 이름으로 나누고(앱이 예전에 넣었던 명령도), 나머지는 훅마다 파일 이름으로', (c.get('hook|settings:Kiwi') or {}).get('s') == 7 and (c.get('hook|settings/check.py') or {}).get('s') == 4 and (c.get('hook|settings/a.sh') or {}).get('s') == 3 and 'hook|settings' not in c and c['hook|settings:Kiwi']['owner'] == 'settings:Kiwi', v)
+    ok('G43', '훅의 이름: 안내 글은 그대로, 명령이면 스크립트 이름만(경로·인자는 남기지 않음), 없으면 빈 글', [G.hook_name(x) for x in ('한국어인지 확인', 'node ${X}/.aif/bin/aif.mjs check --a /Users/' + 'kim/b', 'cat /etc/x')] == ['한국어인지 확인', 'aif.mjs', ''], '')
+    ok('G44', '앱 이름은 깔려 있는 것만: 앱 안의 파일, 앱 이름의 숨은 폴더. 둘 이상이면 말하지 않음', [G.app_of(x, {'Kiwi', 'Lime'}) for x in ('/Applications/Kiwi.app/Contents/h', 'sh ~/.lime/h', '/Applications/Nope.app/h', 'sh ~/.lime/h /Applications/Kiwi.app/h')] == ['Kiwi', 'Lime', None, None], '')
+    ok('G38', '규칙을 넣기 전: 아직 줄일 수 있는 것', c['wait|']['ruled'] is False and v['changes'] == [], v)
+    md = os.path.join(c2, 'CLAUDE.md')
+    open(md, 'w', encoding='utf8').write('- 1분 넘게 걸릴 명령은 뒤에서 돌리고(run_in_background), 그동안 다른 일을 이어서 한다.\n')
+    t4 = datetime(2026, 12, 4, 12, tzinfo=timezone.utc).timestamp(); os.utime(md, (t4, t4))
+    v = run2(); w = run2(until='2026-12-06T21:00:00Z')
+    c = {x['key']: x for x in w['causes']}
+    ok('G39', '"1분 넘게" 규칙이 계정 규칙 파일에 있으면 누르지 않아도 바꾼 것으로 알고, 여러 번 재도 한 번만 적음', c['wait|']['ruled'] is True and [(x['kind'], x['key'], x['day'], x['auto']) for x in w['changes']] == [('mark', 'wait|', '2026-12-04', True)], (v['changes'], w['changes']))
+    os.remove(md)
+    v = run2()
+    ok('G40', '규칙을 지우면 다시 줄일 수 있는 것으로', v['changes'] == [] and {x['key']: x for x in v['causes']}['wait|']['ruled'] is False, v['changes'])
+    s = json.load(open(s2, encoding='utf8')); s['keep'] = ['hook|settings']; s['info'].pop('hook|settings:Kiwi'); s['info'].pop('hook|settings/check.py'); json.dump(s, open(s2, 'w', encoding='utf8'))
+    v = run2(); k = {x['key']: x['keep'] for x in v['causes']}
+    v = run2('--unkeep', 'hook|settings:Kiwi'); k2 = {x['key']: x['keep'] for x in run2()['causes']}
+    ok('G41', '예전에 "내 설정의 훅"을 그대로 두기로 했으면 이름으로 나뉜 뒤에도 그대로(되돌린 것은 다시 두지 않음)', k['hook|settings:Kiwi'] and k['hook|settings/check.py'] and not k2['hook|settings:Kiwi'], (k, k2))
+    js = open(os.path.join(ROOT, 'app', 'renderer', 'app.js'), encoding='utf8').read()
+    ok('G42', '화면이 넣어 달라는 규칙과 엔진이 찾는 규칙이 같음', G.WAIT_RULE in js, '')
     shutil.rmtree(root)
     print('%d/%d' % (sum(res), len(res)))
     sys.exit(0 if all(res) else 1)

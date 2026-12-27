@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('api', {
   diagOpen: (anchor) => ipcRenderer.invoke('diag-open', anchor),
   diagShare: (op) => ipcRenderer.invoke('diag-share', op),
   diagPlanClear: () => ipcRenderer.invoke('diag-plan-clear'),
-  claudeLink: () => ipcRenderer.invoke('claude-link'),
+  claudeLink: (req) => ipcRenderer.invoke('claude-link', req),
   claudeOpen: (req) => ipcRenderer.invoke('claude-open', req),
   since: () => ipcRenderer.invoke('since'),
   stopped: (op) => ipcRenderer.invoke('stopped', op),

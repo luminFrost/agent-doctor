@@ -10,6 +10,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import signal
 import statistics
 import sys
@@ -30,6 +31,7 @@ ALL = '*'              # 실린 목록 전체의 글자 수를 담는 열쇠
 WAIT_MIN = 10          # 이보다 짧게 기다린 것은 세지 않는다(초)
 SAME = 0.1            # 이 안의 차이는 "비슷함"
 CHANGES_MAX = 50
+WAIT_RULE = '1분 넘게 걸릴 명령은 뒤에서 돌리고(run_in_background), 그동안 다른 일을 이어 간다'      # 화면(app.js)이 넣어 달라고 하는 규칙과 같게
 
 
 # ---------- 구간 셈
@@ -231,6 +233,47 @@ def measure_session(rows, owner_of):
     return {k: clip(v, segs) for k, v in iv.items()}, hits, info, segs, first, listed
 
 
+def opened(rows):
+    """이 대화를 연 때들 [(때, 날)]. 닫았다 이어 열면(resume, 버전이 바뀜) 새로 연 것: 그때부터 지금 설정이 쓰인다"""
+    out, ver = [(rows[0][0], day_of(rows[0][0]))], None
+    for t, e in rows:
+        a = e.get('attachment')
+        again = isinstance(a, dict) and str(a.get('hookName') or '') in ('SessionStart:resume', 'SessionStart:startup')
+        v = e.get('version')
+        if again or (v and ver and v != ver):
+            out.append((t, day_of(t)))
+        ver = v or ver
+    return out
+
+
+def from_old(opens, segs, iv, hits):
+    """앞선 날에 연 창에서 한 일: {그날: {연 날: {act, lost, causes}}}. 끈 것이 그 창에서는 그대로 돌므로 앞뒤를 견줄 때 뺀다"""
+    out = {}
+    if day_of(opens[0][0]) == day_of(max([s[1] for s in segs] or [opens[0][0]])):
+        return out
+    for i, (t0, od) in enumerate(opens):
+        t1 = opens[i + 1][0] if i + 1 < len(opens) else float('inf')
+        if t1 <= t0:
+            continue
+        at = lambda d: out.setdefault(d, {}).setdefault(od, dict(act=0.0, lost=0.0, causes={}))
+        one = lambda d, k: at(d)['causes'].setdefault(k, dict(s=0.0, n=0))
+        for d, v in split_days(clip(segs, [[t0, t1]])).items():
+            if d > od:
+                at(d)['act'] += span(v)
+        for d, v in split_days(clip([x for w in iv.values() for x in w], [[t0, t1]])).items():
+            if d > od:
+                at(d)['lost'] += span(v)
+        for k, w in iv.items():
+            for d, v in split_days(clip(w, [[t0, t1]])).items():
+                if d > od:
+                    one(d, k)['s'] += span(v)
+        for k, tl in hits.items():
+            for t in tl:
+                if t0 <= t < t1 and day_of(t) > od:
+                    one(day_of(t), k)['n'] += 1
+    return out
+
+
 def collect(pdir, begin, end, owner_of):
     """날짜별 {act, lost, first, on, causes: {원인: {s, x, n}}}. s: 그 원인의 시간, x: 그 원인만 없으면 줄어드는 시간"""
     days, info, newest = {}, {}, {}
@@ -243,6 +286,13 @@ def collect(pdir, begin, end, owner_of):
         info.update(inf)
         for d, v in split_days([tuple(x) for x in segs]).items():
             day(d)['act'] += span(v)
+        for d, by_open in from_old(opened(rows), segs, iv, hits).items():
+            for od, o in by_open.items():
+                x = day(d).setdefault('old', {}).setdefault(od, dict(act=0.0, lost=0.0, causes={}))
+                x['act'], x['lost'] = round(x['act'] + o['act'], 1), round(x['lost'] + o['lost'], 1)
+                for k, c in o['causes'].items():
+                    y = x['causes'].setdefault(k, dict(s=0.0, n=0))
+                    y['s'], y['n'] = round(y['s'] + c['s'], 1), y['n'] + c['n']
         d0 = day(day_of(rows[0][0]))
         d0['on'] |= set(on) - {ALL}
         if on and rows[0][0] >= newest.get(day_of(rows[0][0]), 0):       # 그날 마지막으로 연 대화의 목록
@@ -307,6 +357,24 @@ def merge(store, days, info, now):
 
 
 # ---------- 훅의 주인
+def installed_apps():
+    """이 PC에 깔린 앱 이름"""
+    out = set()
+    for d in ('/Applications', os.path.join(os.path.expanduser('~'), 'Applications')):
+        try:
+            out |= {n[:-4] for n in os.listdir(d) if n.endswith('.app')}
+        except OSError:
+            continue
+    return out
+
+
+def app_of(text, apps):
+    """훅 명령이 깔린 앱의 것이면 그 이름: 앱 안의 파일이거나, 홈에 있는 그 앱 이름의 숨은 폴더(~/.이름/). 하나로 정해지지 않으면 None"""
+    low = {a.lower(): a for a in apps}
+    found = {n for n in re.findall(r'/([^/"\']+)\.app/', text) if n in apps} | {low[n.lower()] for n in re.findall(r'(?<=/)\.([A-Za-z][\w-]*)/', text) if n.lower() in low and n.lower() != 'claude'}
+    return found.pop() if len(found) == 1 else None
+
+
 def owners(config, pdir, store):
     """(때, 명령) → 주인을 알려 주는 함수. 지금 설정에서 찾고, 끈 뒤에도 지난 기록의 주인을 알도록 명령의 지문을 남긴다"""
     cwds = repeats.cwds_of(pdir)
@@ -314,9 +382,10 @@ def owners(config, pdir, store):
     sfiles = D.settings_files_for(config, cwds)
     plugins = D.installed_plugins(os.path.join(config, 'plugins', 'installed_plugins.json'), sfiles)
     hooks, _ = D.registered_hooks(plugins, sfiles, cwds)
-    table = {}
+    table, apps, names = {}, installed_apps(), {}
     for h in hooks:
-        own = h['owner'] if h['owner'].startswith('plugin:') else 'settings'
+        name = None if h['owner'].startswith('plugin:') else app_of(h.get('raw') or h['text'], apps)
+        own = h['owner'] if h['owner'].startswith('plugin:') else 'settings:' + name if name else 'settings'
         for text in {h.get('raw') or h['text'], h.get('status') or ''} - {''}:
             fp = D.digest(h['event'] + '\n' + text)
             table[fp] = own if table.get(fp, own) == own else 'shared'      # 같은 명령이 여러 곳에 등록됨: 누구 것인지 모름
@@ -325,7 +394,13 @@ def owners(config, pdir, store):
     def of(ev, cmd):
         if cmd == 'callback':
             return 'app'                # Claude 앱 안의 훅(명령이 없음)
-        return store['owners'].get(D.digest(ev + '\n' + cmd), 'unknown')
+        own = store['owners'].get(D.digest(ev + '\n' + cmd), 'unknown')
+        if own == 'settings':           # 앱이 명령 글을 바꾸면 예전 지문에는 앱 이름이 없다
+            if cmd not in names:
+                app, name = app_of(cmd, apps), hook_name(cmd)
+                names[cmd] = 'settings:' + app if app else 'settings/' + name if name else own
+            own = names[cmd]
+        return own
     return of, plugins, hooks
 
 
@@ -334,6 +409,14 @@ def block_owner(title, plugins, hooks, cache):
     found = D.text_found_in(title, plugins, hooks, cache) or D.text_found_prefix(title, plugins, hooks, cache)[1]
     names = {n for f in found for n, P in plugins.items() if any(D._in_dir(f, p) for p in P['paths'])}
     return names.pop() if len(names) == 1 else None
+
+
+def hook_name(cmd):
+    """내 설정에 넣은 훅의 이름: 화면에 뜨는 안내 글, 없으면 부르는 스크립트 파일 이름(경로는 남기지 않는다)"""
+    if '/' not in cmd and len(cmd) <= 60:
+        return cmd.strip()
+    m = re.search(r'([\w.-]+\.(?:py|sh|js|mjs|cjs|ts|rb|pl|cmd|ps1))(?![\w.])', cmd)
+    return m.group(1) if m else ''
 
 
 # ---------- 바꾼 것
@@ -362,17 +445,34 @@ def note_changes(store, history):
         seen['at'], seen['plugins'] = at, names
 
 
-def side(store, days, key):
-    """한쪽 기간의 값: 일한 시간, 10시간 일할 때 잃은 분, 원인의 것, 횟수, 열 때 읽는 양"""
+def note_rule(store, config, today):
+    """오래 걸리는 명령을 뒤에서 돌리는 규칙이 계정 규칙 파일에 있나. 있으면 그 파일을 고친 날에 바꾼 것으로 적고, 지우면 그 표시도 지운다"""
+    hit = repeats.find_rule(WAIT_RULE, config, ())
+    if not hit:
+        store['changes'] = [c for c in store['changes'] if not c.get('auto')]
+    elif 'wait|' in store['info'] and not any(c['kind'] == 'mark' and c['key'] == 'wait|' for c in store['changes']):
+        try:
+            at = day_of(os.path.getmtime(hit['file']))
+        except OSError:
+            at = today
+        add_change(store, dict(kind='mark', key='wait|', name='', day=min(at, today), seen=today, auto=True))
+    return bool(hit)
+
+
+def side(store, days, key, until=''):
+    """한쪽 기간의 값: 일한 시간, 10시간 일할 때 잃은 분, 원인의 것, 횟수, 열 때 읽는 양. until: 이날까지 연 창에서 한 일은 뺀다"""
     xs = [store['days'][d] for d in days if d in store['days']]
-    act = sum(x['act'] for x in xs)
+    old = [o for x in xs for d, o in (x.get('old') or {}).items() if d <= until]
+    gone = [o['causes'].get(key) or {} for o in old]
+    away = sum(o['act'] for o in old)
+    act = max(0, sum(x['act'] for x in xs) - away)
 
     def per(s):
-        return round(s / 60 / (act / 36000), 1) if act else None
+        return round(max(0, s) / 60 / (act / 36000), 1) if act >= 1 else None
     first = [n for x in xs for n in x.get('first') or []]
     c = [x['causes'].get(key) or {} for x in xs]
-    return dict(act=round(act), lost=per(sum(x['lost'] for x in xs)), cause=per(sum(v.get('s', 0) for v in c)) if key else None,
-                n=sum(v.get('n', 0) for v in c) if key else None, start=int(statistics.median(first)) if first else None)
+    return dict(act=round(act), away=round(away), lost=per(sum(x['lost'] for x in xs) - sum(o['lost'] for o in old)), cause=per(sum(v.get('s', 0) for v in c) - sum(v['s'] for v in gone if v)) if key else None,
+                n=sum(v.get('n', 0) for v in c) - sum(v['n'] for v in gone if v) if key else None, start=int(statistics.median(first)) if first else None)
 
 
 def word(b, a):
@@ -388,10 +488,10 @@ def compare(store, c, today):
     if not any(key in x['causes'] for x in store['days'].values()):
         key = None                      # 훅이 없는 플러그인: 읽는 양으로만 견준다
     b = side(store, [at(k) for k in range(-WINDOW, 0)], key)
-    a = side(store, [at(k) for k in range(1, WINDOW + 1) if at(k) <= today], key)      # 바꾼 날은 앞뒤가 섞여 뺀다
+    a = side(store, [at(k) for k in range(1, WINDOW + 1) if at(k) <= today], key, c['day'])      # 바꾼 날은 앞뒤가 섞여 뺀다. 바꾸기 전에 연 창은 옛 설정 그대로라 뺀다
     state = 'no_before' if b['act'] < ENOUGH else 'ok' if a['act'] >= ENOUGH else 'no_after' if today > at(WINDOW) else 'wait'
     others = sum(1 for x in store['changes'] if x['id'] != c['id'] and at(-WINDOW) <= x['day'] <= at(WINDOW))
-    return dict(id=c['id'], kind=c['kind'], name=c['name'], day=c['day'], key=key, state=state, before=b, after=a, left=max(0, ENOUGH - a['act']), others=others,
+    return dict(id=c['id'], auto=bool(c.get('auto')), old=a['away'], kind=c['kind'], name=c['name'], day=c['day'], key=key, state=state, before=b, after=a, left=max(0, ENOUGH - a['act']), others=others,
                 words=dict(cause=word(b['cause'], a['cause']), lost=word(b['lost'], a['lost']), start=word(b['start'], a['start'])) if state == 'ok' else {})
 
 
@@ -416,12 +516,12 @@ def trend(store):
         s = side(store, xs, None)
         n = sum(len(store['days'][d].get('first') or []) for d in xs)
         out.append(dict(at=k, start=s['start'] if n >= TREND_MIN else None, n=n, lost=s['lost'] if s['act'] >= ENOUGH else None, act=s['act'],
-                        changes=[dict(kind=c['kind'], name=c['name'], key=c.get('key')) for c in store['changes'] if of(c['day']) == k]))
+                        changes=[dict(kind=c['kind'], name=c['name'], key=c.get('key'), auto=bool(c.get('auto'))) for c in store['changes'] if of(c['day']) == k]))
     a = [x for x in out if x['start'] is not None]
     return dict(by=by, from_day=ds[0], rows=out, word=word(a[0]['start'], a[-1]['start']) if len(a) > 1 else None)
 
 
-def view(store, now, days, plugins, hooks):
+def view(store, now, days, plugins, hooks, ruled=False):
     begin, today = ((now - timedelta(days=k)).astimezone().strftime('%Y-%m-%d') for k in (days, 0))
     xs = {d: x for d, x in store['days'].items() if begin <= d <= today}
     tot = defaultdict(lambda: dict(s=0.0, x=0.0, n=0, w=0, last=''))
@@ -435,6 +535,8 @@ def view(store, now, days, plugins, hooks):
     for k, t in tot.items():
         i = store['info'].get(k) or {}
         c = dict(key=k, kind=k.split('|', 1)[0], title=i.get('title') or '', owner=i.get('owner'), s=round(t['s']), x=round(t['x']), n=t['n'], w=t['w'], last=t['last'], keep=k in store['keep'], marked=marked.get(k))
+        if c['kind'] == 'wait':
+            c['ruled'] = ruled                    # 줄이는 규칙을 이미 넣었다
         if c['kind'] == 'block':
             c['plugin'] = block_owner(c['title'], plugins, hooks, cache)
             if not c['plugin']:                                     # 켜 둔 것에 없으면 꺼 둔 플러그인의 글인지 본다
@@ -477,9 +579,12 @@ def main(argv=None):
     of, plugins, hooks = owners(a.config, pdir, store)
     begin = (now.astimezone() - timedelta(days=a.days)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()   # 날마다 온전한 하루로
     days, info = collect(pdir, begin, now.timestamp(), of)
+    if 'hook|settings' in store['keep']:      # 앱 이름으로 나누기 전에 그대로 두기로 한 것은 나뉜 뒤에도 그대로
+        store['keep'] += [k for k in info if k.startswith(('hook|settings:', 'hook|settings/')) and k not in store['info']]
     merge(store, days, info, now)
     note_changes(store, a.history)
     today = now.astimezone().strftime('%Y-%m-%d')
+    ruled = note_rule(store, a.config, today)
     if a.mark or a.keep:
         if (a.mark or a.keep) not in store['info']:
             sys.exit('오류: 모르는 원인입니다')
@@ -490,7 +595,7 @@ def main(argv=None):
     if a.unmark:
         store['changes'] = [c for c in store['changes'] if not (c['kind'] == 'mark' and c['id'] == a.unmark)]
     store['keep'] = sorted((set(store['keep']) | {a.keep or a.unkeep}) - {a.unkeep, None})
-    v = view(store, now, a.days, plugins, hooks)
+    v = view(store, now, a.days, plugins, hooks, ruled)
     save_store(a.store, store)
     print(json.dumps(v, ensure_ascii=False))
 

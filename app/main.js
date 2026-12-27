@@ -714,7 +714,7 @@ function openExternal(url) {  // 바깥 주소는 https만, 기본 브라우저�
 // Claude Code를 말이 채워진 채로 연다. 사람이 Enter를 눌러야 시작하고, 앱은 설정을 바꾸지 않는다
 let linkApp = null;   // 앱 시험: 여는 앱이 있는 PC·없는 PC 흉내
 const claudeLinkOn = () => !!(linkApp === null ? app.getApplicationNameForProtocol(ClaudeLink.SCHEME) : linkApp);
-ipcMain.handle('claude-link', () => claudeLinkOn());
+ipcMain.handle('claude-link', (_e, req) => { const { cwd, text } = req || {}; return !claudeLinkOn() ? false : typeof text === 'string' && !ClaudeLink.fits(realOr(String(cwd || '/')), text.trim()) ? 'paste' : 'fill'; });   // 긴 글은 채우지 못해 붙여 넣는다
 ipcMain.handle('claude-open', async (_e, req) => {
   if (!claudeLinkOn()) return { ok: false, error: '이 Mac에는 아직 Claude Code를 여는 길이 등록돼 있지 않습니다' };
   const st = state();
@@ -723,8 +723,8 @@ ipcMain.handle('claude-open', async (_e, req) => {
   const r = ClaudeLink.build(req || {}, homeDir(), roots);
   if (!r.ok) return r;
   lastExternal = r.url;
-  if (IS_TEST) return { ok: true, test: true };
-  try { await shell.openExternal(r.url); return { ok: true }; } catch (e) { return { ok: false, error: `Claude Code를 열지 못했습니다(${String((e && e.message) || e).slice(0, 80)})` }; }
+  if (IS_TEST) return { ok: true, test: true, paste: r.paste };
+  try { await shell.openExternal(r.url); return { ok: true, paste: r.paste }; } catch (e) { return { ok: false, error: `Claude Code를 열지 못했습니다(${String((e && e.message) || e).slice(0, 80)})` }; }
 });
 ipcMain.handle('open-path', async (_e, p0) => {
   const p = String(p0 || '').replace(/^~(?=\/)/, process.env.CA_ENGINE_HOME || app.getPath('home'));   // 결과 파일은 홈을 ~로 줄여 적는다
@@ -926,12 +926,14 @@ async function selftest(outFile) {
     await new Promise((r) => setTimeout(r, 300));
     const clip = await clipboard.readText();
     ok('A06', '"Claude Code로 고치기"를 누르면 보낼 말과 폴더를 먼저 보이고, "글만 복사"면 그 문장이 클립보드에', clip === prm && sh06[0] === prm && /Claude Code로 고치기/.test(sh06[1]) && !!sh06[2] && prm.length > 10, `${sh06[1]} ${sh06[2]} ${clip.slice(0, 80)}`);
-    lastExternal = '';
+    lastExternal = ''; await clipboard.writeText('');
     await js('document.querySelector("#cl-go").click()');
     await wait('document.querySelector("#cl-sheet").hidden', 5000);
     const u49 = lastExternal ? new URL(lastExternal) : null;
+    const long49 = Buffer.byteLength(prm) > 480; const clip49 = await clipboard.readText();
+    const open49 = lastExternal; const short49 = await js('window.api.claudeOpen({ text: "짧은 글 & 하나", cwd: S.home })'); const url49 = new URL(lastExternal).searchParams; lastExternal = open49;
     const out49 = await js('window.api.claudeOpen({ text: "x", cwd: "/etc" })');
-    ok('A49', '"Claude Code 열기": 보인 글과 폴더가 그대로 담긴 주소를 열고 창이 닫힘. 점검 대상 밖의 폴더는 거절', !!u49 && lastExternal.startsWith(ClaudeLink.SCHEME) && u49.searchParams.get('q') === prm && path.isAbsolute(u49.searchParams.get('cwd') || '') && out49.ok === false, `${lastExternal.slice(0, 160)} ${JSON.stringify(out49)}`);
+    ok('A49', '긴 글은 클립보드에 통째로 복사하고 글 없이 폴더만 정해 엶, 짧은 글은 주소에 그대로 담음. 창이 닫히고, 점검 대상 밖의 폴더는 거절', !!u49 && lastExternal.startsWith(ClaudeLink.SCHEME) && long49 && !u49.searchParams.has('q') && clip49 === prm && short49.paste === false && url49.get('q') === '짧은 글 & 하나' && path.isAbsolute(u49.searchParams.get('cwd') || '') && out49.ok === false, `${lastExternal.slice(0, 160)} ${JSON.stringify(out49)}`);
     lastExternal = ''; linkApp = '';
     const no49 = await js('(async () => { const r = await window.api.claudeOpen({ text: "x", cwd: S.home }); await clOpen({ text: "x", cwd: S.home }); const v = [r.ok, document.querySelector("#cl-go").hidden, !document.querySelector("#cl-no").hidden]; clClose(); return v; })()');
     ok('A50', '열 수 없는 PC: 아무것도 열지 않고, 복사해서 쓰는 방법을 안내', no49[0] === false && no49[1] && no49[2] && lastExternal === '', JSON.stringify([no49, lastExternal]));
