@@ -235,6 +235,8 @@ def main():
     T = lambda days, ch=(): G.trend(dict(days=days, changes=list(ch)))
     t = T({'2026-11-02': dy([50000, 40000]), '2026-11-08': dy([60000]), '2026-11-09': dy([30000] * 3, 5000), '2026-11-16': dy([1], 20000)}, [dict(kind='off', name='big', day='2026-11-10')])
     ok('G31', '추이: 월요일부터 한 주로 묶고, 대화 3개·3시간이 안 되는 주는 값을 내지 않으며, 바꾼 것은 그 주에', t['by'] == 'week' and [(x['at'], x['start'], x['lost']) for x in t['rows']] == [('2026-11-02', 50000, 32.7), ('2026-11-09', 30000, None), ('2026-11-16', None, 18.0)] and t['word'] == 'less' and [len(x['changes']) for x in t['rows']] == [0, 1, 0], t)
+    t2 = T({'2026-11-09': dy([1] * 3)}, [dict(kind='mark', name='느린', key='hook|settings/느린', day='2026-11-10', edit='fix')])
+    ok('G60', '추이의 바꾼 것에 훅을 고쳤는지 뺐는지도 담음', [(c['name'], c['edit']) for c in t2['rows'][0]['changes']] == [('느린', 'fix')], t2)
     t = T({'2026-05-04': dy([5] * 3), '2026-05-30': dy([7] * 3), '2026-11-08': dy([9] * 3)})
     ok('G32', '추이: 길면 달로 묶고, 기록이 없으면 없음', t['by'] == 'month' and [(x['at'], x['start']) for x in t['rows']] == [('2026-05-01', 6), ('2026-11-01', 9)] and T({}) is None, t)
 

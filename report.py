@@ -1176,13 +1176,15 @@ print(len(K & found))''' % sorted(keys))))
     ser = S.get('listing_series') or []
     share = min(100, round(100 * big_chars / (tot_chars or 1))) if big else None
     recent = [round(100 * x['by_source'].get('plugin:' + big_name, 0) / (x['chars'] or 1)) for x in ser[-3:]] if big and ser else []
+    NOWSH = recent[-1] if recent else share      # 가장 최근 세션의 몫: 앱의 플러그인 화면과 같은 값
+    SHN = '' if NOWSH == share else '%d일 가운데 값은 %s%%' % (days, share)
     hook_min = (big['hook_ms'] / 60000.0 / days) if big else None
     big_blk = (big['blocks'] / days) if big else None
     src = lambda k: {'m': '<span class="src m">● 실측</span>', 'c': '<span class="src c">■ 계산</span>', 'g': '<span class="src g">▲ Claude 어림</span>'}[k]
     if big:
         lead1 = ('%s 플러그인 하나만 꺼도 효과가 가장 큽니다.' % E(big_name)) if big['uses'] == 0 else ('%s 플러그인은 끄면 효과가 가장 크지만, 쓰고 있어 켜 둘지 검토할 곳입니다.' % E(big_name)) if pct else ('세션마다 읽는 목록을 가장 많이 차지하는 것은 %s 플러그인입니다 — 쓰고 있어 켜 둘지 검토할 곳입니다.' % E(big_name))
         lead2 = ('%d일 동안 한 번도 부르지 않았는데, 켜져 있는 것만으로 ' % days if big['uses'] == 0 else '%d일 동안 %s번 불렀고, ' % (days, num(big['uses']))) + \
-                (('세션마다 처음 읽는 양이 늘어 있었고, 끄면 약 %d%% 줄었습니다(실측).' % pct) if pct else ('세션마다 읽는 목록의 %d%%를 차지합니다.' % share)) + \
+                (('세션마다 처음 읽는 양이 늘어 있었고, 끄면 약 %d%% 줄었습니다(실측).' % pct) if pct else ('최근 세션에서 읽는 목록의 %d%%를 차지합니다%s.' % (NOWSH, '(%s)' % SHN if SHN else ''))) + \
                 ((' 이 기간 막힘 %s번(전체 %s번 중)은 막는 글이 이 플러그인 파일에 있습니다(하루 평균 약 %s번).' % (num(big['blocks']), num(blocks_all), '%.0f' % big_blk if big_blk >= 1 else '%.1f' % big_blk)) if big['blocks'] else '')
         if big['uses']:   # 쓰는 플러그인은 실측이 있어도 끄기를 권하지 않음(사람 결정 2026-12-24)
             lead2 += ' 쓰고 있는 플러그인이라, 켜 둘 만큼 도움이 되는지는 직접 판단하세요.'
@@ -1190,11 +1192,12 @@ print(len(K & found))''' % sorted(keys))))
     else:
         lead0 = ('켜 둔 플러그인이 없어, 플러그인 때문에 매번 읽는 것은 없습니다.' if UNKNOWN and NOPLUG else '시작할 때 읽는 목록이 기록에 없어, 쓸데없이 읽는 것이 있는지는 확인하지 못했습니다.' if UNKNOWN else 'Claude가 시작할 때 매번 읽지만 안 쓰는 것이 %d개 있습니다.' % len(idle) if idle else 'Claude가 시작할 때 쓸데없이 읽는 것이 크게 없습니다.')
         ONE2 = '<div class="one"><b>%s</b>%s</div>' % (lead0, '' if UNKNOWN else ' %s' % ('하나하나는 작아 급하지 않습니다.' if idle else '켜 둔 플러그인 중에 세션마다 읽는 목록을 크게 차지하면서 안 쓰는 것을 찾지 못했습니다.'))
-    SIZE = ('세션을 열 때 읽는 양은 모두 합쳐 약 <b>%.1f만 토큰</b>으로 %s' % (S['start_median'] / 10000.0, {'가벼움': '가벼운 편입니다(2만 이하면 걱정할 크기가 아님)', '보통': '보통입니다(2만~5만)', '무거움': '무거운 편입니다(5만 초과)'}[_D.judge('start_tokens', S['start_median'])])) + '.' if S.get('start_median') else ''
+    SIZE = ('세션을 열 때 읽는 양은 최근 %d일 가운데 값으로 모두 합쳐 약 <b>%.1f만 토큰</b>으로 %s' % (days, S['start_median'] / 10000.0, {'가벼움': '가벼운 편입니다(2만 이하면 걱정할 크기가 아님)', '보통': '보통입니다(2만~5만)', '무거움': '무거운 편입니다(5만 초과)'}[_D.judge('start_tokens', S['start_median'])])) + '.' if S.get('start_median') else ''
     if SIZE:   # 몫(%)만 보고 놀라지 않게 전체 크기와 판정을 함께
         ONE2 = ONE2[:-len('</div>')] + ' ' + SIZE + '</div>'
     BADGE = '정리 권장' if ((big and not big['uses']) or ie) else '검토할 것' if big else '크게 정리할 플러그인 없음'   # 앱의 개선 항목(없는 파일 등)은 모르므로 플러그인 이야기로만 말한다. 쓰는 플러그인만 있으면 "검토할 것"(사람 결정 2026-12-24)
-    badge = {'정리 권장': '<span class="badge mid">! 정리 권장</span>', '검토할 것': '<span class="badge rev">? 검토할 것</span>'}.get(BADGE, '<span class="badge ok">✓ 크게 정리할 플러그인 없음</span>')
+    badge = {'정리 권장': '<span class="badge mid">! 정리 권장</span>' if big and not big['uses'] else '<span class="badge rev">선택 정리</span>',   # 선택뿐이면 앱도 "고칠 항목이 없습니다"
+             '검토할 것': '<span class="badge rev">? 검토할 것</span>'}.get(BADGE, '<span class="badge ok">✓ 크게 정리할 플러그인 없음</span>')
     if APP.get('red') or APP.get('unread'):   # 배지는 하나만: 더 급한 것이 있으면 그것
         badge = '<span class="badge %s">! %s</span>' % ('warn' if APP.get('red') else 'mid', '조치 필요 %d건' % APP['red'] if APP.get('red') else '읽지 못한 설정 파일 %d개' % APP['unread'])
     FIRST = '<div class="one"><b>Claude가 그대로 따라 하면 실패하는 곳이 %d건 있습니다. 먼저 고치세요.</b></div>' % APP['red'] if APP.get('red') else ''
@@ -1213,7 +1216,7 @@ print(len(K & found))''' % sorted(keys))))
     eff = ''
     if big:
         nh_ = sum(1 for h0 in big['hook_list'] if h0['runs']['runs'])
-        rows_e = [('사용량', ('첫 답 전에 읽는 양 <b class="good">−%d%%</b>' % pct) if pct is not None else ('세션마다 읽는 목록에서 차지하는 몫 <b>%d%%</b> — 실제로 줄어드는 양은 잰 값이 없음' % share),
+        rows_e = [('사용량', ('첫 답 전에 읽는 양 <b class="good">−%d%%</b>' % pct) if pct is not None else ('최근 세션의 목록에서 차지하는 몫 <b>%d%%</b>%s — 실제로 줄어드는 양은 잰 값이 없음' % (NOWSH, '(%s)' % SHN if SHN else '')),
                    ('세션을 열 때마다 약 %s 토큰을 덜 읽어 대화 공간이 그만큼 남습니다. 빈 폴더에서 잰 값입니다.' % num(m0['saved'])) if pct is not None else ('목록 글자에 상한이 있어 몫만큼 줄지는 않습니다.' if cap.get('hit') else '목록 글자로 낸 계산값이라 실제로 줄어드는 양은 실측으로 확인하세요.'), src('m') if pct is not None else src('c')),
                   None if hook_min < 0.05 else ('기다림', '훅 실행 시간 최대 <b class="good">−%s</b> / %d일' % (dur(big['hook_ms']), days),
                    '하루 약 %s분. 함께 도는 훅을 더한 값이라 실제로 기다린 시간은 이보다 적습니다. 판정: <b>%s</b>' % ('%.0f' % hook_min if hook_min >= 1 else '%.1f' % hook_min, _D.judge('hook_min_per_day', hook_min)), src('c')),
