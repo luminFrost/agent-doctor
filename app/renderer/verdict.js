@@ -122,6 +122,12 @@
   // 지난 검사와 견준 말. 고친 것만 "나아짐"으로 세고, 숨긴 것·검사한 곳이 바뀐 것은 따로 말한다
   // rules: 이 검사에서 처음 알아본, 규칙으로 넣은 말. fixed는 화면에만 쓰는 이름 목록(글 text에는 건수만 — 공유용에도 들어간다)
   const rulesBetween = (rules, from, to) => (rules || []).filter((r) => { const t = new Date(r.at).getTime(); return t >= new Date(from).getTime() && !(to && t >= new Date(to).getTime()); });
+  // 검사마다 [부터, 까지]: 앞 검사가 다 모은 때부터 이 검사가 다 모은 때까지. 모은 때(gathered)를 적지 않은 옛 검사는 다음 검사 전까지
+  const windows = (plans) => {
+    const ends = plans.map((p, i) => p.gathered || (plans[i + 1] || {}).now || null);
+    return plans.map((p, i) => [i ? ends[i - 1] : p.now, ends[i]]);
+  };
+  // rules 가운데 hook이 있는 것은 고치거나(fix) 설정에서 뺀(off) 훅
   function change(prev, now, ignoreIds, rules) {
     if (!prev || !now) return null;
     if (prev.ntr === 0 || now.ntr === 0) return null;                                  // 기록을 찾지 못한 검사: 사라진 항목이 고친 것이 아니다
@@ -150,12 +156,13 @@
     const fresh = came.length - edited;
     const places = (p) => (p.targets || []).filter((t) => t.included).map((t) => t.name).sort().join('|');
     const parts = [];
-    const learned = rules || [];
+    const learned = (rules || []).filter((r) => !r.hook), hooks = (rules || []).filter((r) => r.hook);
     const real = gone.filter((r) => r.kind !== 'plugin' && !came.some((x) => keyOf(x) === keyOf(r)));     // 끈 플러그인과 일부만 고친 파일은 따로 말한다
-    const fixed = off.map((n) => ({ t: `${n} 플러그인을 끔` })).concat(real.map((r) => ({ t: `고침: ${r.title}`, why: r.where_short || '' })), learned.map((r) => ({ t: `규칙으로 넣음: ${r.title}` })));
+    const fixed = off.map((n) => ({ t: `${n} 플러그인을 끔` })).concat(real.map((r) => ({ t: `고침: ${r.title}`, why: r.where_short || '' })), hooks.map((r) => ({ t: `${r.hook === 'off' ? '설정에서 뺌' : '고침'}: ${r.title}`, why: r.why || '' })), learned.map((r) => ({ t: `규칙으로 넣음: ${r.title}` })));
     if (off.length) parts.push(`${off.join(', ')} 끔`);
     if (on.length) parts.push(`${on.join(', ')} 켬`);
     if (gone.length || came.length) parts.push(`개선할 점 ${before}건 → ${b.length}건`);
+    if (hooks.length) parts.push(`훅 ${hooks.length}개 고침`);
     if (learned.length) parts.push(`규칙 ${learned.length}줄 넣음`);
     if (fresh) parts.push(`새로 ${fresh}건${un1 < un0 ? '(이제 읽은 파일에서 나온 것일 수 있음)' : ''}`);
     if (edited) parts.push(`일부만 고침 ${edited}건`);
@@ -167,7 +174,7 @@
     const moved = parts.length > 0;
     if (moved && places(prev) !== places(now)) parts.push('검사한 곳이 달라 그대로 비교하기 어려움');
     if (moved && prev.version && now.version && prev.version !== now.version) parts.push(`버전이 달라(${prev.version} → ${now.version}) 기준이 바뀌었을 수 있음`);
-    return { text: parts.join(' · ') || '변화 없음', better: off.length > 0 || b.length < before || un1 < un0 || dup1 < dup0 || learned.length > 0, off, on, fixed, from: prev.now };
+    return { text: parts.join(' · ') || '변화 없음', better: off.length > 0 || b.length < before || un1 < un0 || dup1 < dup0 || learned.length > 0 || hooks.length > 0, off, on, fixed, from: prev.now };
   }
 
   // 다시 열 때: 자주 볼 도구가 아니므로 언제 열면 되는지 말해 준다(실사용 후기 2회차)
@@ -201,6 +208,8 @@
   root.verdict = verdict;
   root.change = change;
   root.rulesBetween = rulesBetween;
+  root.windows = windows;
+  root.secs = (n) => `${n < 0.095 ? n.toFixed(2) : n < 9.95 ? String(+n.toFixed(1)) : Math.round(n)}초`;   // 훅이 한 번 도는 시간
   root.stale = stale;
   root.nextCheck = nextCheck;
   root.reportLine = reportLine;

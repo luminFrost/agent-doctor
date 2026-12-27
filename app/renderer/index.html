@@ -13,8 +13,8 @@
     <a data-s="home" class="on" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9.5 10 3.5l7 6M5 8.5V16.5h10V8.5"/></svg><span>홈</span></a>
     <a data-s="scan" href="#" hidden><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v3M10 14v3M3 10h3M14 10h3M5 5l2 2M13 13l2 2M5 15l2-2M13 7l2-2"/></svg><span>검사 중</span></a>
     <a data-s="work" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12v12H4zM4 8.5h12M7 3v3M13 3v3M7.5 12.5l2 2 3.5-3.5"/></svg><span>한 일</span></a>
-    <a data-s="time" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10M5 17h10M6 3v2.5L10 10l4-4.5V3M6 17v-2.5L10 10l4 4.5V17"/></svg><span>되찾은 시간</span><b class="c" id="nav-gn" hidden></b></a>
-    <a data-s="repeats" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 9a6 6 0 0 1 10.5-3.5L16 7M16 3.5V7h-3.5M16 11a6 6 0 0 1-10.5 3.5L4 13M4 16.5V13h3.5"/></svg><span>같은 말 줄이기</span><b class="c" id="nav-rp" hidden></b></a>
+    <a data-s="time" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10M5 17h10M6 3v2.5L10 10l4-4.5V3M6 17v-2.5L10 10l4 4.5V17"/></svg><span>시간 아끼기</span><b class="c" id="nav-gn" hidden></b></a>
+    <a data-s="repeats" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 9a6 6 0 0 1 10.5-3.5L16 7M16 3.5V7h-3.5M16 11a6 6 0 0 1-10.5 3.5L4 13M4 16.5V13h3.5"/></svg><span>규칙 만들기</span><b class="c" id="nav-rp" hidden></b></a>
     <a data-s="check" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9M3 5l1 1 2-2M3 10l1 1 2-2M3 15l1 1 2-2"/></svg><span>점검</span><b class="c" id="nav-n" hidden></b></a>
     <a data-s="settings" href="#" class="last"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg><span>설정</span></a>
     <div class="ver">Claude 설정 파일은 바꾸지 않습니다</div>
@@ -156,8 +156,8 @@
     </section>
 
     <section class="scr" id="time">
-      <h2>되찾은 시간</h2>
-      <p class="mm">막히고 다시 하거나 기다리느라 잃던 시간에서 이미 줄인 것과 더 줄일 수 있는 것을 보여 줍니다.</p>
+      <h2>시간 아끼기</h2>
+      <p class="mm">막히고 다시 하거나 기다리느라 잃는 시간을 줄입니다. 이미 줄인 것과 더 줄일 수 있는 것을 보여 줍니다.</p>
       <div id="gn-top"></div>
       <div class="muted" id="gn-msg" role="status"></div>
       <div id="gn-after" hidden><h2>이미 줄인 것</h2><div id="gn-off"></div><div id="gn-changes"></div></div>
@@ -176,7 +176,7 @@
     </section>
 
     <section class="scr" id="repeats">
-      <h2>같은 말 줄이기</h2>
+      <h2>규칙 만들기</h2>
       <p class="mm">Claude에게 되풀이해 말한 것을 규칙 한 줄로 만들어, 같은 말을 또 하지 않게 합니다.</p>
       <ol id="rp-steps" class="steps"><li>묶기</li><li>골라서 넣기</li><li>지켜지는지 보기</li></ol>
       <div id="rp-top"></div>
@@ -195,7 +195,7 @@
       <details id="pl-how"><summary>숫자를 읽는 법</summary><ul class="small">
         <li><b>부른 횟수</b> — 대화 기록에서 skill·에이전트·MCP 도구를 부른 횟수입니다. 기록이 남지 않은 곳에서 쓴 것은 모릅니다.</li>
         <li><b>목록에서 차지하는 몫</b> — 대화를 열 때 실린 skill 목록의 글자 중 이 플러그인의 것입니다. 목록에는 상한이 있어, 꺼도 그만큼 줄지 않을 수 있습니다.</li>
-        <li><b>기다린 시간</b> — 이 플러그인의 훅이 도는 동안입니다. “되찾은 시간” 화면과 같은 값입니다.</li>
+        <li><b>기다린 시간</b> — 이 플러그인의 훅이 도는 동안입니다. “시간 아끼기” 화면과 같은 값입니다.</li>
         <li>꺼 둔 것은 계정 설정을 봅니다. 한 프로젝트에서만 켠 것은 “꺼 둔 것”에 그 프로젝트 이름과 함께 나옵니다.</li>
       </ul></details>
     </section>

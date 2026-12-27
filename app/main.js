@@ -74,13 +74,17 @@ function listReports() {
   if (!fs.existsSync(REPORTS)) return [];
   const ids = readJSON(IGNORE, { ids: [] }).ids || [];
   let prev = null;
-  const rules = ((readJSON(RP_VIEW, null) || {}).groups || []).filter((g) => g && g.added).map((g) => ({ title: g.title, at: g.added }));   // 규칙으로 넣은 말도 고친 것
+  const rules = ((readJSON(RP_VIEW, null) || {}).groups || []).filter((g) => g && g.added).map((g) => ({ title: g.title, at: g.added }))   // 규칙으로 넣은 말도 고친 것
+    .concat(((readJSON(GN_VIEW, null) || {}).changes || []).filter((c) => c && (c.auto || c.edit) && String(c.seen).includes('T')).map((c) => (c.auto ? { title: '오래 걸리는 명령은 뒤에서 돌리기', at: c.seen }
+      : { title: `“${c.name}” 훅`, hook: c.edit, why: c.quick === 'less' ? `한 번에 ${Verdict.secs(c.was)} → ${Verdict.secs(c.took)}` : '', at: c.seen })));   // 고치거나 뺀 훅도
   const dirs = fs.readdirSync(REPORTS).filter((d) => fs.existsSync(path.join(REPORTS, d, 'plan.json'))).sort();
   const plans = dirs.map((d) => readJSON(path.join(REPORTS, d, 'plan.json'), {}) || {});
+  const good = plans.filter((x) => x.rows);
+  const wins = Verdict.windows(good.map((x) => ({ now: x.now, gathered: (readJSON(path.join(REPORTS, dirs[plans.indexOf(x)], 'gather.json'), null) || {}).at })));
   return dirs.map((d, i) => {
     const p = plans[i];
-    const next = plans.slice(i + 1).find((x) => x.rows);
-    const change = prev && p.rows && prev.format === p.format ? Verdict.change(prev, p, ids, Verdict.rulesBetween(rules, p.now, next && next.now)) : null;
+    const win = wins[good.indexOf(p)] || [];
+    const change = prev && p.rows && prev.format === p.format ? Verdict.change(prev, p, ids, Verdict.rulesBetween(rules, win[0], win[1])) : null;
     if (p.rows) prev = p;
     const g = [0, 0, 0, 0, 0];
     (p.rows || []).forEach((r) => { g[r.g] += 1; });
@@ -417,6 +421,10 @@ ipcMain.handle('repeats', withLock(async (_e, op, arg) => {
     return { ok: true, canRun, ...v };
   }
   writeJSON(RP_VIEW, v);
+  if (op === 'refresh' && arg === 'scan') {   // 검사가 다 모은 때: 이 뒤에 알아본 것은 다음 검사가 한 일로 센다
+    const last = listReports().pop();
+    if (last) writeJSON(path.join(REPORTS, last.dir, 'gather.json'), { at: new Date().toISOString() });
+  }
   try { fs.chmodSync(RP_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
   return { ok: true, view: v };
 }));
@@ -1723,7 +1731,7 @@ async function selftest(outFile) {
     const rf = await js('window.api.repeats("refresh")');
     await js('load().then(() => go("repeats"))');
     const v0 = rf.view || {};
-    ok('E01', '같은 말 줄이기: 모으기는 claude를 부르지 않고, 모은 말의 수가 화면에 보이며, 저장 파일은 나만 읽음', rf.ok && v0.asks >= 2 && calls().length === cE && (await js('document.querySelector("#rp-top").textContent')).includes(`친 말 ${v0.asks}개`) && [RP_STORE, RP_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600), JSON.stringify(rf).slice(0, 300));
+    ok('E01', '규칙 만들기: 모으기는 claude를 부르지 않고, 모은 말의 수가 화면에 보이며, 저장 파일은 나만 읽음', rf.ok && v0.asks >= 2 && calls().length === cE && (await js('document.querySelector("#rp-top").textContent')).includes(`친 말 ${v0.asks}개`) && [RP_STORE, RP_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600), JSON.stringify(rf).slice(0, 300));
     const noAsk = await js('window.api.repeats("run")');
     await js('document.querySelector("#rp-plan").click()');
     const shE = await wait('!document.querySelector("#rp-sheet").hidden', 60000);
@@ -1756,12 +1764,24 @@ async function selftest(outFile) {
     await js('load().then(() => go("time"))');
     const cardG = await js('[...document.querySelectorAll("#gn-list .rp")].map((x) => x.textContent).find((x) => x.includes("시험용 막음")) || ""');
     const rawG = fs.existsSync(GN_STORE) ? fs.readFileSync(GN_STORE, 'utf8') : '';
-    ok('E05', '되찾은 시간: claude를 부르지 않고 재며(막힘 2번 7분), 저장 파일은 나만 읽고 대화 글·홈 경로가 없음', refG.ok && calls().length === cG && cardG.includes('최대 7분') && cardG.includes('2번 막았습니다') && [GN_STORE, GN_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && !rawG.includes('빌드해') && !rawG.includes(homeRP), `${cardG} ${JSON.stringify(refG).slice(0, 200)}`);
+    ok('E05', '시간 아끼기: claude를 부르지 않고 재며(막힘 2번 7분), 저장 파일은 나만 읽고 대화 글·홈 경로가 없음', refG.ok && calls().length === cG && cardG.includes('최대 7분') && cardG.includes('2번 막았습니다') && [GN_STORE, GN_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && !rawG.includes('빌드해') && !rawG.includes(homeRP), `${cardG} ${JSON.stringify(refG).slice(0, 200)}`);
     await js('[...document.querySelectorAll("#gn-list .rp")].find((x) => x.textContent.includes("시험용 막음")).querySelector("[data-op=mark]").click()');
     const markG = await wait('document.querySelector("#gn-changes").textContent.includes("시험용 막음")', 60000);
     const badG = await js('window.api.gains("mark", "block|없는 원인")');
     ok('E06', '"바꿨습니다"를 누르면 "이미 줄인 것"에 나타나되 아직 줄었다고 하지 않음, 모르는 원인·요청은 거절', markG && !(await js('document.querySelector("#gn-changes").textContent')).includes('줄었습니다') && badG.ok === false && !badG.busy && (await js('window.api.gains("rm")')).ok === false, `${await js('document.querySelector("#gn-changes").textContent')} ${JSON.stringify(badG)}`);
     fs.rmSync(path.dirname(logG), { recursive: true, force: true });
+    // 고친 훅: 다시 검사해 다 모으기 전에는 지난 검사의 일로 세지 않고, 모은 뒤에는 홈 맨 위에 나온다
+    const viewG = readJSON(GN_VIEW, {}), gat = path.join(REPORTS, listReports().pop().dir, 'gather.json'), gat0 = fs.existsSync(gat);
+    writeJSON(GN_VIEW, { ...viewG, changes: [{ id: 'e', kind: 'mark', key: 'hook|settings/시험 훅', name: '시험 훅', day: '2026-12-01', seen: new Date().toISOString(), edit: 'fix', was: 1.9, took: 0.06, runs: 9, quick: 'less', done: true, state: 'wait', before: {}, after: {}, left: 0, others: 0, words: {} }] });
+    await js('window.api.repeats("refresh")');
+    const fixG = () => (((listReports().pop() || {}).change || {}).fixed || []).map((x) => `${x.t} ${x.why || ''}`).join('|');
+    const fxA = fixG();
+    await js('window.api.repeats("refresh", "scan")');
+    const fxB = fixG();
+    await js('load().then(() => go("home"))');
+    const hmG = await js('document.querySelector("#home").textContent');
+    writeJSON(GN_VIEW, viewG);
+    ok('E15', '검사가 다 모은 때를 적어, 고친 훅은 그것을 알아본 검사의 일로만 세고 홈에 앞뒤 시간과 함께 나옴', gat0 && !fxA.includes('시험 훅') && fxB.includes('고침: “시험 훅” 훅 한 번에 1.9초 → 0.06초') && hmG.includes('“시험 훅” 훅'), `${gat0} | ${fxA} | ${fxB}`);
     // 마지막 검사 뒤 바뀐 것: 규칙 파일을 고치면 홈이 알리고, 되돌리면 사라짐
     const lastS = listReports().pop();
     const wS = lastS ? (readJSON(path.join(REPORTS, lastS.dir, 'plan.json'), {}).watch || []).find((x) => x.kind === 'file' && fs.existsSync(x.path) && x.path.startsWith(homeRP)) : null;

@@ -299,20 +299,23 @@ def alike(want, have):
 
 
 def find_rule(rule, config, cwds, near=True, old=''):
-    """규칙이 든 지시 문서: dict(file, near). near: 글자는 달라도 다듬어 넣은 줄(똑같이 있으면 None). 바꾸기 전의 줄(old)은 넣은 것이 아니다"""
-    want, paths = norm(rule), rule_paths(config, cwds)
-    for p, _ in paths:
+    """규칙이 든 지시 문서: dict(file, near, only). only: 그 프로젝트에서만 읽으면 프로젝트 이름들, 계정 것이면 None. near: 글자는 달라도 다듬어 넣은 줄(똑같이 있으면 None). 바꾸기 전의 줄(old)은 넣은 것이 아니다"""
+    want, paths, base = norm(rule), rule_paths(config, cwds), lambda c: os.path.basename(c.rstrip('/'))
+    same = []
+    for p, c in paths:
         try:
             if want and want in norm(open(p, encoding='utf8', errors='replace').read()):
-                return dict(file=p, near=None)
+                same.append((p, c))
         except OSError:
             continue
+    if same:
+        return dict(file=same[0][0], near=None, only=None if any(c is None for _, c in same) else sorted({base(c) for _, c in same}))
     best = (0, None)
     for p, c in paths if near else ():
         for n, t in rule_lines(p, 4 * RULE_MAX):
             r = 0 if old and t[:RULE_MAX].strip() == old else alike(want, norm(t))
             if r >= NEAR and r > best[0]:
-                best = (r, dict(file=p, near=dict(file=p, line=n, text=one_line(t, RULE_MAX), project=os.path.basename(c.rstrip('/')) if c else None)))
+                best = (r, dict(file=p, near=dict(file=p, line=n, text=one_line(t, RULE_MAX), project=base(c) if c else None), only=[base(c)] if c else None))
     return best[1]
 
 
@@ -329,7 +332,7 @@ def view(store, config, now, cwds=()):
     asks, sent = {a['id']: a for a in store['asks']}, set(store['sent'])
     groups = []
     for g in store['groups']:
-        hit = find_rule(g['rule'], config, cwds, not g.get('unliked'), (g.get('like') or {}).get('text') or '') or dict(file=None, near=None)
+        hit = find_rule(g['rule'], config, cwds, not g.get('unliked'), (g.get('like') or {}).get('text') or '') or dict(file=None, near=None, only=None)
         f = hit['file']
         if f and not g.get('added'):
             g['added'] = now.isoformat(timespec='seconds')
@@ -339,7 +342,7 @@ def view(store, config, now, cwds=()):
         after = [a for a in said if g.get('added') and a['at'] > g['added']]
         checked = [a for a in store['asks'] if g.get('added') and a['at'] > g['added'] and a['id'] in sent]
         groups.append(dict(key=g['key'], title=g['title'], rule=g['rule'], scope=g['scope'], hidden=bool(g.get('hidden')), n=len(said), said=said,
-                           added=g.get('added'), file=f, near=hit['near'], after=len(after), checked=len(checked),
+                           added=g.get('added'), file=f, near=hit['near'], only=hit['only'], after=len(after), checked=len(checked),
                            like=None if g.get('unliked') else like_now(g.get('like')), unliked=bool(g.get('unliked')), compared=bool(g.get('compared'))))
     groups.sort(key=lambda g: (bool(g['added']) and not g['after'], -g['n'], g['title']))
     new = [a for a in store['asks'] if a['id'] not in sent]

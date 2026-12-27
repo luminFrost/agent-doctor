@@ -308,6 +308,66 @@ def main():
     ok('G41', '예전에 "내 설정의 훅"을 그대로 두기로 했으면 이름으로 나뉜 뒤에도 그대로(되돌린 것은 다시 두지 않음)', k['hook|settings:Kiwi'] and k['hook|settings/check.py'] and not k2['hook|settings:Kiwi'], (k, k2))
     js = open(os.path.join(ROOT, 'app', 'renderer', 'app.js'), encoding='utf8').read()
     ok('G42', '화면이 넣어 달라는 규칙과 엔진이 찾는 규칙이 같음', G.WAIT_RULE in js, '')
+    ok('G56', '훅을 권하는 크기와 앞뒤를 견주는 횟수가 화면과 엔진에서 같음', 'const GN_SMALL = %d;' % G.EDIT_MIN in js and 'const GN_RUNS = %d;' % G.EDIT_RUNS in js, '')
+    # ---------- 고치거나 뺀 훅을 스스로 알아보기(0.18.1)
+    c3, s3, home3 = os.path.join(root, 'c3'), os.path.join(root, 'g3.json'), os.path.join(root, 'h3')
+    os.makedirs(c3); os.makedirs(os.path.join(home3, 'hk'))
+    SL, SM = os.path.join(home3, 'hk', 'slow.py'), os.path.join(home3, 'hk', 'small.py')
+    ts = lambda d, h=0: datetime(2026, 12, d, h, tzinfo=timezone.utc).timestamp()
+
+    def script(f, text, at):
+        open(f, 'w', encoding='utf8').write(text); os.utime(f, (at, at))
+
+    def conf(*names):
+        json.dump(dict(hooks=dict(PreToolUse=[dict(hooks=[dict(type='command', command='python3 "$HOME/hk/%s"' % n) for n in names])])), open(os.path.join(c3, 'settings.json'), 'w'))
+
+    def runs(name, day, n, ms, hour=10):
+        L = Log(os.path.join(c3, 'projects', '-q', '%s-%d-%d.jsonl' % (name, day, hour)), day, hour)
+        L.human(0)
+        for i in range(n):
+            L.say(20 * i + 1); L.hook(20 * i + 15, 'python3 "$HOME/hk/%s"' % name, ms); L.say(20 * i + 16)
+        L.write()
+
+    def run3(until):
+        p = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'gains.py'), '--config', c3, '--store', s3, '--until', until], capture_output=True, text=True, env=dict(os.environ, HOME=home3))
+        v = json.loads(p.stdout) if p.returncode == 0 else dict(causes=[], changes=[], err=p.stderr[-600:])
+        return v, {x['key']: x for x in v['causes']}, [x for x in v['changes'] if x.get('edit')]
+    KS, KM = 'hook|settings/slow.py', 'hook|settings/small.py'
+    script(SL, 'a', ts(1)); script(SM, 'a', ts(1)); conf('slow.py', 'small.py')
+    runs('slow.py', 3, 50, 10000); runs('small.py', 3, 10, 1000, 14)
+    v, c, e = run3('2026-12-03T20:00:00Z')
+    ok('G45', '고치지 않은 훅은 그대로 줄일 수 있는 것', e == [] and c[KS]['done'] is False and c[KS]['s'] == 500, v)
+    script(SL, 'b', ts(4, 9)); script(SM, 'b', ts(4, 9))
+    v, c, e = run3('2026-12-04T09:30:00Z')
+    ok('G46', '훅 파일을 고치면 누르지 않아도 바꾼 것으로 앎: 고친 날·고치기 전 한 번의 시간. 아직 돌지 않아 줄었다고 하지 않지만 더 권하지 않음. 작은 훅은 적지 않음',
+       [(x['key'], x['day'], x['edit'], x['was'], x['runs'], x['took'], x['quick']) for x in e] == [(KS, '2026-12-04', 'fix', 10.0, 0, None, None)] and c[KS]['done'] is True and c[KS]['marked'] is None, (v, e))
+    seen = e[0]['seen'] if e else ''
+    runs('slow.py', 4, 4, 100)
+    v, c, e = run3('2026-12-04T20:00:00Z')
+    ok('G47', '몇 번 돌지 않았으면(5번 미만) 앞뒤를 말하지 않고, 여러 번 재도 한 번만 적음', len(e) == 1 and e[0]['runs'] == 4 and e[0]['quick'] is None and e[0]['seen'] == seen and seen.startswith('2026-12-04T09:30'), e)
+    runs('slow.py', 5, 6, 100)
+    v, c, e = run3('2026-12-05T20:00:00Z')
+    ok('G48', '다섯 번 넘게 돌면 한 번에 걸린 시간의 앞뒤를 견줌', e[0]['quick'] == 'less' and (e[0]['was'], e[0]['took'], e[0]['runs']) == (10.0, 0.1, 10) and c[KS]['done'] is True, e)
+    script(SL, 'c', ts(6, 9)); runs('slow.py', 6, 6, 9800)
+    v, c, e = run3('2026-12-06T20:00:00Z')
+    ok('G49', '다시 고쳤는데 한 번에 걸리는 시간이 처음과 비슷하면 다시 줄일 수 있는 것으로. 처음 고치기 전과 견줌', len(e) == 1 and e[0]['day'] == '2026-12-06' and e[0]['was'] == 10.0 and e[0]['quick'] == 'same' and c[KS]['done'] is False, e)
+    v, c, e = run3('2027-01-08T20:00:00Z')
+    ok('G50', '고친 날이 재는 기간보다 앞이면 남은 값은 모두 고친 뒤의 것: 다시 크기로 판단', KS not in c and [G.after_edit(dict(key='k', edit='fix', at=10, was=10), {'k': [(t, 1) for t in range(20, 30)]}, b)['done'] for b in (5, 15)] == [True, False], v)
+    json.dump(dict(json.load(open(s3, encoding='utf8')), changes=[], scripts={}), open(s3, 'w', encoding='utf8'))
+    v, c, e = run3('2026-12-06T20:00:00Z')
+    ok('G51', '처음 재는 PC: 재는 기간에 파일이 바뀌었으면 그날을 고친 날로 보고, 알아본 때가 아니라 고친 때로 적음', [(x['day'], x['seen'][:16]) for x in e] == [('2026-12-06', '2026-12-06T09:00')], e)
+    conf('small.py')
+    v, c, e = run3('2026-12-07T20:00:00Z')
+    ok('G52', '설정에서 뺀 훅도 앎: 마지막으로 돈 날, 더 권하지 않음', [(x['key'], x['day'], x['edit']) for x in e] == [(KS, '2026-12-06', 'off')] and c[KS]['done'] is True, e)
+    open(os.path.join(c3, 'settings.json'), 'a').write('깨짐')
+    json.dump(dict(json.load(open(s3, encoding='utf8')), changes=[]), open(s3, 'w', encoding='utf8'))
+    v, c, e = run3('2026-12-07T20:00:00Z')
+    ok('G53', '설정 파일을 읽지 못했으면 뺐다고 하지 않음', e == [] and c[KS]['done'] is False, e)
+    conf('slow.py', 'small.py'); run3('2026-12-07T21:00:00Z'); conf('small.py'); off = run3('2026-12-07T21:10:00Z')[2]; conf('slow.py', 'small.py'); os.utime(SL, (ts(1) - 90 * 86400,) * 2)
+    v, c, e = run3('2026-12-07T21:20:00Z')
+    ok('G54', '뺐던 훅을 다시 넣으면 뺐다는 기록을 지움', [x['edit'] for x in off] == ['off'] and e == [] and c[KS]['done'] is False, (off, e))
+    raw3 = open(s3, encoding='utf8').read()
+    ok('G55', '저장 파일에 훅의 경로·내용이 없음(지문만)', '/hk/' not in raw3 and home3 not in raw3 and KS in raw3, raw3[-300:])
     shutil.rmtree(root)
     print('%d/%d' % (sum(res), len(res)))
     sys.exit(0 if all(res) else 1)

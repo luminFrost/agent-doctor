@@ -144,6 +144,8 @@ def rules_case(ok):
     ok('R35', '문장을 조금 다듬어 넣었고 뒤에 다른 문장이 있어도 넣은 것으로 알아보고, 어디에 어떻게 들어갔는지 앎', b['added'] and b['file'] == md and b['near'] and b['near']['line'] == 2 and b['near']['project'] == 'shop' and '권한은' in b['near']['text'], b)
     c, d = kr('--unlike', 'kr'), kr('--like', 'kr')
     ok('R36', '"이 규칙이 아님"이라고 하면 넣은 것으로 보지 않고, 되돌리면 다시 알아봄', c['added'] is None and c['near'] is None and d['added'] and d['near'], (c, d))
+    o1 = b['only']; put(md, '- %s\n' % long_); o2 = kr()['only']; put(acc, '- %s\n' % long_); o3 = kr(); put(acc, '# 규칙\n')
+    ok('R42', '넣은 규칙을 어디에서 읽는지: 한 프로젝트 문서면 그 이름(다듬어 넣었어도), 계정 문서에도 있으면 모든 프로젝트', o1 == o2 == ['shop'] and o3['only'] is None and o3['added'], (o1, o2, o3['only']))
     put(md, '# 규칙\n- 사람에게 보이는 글은 짧게 쓴다\n- 답은 한국어로 쓴다\n- 사람에게 보이는 글(답, 질문, 결과 보고)은 처음부터 끝까지 확인하고 한국어로 쓴다\n')
     ok('R37', '주제나 앞부분만 비슷한 줄은 넣은 것이 아님', kr()['added'] is None, kr())
     s = json.load(open(store, encoding='utf8')); close = long_.replace('결과 보고', '보고'); s['groups'][0]['like'] = dict(file=md, line=1, text=close, project='shop'); json.dump(s, open(store, 'w', encoding='utf8'))

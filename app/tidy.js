@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const KEEP_FULL = 3;                                  // 자세한 파일까지 그대로 두는 최근 검사 수
-const KEEP_FILES = new Set(['plan.json', 'since.json']);   // 덜어 낸 검사에도 남기는 것
+const KEEP_FILES = new Set(['plan.json', 'since.json', 'gather.json']);   // 덜어 낸 검사에도 남기는 것
 const STAMP = /^\d{4}(-\d\d){5}$/;
 
 function sizeOf(p) {
