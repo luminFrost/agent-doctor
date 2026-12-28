@@ -1,6 +1,6 @@
 // AI 설정 진단 앱 — 창, 점검 엔진(파이썬) 실행, 숨김 항목·기록·설정 파일을 다룬다.
 // 엔진은 파일을 바꾸지 않는다. 앱도 사용자의 프로젝트 파일은 바꾸지 않는다(열기·복사만).
-const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net, session, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
@@ -23,6 +23,10 @@ const DIAG_REPORT = path.join(path.dirname(ENGINE), 'report.py');
 const GN_ENGINE = path.join(path.dirname(ENGINE), 'gains.py');
 const GN_STORE = path.join(DATA, 'gains.json');         // 잃은 시간: 날짜별 초와 횟수(대화 내용 없음, 이 PC에만)
 const GN_VIEW = path.join(DATA, 'gains-view.json');
+const KP_ENGINE = path.join(path.dirname(ENGINE), 'keep.py');
+const KP_STORE = path.join(DATA, 'keep.json');          // 규칙 지킴: 시간별 지킴·어김 횟수와 최근 어긴 자리(이 PC에만)
+const KP_VIEW = path.join(DATA, 'keep-view.json');
+const KP_GUARD = path.join(DATA, 'guard');              // 막는 장치. Claude Code 설정에는 사람이 건다
 const WK_ENGINE = path.join(path.dirname(ENGINE), 'worklog.py');
 const WK_VIEW = path.join(DATA, 'work-view.json');     // 이번 주 한 일: PR·커밋·대화 제목(이 PC에만, 모을 때마다 덮어씀)
 const RP_ENGINE = path.join(path.dirname(ENGINE), 'repeats.py');
@@ -446,6 +450,84 @@ ipcMain.handle('gains', withLock(async (_e, op, arg) => {
   try { fs.chmodSync(GN_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
   return { ok: true, view: v };
 }));
+// ---------- 규칙 지킴: refresh(세기) · quick(걸렸는지 확인) · on/off(막기·알려 주기). 밖으로 보내는 것 없음, Claude 설정은 고치지 않음
+const keepArgs = () => [KP_ENGINE, '--watch-stdin', '--store', KP_STORE, '--guard', KP_GUARD, '--repeats', RP_STORE, '--gains', GN_STORE, ...untilArgs()];
+function keepSave(r) {
+  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  let v;
+  try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  writeJSON(KP_VIEW, v);
+  [KP_VIEW, KP_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
+  return { ok: true, view: v };
+}
+ipcMain.handle('keep-view', () => readJSON(KP_VIEW, null));
+ipcMain.handle('keep', withLock(async (_e, op, arg) => {
+  if (!['refresh', 'quick', 'on', 'off'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
+  diagCancelled = false;
+  fs.mkdirSync(DATA, { recursive: true });
+  const env = await engineEnv();
+  if (diagCancelled) return { ok: false, cancelled: true };
+  const r = await runPy([...keepArgs(), ...(op === 'refresh' ? [] : ['--quick']), ...(op === 'on' || op === 'off' ? [`--${op}=${String(arg)}`] : [])], env);
+  return diagCancelled ? { ok: false, cancelled: true } : keepSave(r);
+}));
+// 자동 확인: macOS가 하루 한 번 앱을 창 없이 열어 세고 닫는다. 사람이 설정에서 켤 때만 등록한다
+const AUTO_ID = 'local.agent-doctor.keep';
+const AUTO_HOUR = 10;
+const AUTO_FILE = path.join(process.env.CA_AGENTS_DIR || path.join(require('os').homedir(), 'Library', 'LaunchAgents'), `${AUTO_ID}.plist`);
+const xmlEsc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const launchctl = (...a) => (process.env.CA_AGENTS_DIR ? true : spawnSync('/bin/launchctl', a, { timeout: 10000 }).status === 0);
+function autoOn() {
+  if (!app.isPackaged && !process.env.CA_AGENTS_DIR) return { ok: false, error: '개발 중인 앱에서는 켤 수 없습니다' };
+  if (process.execPath.includes('/AppTranslocation/') || process.execPath.startsWith('/Volumes/')) return { ok: false, error: '앱을 응용 프로그램 폴더로 옮긴 뒤 켜세요' };
+  fs.mkdirSync(path.dirname(AUTO_FILE), { recursive: true });
+  fs.writeFileSync(AUTO_FILE, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>${AUTO_ID}</string>
+<key>ProgramArguments</key><array><string>${xmlEsc(process.execPath)}</string><string>--keep-check</string></array>
+<key>StartCalendarInterval</key><dict><key>Hour</key><integer>${AUTO_HOUR}</integer><key>Minute</key><integer>0</integer></dict>
+<key>ProcessType</key><string>Background</string>
+</dict></plist>
+`);
+  launchctl('bootout', `gui/${process.getuid()}/${AUTO_ID}`);   // 이미 등록돼 있으면 새 내용으로
+  if (launchctl('bootstrap', `gui/${process.getuid()}`, AUTO_FILE)) return { ok: true };
+  fs.rmSync(AUTO_FILE, { force: true });
+  return { ok: false, error: 'macOS가 등록을 받아 주지 않았습니다' };
+}
+const NOTIFY_WAIT = 3000;
+function notify(title, body) {
+  if (IS_TEST) return Promise.resolve(true);
+  if (!Notification.isSupported()) return Promise.resolve(false);
+  return new Promise((done) => {                       // macOS가 막으면(허용 안 함·서명 문제) 다른 길로 띄우지 않고 앱에서 알린다
+    const n = new Notification({ title, body });
+    n.on('failed', () => done(false));
+    n.on('show', () => done(true));
+    setTimeout(() => done(true), NOTIFY_WAIT);         // 허락을 묻는 창이 떠 있는 동안에는 아무 소식이 없다
+    n.show();
+  });
+}
+ipcMain.handle('auto', async (_e, op) => {
+  let r = { ok: true };
+  if (op === 'on') {
+    r = autoOn();
+    if (r.ok) r.quiet = !(await notify('자동 확인을 켰습니다', '지켜지던 규칙을 다시 자주 어길 때만 이렇게 알려 드립니다.'));   // 이때 macOS가 알림을 허락할지 묻는다
+  } else if (op === 'off') {
+    launchctl('bootout', `gui/${process.getuid()}/${AUTO_ID}`);
+    fs.rmSync(AUTO_FILE, { force: true });
+  }
+  return { ...r, on: fs.existsSync(AUTO_FILE) };
+});
+const KEEP_CHECK = process.argv.includes('--keep-check');
+async function keepCheck() {
+  if (app.dock) app.dock.hide();
+  if (!fs.existsSync(KP_STORE)) return app.exit(0);   // 아직 검사한 적이 없다
+  const r = keepSave(await runPy([...keepArgs(), '--no-files'], await engineEnv()));   // 규칙 파일은 다시 읽지 않는다: 폴더 접근을 묻는 창이 혼자 뜨지 않게
+  const bad = r.ok ? r.view.rules.filter((x) => (r.view.relapsed || []).includes(x.key)) : [];
+  if (process.env.CA_NOTIFY_FILE) fs.writeFileSync(process.env.CA_NOTIFY_FILE, JSON.stringify(bad.map((x) => x.key)));   // 앱 시험
+  else if (bad.length) { await notify('지켜지던 규칙을 다시 어기고 있습니다', `${bad[0].text} · 이번 주 ${bad[0].week[1]}번${bad.length > 1 ? ` · 그 밖에 ${bad.length - 1}가지` : ''}`); }
+  app.exit(0);
+}
 // ---------- 이번 주 한 일: 대화 기록과 git 저장소를 읽기만 한다. 밖으로 보내는 것 없음
 ipcMain.handle('work-view', () => readJSON(WK_VIEW, null));
 ipcMain.handle('work', withLock(async () => {
@@ -636,8 +718,11 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   try {   // AI가 지시서에 적은 결과를 먼저 받는다: 그대로 두기로 한 것은 이번 검사부터 빠진다
     const book = readJSON(AI_BOOK, []);
     const ig = { ids: [], items: [], ...readJSON(IGNORE, {}) };
-    const n = AiResult.collect(book, ig, (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } }, new Date().toISOString().slice(0, 10));
-    if (n) writeJSON(IGNORE, ig);
+    const rd = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
+    const today = new Date().toISOString().slice(0, 10);
+    const n = AiResult.collect(book, ig, rd, today);
+    const past = AiResult.past(book, ig, rd, today);                 // 지난 결정: 다시 나온 항목에 함께 적는다
+    if (n || JSON.stringify(past) !== JSON.stringify(ig.past || {})) writeJSON(IGNORE, { ...ig, past });
     if (book.length) writeJSON(AI_BOOK, book);
   } catch { /* 못 읽으면 지금까지처럼 모두 보인다 */ }
   const args = ['-B', ENGINE, '--out', out, '--progress-json', '--config', CONFIG, '--ignore', IGNORE];  // -B: 묶은 앱 안에 캐시 파일(__pycache__)을 쓰지 않게
@@ -664,7 +749,8 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   child.on('close', (code) => {
     child = null;
     if (code === 0) {
-      const back = (readJSON(path.join(out, 'plan.json'), {}) || {}).back_ids || [];
+      const { back_ids: back = [], moved_ids: moved = {} } = readJSON(path.join(out, 'plan.json'), {}) || {};
+      if (Object.keys(moved).length) writeJSON(IGNORE, AiResult.rename({ ids: [], items: [], ...readJSON(IGNORE, {}) }, moved));
       if (back.length) writeJSON(IGNORE, AiResult.release({ ids: [], items: [], ...readJSON(IGNORE, {}) }, back));
       try { writeJSON(path.join(out, 'since.json'), Since.snap((readJSON(path.join(out, 'plan.json'), {}) || {}).watch || [], homeDir())); } catch { /* 못 남기면 "바뀐 것"만 안 보인다 */ }
       return resolve({ ok: true, dir: out });
@@ -867,7 +953,7 @@ async function selftest(outFile) {
   try {
     const first = await js('document.querySelector("#h-more-diag").hidden && document.querySelector("#h-now").hidden && document.querySelector("#h-win").hidden');   // 결과를 읽기 전의 첫 화면
     await wait('!!document.querySelector("#home.on") && !!S', 10000);
-    ok('A01', '홈: 처음엔 "Claude Code 설정을 점검해 드립니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("점검해 드립니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
+    ok('A01', '홈: 처음엔 "한 번 말한 것이 지켜지게 합니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("지켜지게 합니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
     const pre13 = await js(`(() => { const vis = (x) => { const e = document.querySelector(x); return !!e && e.offsetParent !== null; };
       return { more: document.querySelector('#h-more').open, diag: vis('#dg-open'), rep: vis('#h-rep'), nums: vis('#h-nums'), scan: vis('#scan-btn'), steps: document.querySelectorAll('#h-steps li').length, menu: vis('.side a[data-s=scan]'), priv: !!document.querySelector('#h-more #h-privacy'), extra: !document.querySelector('#h-more-diag').hidden }; })()`);
     ok('B13', '검사 전 홈: "지금 검사"와 세 걸음 안내만, 진단서·보고·숫자 칸과 "검사 중" 메뉴는 숨김, 긴 개인정보 글은 접힌 칸 안',
@@ -1030,8 +1116,8 @@ async function selftest(outFile) {
       var top=[...s.querySelectorAll(":scope > table th")].map(t=>t.textContent.trim());
       return JSON.stringify({open:adv.open,top:top,inAdv:!!adv.querySelector("#set-vague")&&!!adv.querySelector("#inc-add")&&!!adv.querySelector("#exc-add"),ta:s.querySelectorAll("textarea").length,save:!!s.querySelector("#set-save"),vis:adv.querySelector("#inc-add").checkVisibility()})})()`);
     const lay = setLay.startsWith('{') ? JSON.parse(setLay) : {};
-    ok('A38', '설정 첫 화면은 버전·업데이트, 앱 공유, 용량, 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
-      lay.open === false && lay.top.join('|') === '버전|앱 공유|저장 공간|의견' && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
+    ok('A38', '설정 첫 화면은 버전·업데이트, 앱 공유, 자동 확인, 용량, 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
+      lay.open === false && lay.top.join('|') === '버전|앱 공유|자동 확인|저장 공간|의견' && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
     await js('document.querySelector("#set-adv").open = true; document.querySelector("#set-vague").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '고급의 "모호한 표현 검사"을 켜면 저장 버튼 없이 바로 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
@@ -1743,16 +1829,45 @@ async function selftest(outFile) {
     const sentE = await js('document.querySelector("#rp-text").textContent');
     ok('E02', '계획을 보지 않고 보내라는 요청은 거절, 계획 창에는 보낼 글이 그대로 보이고 홈 경로가 없으며 아직 claude를 부르지 않음', noAsk.ok === false && !noAsk.busy && shE && sentE.includes('\n말:\n') && !/\/Users\/\w/.test(sentE) && calls().length === cE, JSON.stringify(noAsk));
     await js('document.querySelector("#rp-yes").click()');
-    const doneE = await wait('document.querySelectorAll(".rp").length === 1', 60000);
+    const doneE = await wait('document.querySelectorAll("#rp-list .rp").length === 1', 60000);
     const again2 = await js('window.api.repeats("run")');
-    ok('E03', '동의하면 claude를 한 번 부르고 묶음과 규칙이 보임, 같은 동의로 다시 보내지 못함', doneE && calls().length === cE + 1 && (await js('document.querySelector(".rp .rule").textContent')) === '가짜 규칙 한 줄을 지킨다' && again2.ok === false && !again2.busy, `${calls().length - cE} ${await js('document.querySelector("#rp-msg").textContent')}`);
-    const likeE = await js('[document.querySelector(".rp .like").textContent, (document.querySelector(".rp [data-pick]").checked ? "골라 둠" : "골라 두지 않음"), (document.querySelector(".rp [data-pick]").click(), document.querySelector("#rp-put").textContent)].join("|")').catch((e) => String(e));
-    await js('document.querySelector(".rp [data-op=unlike]").click()').catch(() => 0);
-    const unE = await wait('!!document.querySelector(".rp [data-op=like]") && !document.querySelector(".rp .like")', 60000);
+    ok('E03', '동의하면 claude를 한 번 부르고 묶음과 규칙이 보임, 같은 동의로 다시 보내지 못함', doneE && calls().length === cE + 1 && (await js('document.querySelector("#rp-list .rp .rule").textContent')) === '가짜 규칙 한 줄을 지킨다' && again2.ok === false && !again2.busy, `${calls().length - cE} ${await js('document.querySelector("#rp-msg").textContent')}`);
+    const likeE = await js('[document.querySelector("#rp-list .rp .like").textContent, (document.querySelector("#rp-list .rp [data-pick]").checked ? "골라 둠" : "골라 두지 않음"), (document.querySelector("#rp-list .rp [data-pick]").click(), document.querySelector("#rp-put").textContent)].join("|")').catch((e) => String(e));
+    await js('document.querySelector("#rp-list .rp [data-op=unlike]").click()').catch(() => 0);
+    const unE = await wait('!!document.querySelector("#rp-list .rp [data-op=like]") && !document.querySelector("#rp-list .rp .like")', 60000);
     fs.writeFileSync(mdE, `${mdWas || ''}\n- 가짜 규칙 한 줄을 지킨다.\n`);
     const rf2 = await js('window.api.repeats("refresh")');
     if (mdWas === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdWas);
     fs.rmSync(path.dirname(logE), { recursive: true, force: true });
+    // 규칙 지킴: 검사가 센 것 → 막기 켜기(걸 내용만 만들고 Claude 설정은 바꾸지 않음) → 끄기, 자동 확인 등록과 해제
+    const cK = calls().length;
+    const logK = path.join(homeRP, '.claude', 'projects', '-keep-test', 'k.jsonl');
+    fs.mkdirSync(path.dirname(logK), { recursive: true });
+    const lineK = (s, type, content) => JSON.stringify({ type, uuid: `k${s}`, timestamp: new Date(atE + s * 1000).toISOString(), cwd: homeRP, message: { role: type, content } });
+    fs.writeFileSync(logK, [lineK(0, 'user', '커밋해 줘'), lineK(5, 'assistant', [{ type: 'tool_use', id: 'k1', name: 'Bash', input: { command: 'npm test | tail -3 && git commit -m a' } }]), lineK(9, 'user', [{ type: 'tool_result', tool_use_id: 'k1', content: 'ok' }])].join('\n') + '\n');
+    const mdK = fs.existsSync(mdE) ? fs.readFileSync(mdE, 'utf8') : null;
+    fs.writeFileSync(mdE, `${mdK || ''}\n- 확인 명령 출력을 파이프로 자른 채 \`&& git commit\`을 잇지 않는다.\n`);
+    const setK = path.join(homeRP, '.claude', 'settings.json'), setK0 = fs.existsSync(setK) ? fs.readFileSync(setK, 'utf8') : null;
+    const rk = await js('window.api.keep("refresh")');
+    await js('load().then(() => go("repeats"))');
+    const ruleK = ((rk.view || {}).rules || []).find((x) => x.kind === 'cut') || {};
+    const cardK = await js(`(document.querySelector('#kp-list .kp[data-key="${ruleK.key}"]') || {}).textContent || ''`);
+    ok('E20', '지킴 현황: claude를 부르지 않고 규칙과 어긴 수를 세어 보이며, 저장 파일은 나만 읽음', rk.ok && ruleK.week && ruleK.week[1] === 1 && cardK.includes('파이프로 자른') && calls().length === cK && [KP_STORE, KP_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600), JSON.stringify([rk.error, ruleK, cardK]).slice(0, 600));
+    const onK = await js(`window.api.keep("on", ${JSON.stringify(ruleK.key || '')})`);
+    const cmdK = JSON.stringify(((onK.view || {}).hooks || {}).PreToolUse || '');
+    const payK = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test | tail -3 && git commit -m a' }, cwd: homeRP });
+    const hookK = (((((onK.view || {}).hooks || {}).PreToolUse || [])[0] || {}).hooks || [])[0] || {};
+    const outK = hookK.command ? spawnSync('/bin/sh', ['-c', hookK.command], { input: payK, encoding: 'utf8', timeout: 20000 }) : {};
+    ok('E21', '막기를 켜면 설정에 걸 명령이 나오고, 그 명령을 그대로 돌리면 실제로 막음. Claude 설정 파일은 앱이 바꾸지 않음', onK.ok && cmdK.includes('guard.py') && outK.status === 0 && String(outK.stdout).includes('"deny"') && (fs.existsSync(setK) ? fs.readFileSync(setK, 'utf8') : null) === setK0, [onK.error, cmdK, outK.status, outK.stdout, outK.stderr].join(' | ').slice(0, 600));
+    const offK = await js(`window.api.keep("off", ${JSON.stringify(ruleK.key || '')})`);
+    const outK2 = hookK.command ? spawnSync('/bin/sh', ['-c', hookK.command], { input: payK, encoding: 'utf8', timeout: 20000 }) : {};
+    ok('E22', '끄면 걸린 채로도 막지 않고, 모르는 요청은 거절', offK.ok && outK2.status === 0 && !String(outK2.stdout).includes('deny') && (await js('window.api.keep("rm")')).ok === false, String(outK2.stdout));
+    const au0 = await js('window.api.auto("get")'), au1 = await js('window.api.auto("on")');
+    const plK = fs.existsSync(AUTO_FILE) ? spawnSync('/usr/bin/plutil', ['-extract', 'ProgramArguments', 'json', '-o', '-', AUTO_FILE], { encoding: 'utf8' }).stdout : '';
+    const au2 = await js('window.api.auto("off")');
+    ok('E23', '자동 확인: 처음은 꺼짐, 켜면 이 앱을 창 없이 여는 등록 파일이 생기고 끄면 없어짐', !!process.env.CA_AGENTS_DIR && au0.on === false && au1.on === true && plK.includes('--keep-check') && plK.replace(/\\\//g, '/').includes(process.execPath) && au2.on === false && !fs.existsSync(AUTO_FILE), JSON.stringify([au0, au1, plK, au2]));
+    if (mdK === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdK);
+    fs.rmSync(path.dirname(logK), { recursive: true, force: true });
     // 잃은 시간: 막힌 기록 하나 → 재기 → 바꿨다고 표시 → 지난 검사에서 끈 플러그인
     const cG = calls().length;
     const logG = path.join(homeRP, '.claude', 'projects', '-gains-test', 'g.jsonl');
@@ -1924,10 +2039,10 @@ async function shots0(dir) {
 }
 
 // 앱은 하나만: 둘째가 뜨면 첫째 창을 앞으로 내고 닫는다(두 앱이 같은 진단서 폴더를 지우거나 claude를 함께 돌리지 않게)
-const firstInstance = app.requestSingleInstanceLock();
+const firstInstance = KEEP_CHECK || app.requestSingleInstanceLock();   // 자동 확인은 열어 둔 앱과 따로 잠깐 돌고 끝난다
 if (!firstInstance) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { if (!firstInstance) return; cleanPartialDiags(); readStopped(); createWindow(); dropCache(); });
+app.whenReady().then(() => { if (KEEP_CHECK) return void keepCheck().catch(() => app.exit(1)); if (!firstInstance) return; cleanPartialDiags(); readStopped(); createWindow(); dropCache(); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { quitting = true; });
 // 앱을 끄면 돌던 진단(claude -p까지)을 끄고 반쯤 만든 진단서를 지운다(사용량이 계속 들지 않게)

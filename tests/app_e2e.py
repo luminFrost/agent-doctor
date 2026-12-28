@@ -51,7 +51,7 @@ else:
 """)
 os.chmod(fake, 0o755)
 env.update(AD_CLAUDE=fake, FAKE_CLAUDE_LOG=os.path.join(WORK, 'claude-calls.log'), FAKE_CLAUDE_SLOW=os.path.join(WORK, 'claude-slow'), FAKE_CLAUDE_FAIL=os.path.join(WORK, 'claude-fail'),
-           CA_CONSENT_MS='4000')   # 동의가 사라지는 시간(시험용으로 짧게)
+           CA_CONSENT_MS='4000', CA_AGENTS_DIR=os.path.join(WORK, 'agents'))   # 동의가 사라지는 시간(시험용으로 짧게)
 # 로그인 셸 흉내: claude 위치를 묻는 명령에 가짜 claude 위치를 답한다(Finder로 연 앱이 로그인 셸에 묻는 길)
 lsh = os.path.join(WORK, 'loginshell')
 open(lsh, 'w').write('#!/bin/sh\necho "loginshell $*" >> "%s"\nprintf "셸 설정이 줄바꿈 없이 찍은 잡음"\nprintf "\\n__AD__CLAUDE=%s\\n__AD__CONFIG=\\n__AD__PATH=/usr/bin:/bin\\n"\n' % (os.path.join(WORK, 'loginshell.log'), fake))
@@ -140,6 +140,39 @@ while not (os.path.exists(kt) and open(kt).read().strip()) and time.time() - t0 
 kc, ka = (int(x) for x in (open(kt).read().split() if os.path.exists(kt) else ['0', '0']))
 stop_txt = open(kt + '.stop', encoding='utf8').read() if os.path.exists(kt + '.stop') else ''
 steps.append({'id': 'E13', 'desc': '분석 도중에 앱을 평소처럼 꺼도(강제 종료가 아니어도) 다시 열면 홈이 끝나지 않은 분석을 알림', 'ok': '내용 분석' in stop_txt and '끝나지 않았습니다' in stop_txt, 'note': stop_txt[:120]})
+# 자동 확인: 다른 앱 창이 떠 있어도 창 없이 세고, 지켜지다 다시 어긴 규칙을 알린 뒤 스스로 닫힌다
+def keep_check():
+    import datetime
+    d2, nf = os.path.join(WORK, 'keepdata'), os.path.join(WORK, 'notify.json')
+    os.makedirs(d2, exist_ok=True)
+    md, pj = os.path.join(H, '.claude', 'CLAUDE.md'), os.path.join(H, '.claude', 'projects', '-keep-check')
+    was = open(md, encoding='utf8').read() if os.path.exists(md) else None
+    os.makedirs(pj, exist_ok=True)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    row = lambda i, t, c: json.dumps(dict(type=t, uuid='kc%d%s' % (i, t), cwd=H, timestamp=(now - datetime.timedelta(hours=2, seconds=60 - i)).strftime('%Y-%m-%dT%H:%M:%SZ'), message=dict(role=t, content=c)), ensure_ascii=False)
+    open(os.path.join(pj, 'a.jsonl'), 'w', encoding='utf8').write('\n'.join(x for i in range(12) for x in (row(i, 'assistant', [dict(type='tool_use', id='kc%d' % i, name='Bash', input=dict(command='npm test | tail -3 && git commit -m a'))]), row(i, 'user', [dict(type='tool_result', tool_use_id='kc%d' % i, content='ok')]))) + '\n')
+    open(md, 'w', encoding='utf8').write((was or '') + '\n- 확인 명령 출력을 파이프로 자른 채 `&& git commit`을 잇지 않는다.\n')
+    e2 = {k: v for k, v in env.items() if k != 'CA_UNTIL'}
+    e2.update(CA_DATA_DIR=d2, CA_NOTIFY_FILE=nf)
+    st = os.path.join(d2, 'keep.json')
+    subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'keep.py'), '--config', os.path.join(H, '.claude'), '--store', st, '--guard', os.path.join(d2, 'guard')], env=dict(e2, HOME=H), capture_output=True, text=True)
+    s = json.load(open(st, encoding='utf8')) if os.path.exists(st) else dict(rules=[])
+    for r_ in s['rules']:
+        r_['told'] = 'good'
+    json.dump(s, open(st, 'w', encoding='utf8'), ensure_ascii=False)
+    if was is None:
+        os.unlink(md)
+    else:
+        open(md, 'w', encoding='utf8').write(was)
+    t = time.time()
+    try:
+        rc = subprocess.run([c for c in cmd if not c.startswith('--selftest=')] + ['--keep-check'], env=e2, capture_output=True, timeout=60).returncode
+    except subprocess.TimeoutExpired:
+        rc = '닫히지 않음'
+    got = json.load(open(nf)) if os.path.exists(nf) else None
+    shutil.rmtree(pj)
+    steps.append({'id': 'E24', 'desc': '자동 확인: 앱이 떠 있어도 창 없이 세고, 지켜지다 다시 어긴 규칙을 알린 뒤 스스로 닫힘', 'ok': rc == 0 and bool(got) and any(x.startswith('cut') for x in got) and bool(ka) and alive(ka), 'note': f'{rc} {got} {len(s["rules"])} {time.time() - t:.1f}초'})
+keep_check()
 # 앱은 하나만: 첫 앱이 떠 있는 동안 같은 데이터 폴더로 둘째를 열면 곧바로 닫히고 시험을 돌리지 않는다
 res2 = os.path.join(WORK, 'second.json')
 t2 = time.time()
