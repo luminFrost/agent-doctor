@@ -2310,7 +2310,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.18.4'
+VERSION = '0.19.0'
 
 
 def fail(msg, code=2):
@@ -2366,7 +2366,7 @@ def kept_back(rows, ign):
         k = ign.get(r['id']) if isinstance(ign, dict) else None
         if not k or (r['kind'] in EACH and not k.get('sig')):
             continue   # 지문이 없는 옛 숨김: 지금 것을 기억만 한다(moved)
-        if set(r['sig']) - set(k['sig'] or []) and (k.get('by') == 'ai' or r['kind'] in EACH) or (k.get('by') == 'ai' and r['size'] > (k.get('size') or 0) * KEPT_GROW):
+        if set(r['sig']) - set(k.get('sig') or []) and (k.get('by') == 'ai' or r['kind'] in EACH) or (k.get('by') == 'ai' and r['size'] > (k.get('size') or 0) * KEPT_GROW):
             out.append(r['id'])
     return sorted(out)
 

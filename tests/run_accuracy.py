@@ -121,6 +121,12 @@ def main():
     ok('Q12', '없는 파일이 새로 늘면 다시 보이고, 지난 결정과 이유를 함께 적는다', p5['back_ids'] == [m['id']] and '2026-12-18에 그대로 두기로 함' in ai and '필요함' in ai, (p5['back_ids'], [l for l in ai.split('\n') if '2026-12-18' in l]))
     _, p5b = scan(dict(keep(m), items=[dict(id=m['id'], sig=m['sig'], size=0, added='2026-12-18')]))
     ok('Q13', '사람이 숨긴 것도 없는 파일이 새로 늘면 다시 보인다', p5b['back_ids'] == [m['id']], p5b['back_ids'])
+    lgk = dict(ids=[lg['id'], dup[0]['id']], items=[dict(id=lg['id'], name='x', todo='y', added='2026-12-10'), dict(id=dup[0]['id'], by='ai', added='2026-12-10')])
+    try:
+        _, p5c = scan(lgk)
+    except AssertionError as e:
+        p5c = dict(rows=[lg], back_ids=str(e))
+    ok('Q13b', '예전 숨김 항목(지문 없음)이 있어도 검사가 멈추지 않고 그대로 숨긴다', gone(p5c, lg) and gone(p5c, dup[0]) and not p5c['back_ids'], p5c['back_ids'])
     old = m2['was_id']
     _, p6 = scan(dict(ids=[old], items=[dict(id=old, by='ai', why='둠', added='2026-12-10', sig=[], size=0)]))
     ok('Q14', '예전 버전의 번호로 숨긴 것도 이어서 숨기고, 새 번호를 알려 준다', gone(p6, m2) and p6['moved_ids'].get(old, {}).get('id') == m2['id'] and p6['moved_ids'][old]['sig'] == m2['sig'], p6.get('moved_ids'))

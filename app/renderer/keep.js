@@ -35,7 +35,7 @@ const KP_TIDY = {
 const kpTidyAsk = (x) => `규칙 파일을 정리하려고 해. ${KP_TIDY[x.kind][2](x)} 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n${[x.a, x.b].filter(Boolean).map((s) => `- ${s.text}`).join('\n')}`;
 function kpBar(label, n, cls, only, max) {
   const w = only ? (max ? Math.round((n[1] / max) * 100) : 0) : kpPct(n);
-  const t = only ? `${nf(n[1])}번` : n[0] + n[1] ? `${w}% (${nf(n[0] + n[1])}번 중 ${nf(n[1])}번)` : '기록 없음';
+  const t = only ? `${nf(n[1])}번` : n[0] + n[1] ? `${w}% 어김 (${nf(n[0] + n[1])}번 중 ${nf(n[1])}번)` : '기록 없음';
   return `<div class="kb ${cls}"><span>${esc(label)}</span><i><u style="width:${w}%"></u></i><span>${esc(t)}</span></div>`;
 }
 function kpCard(r) {
