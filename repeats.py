@@ -43,6 +43,7 @@ MASKS = ((re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*P
 RULE_LINE = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+(?!\[[ xX]\])(.+)$')      # 목록 한 줄(할 일 목록은 아님)
 FENCE = re.compile(r'^\s*(```|~~~)')
 NEAR = 0.9             # 규칙 글의 이만큼이 한 줄에 그대로 있으면 문장을 다듬어 넣은 것으로 본다
+SHORT = 0.68           # 넣은 규칙을 고친 것: 새 줄의 이만큼이 옛 문장에 차례대로 있으면 같은 규칙으로 잇는다(줄인 규칙 문장 53개로 잰 값)
 NEAR_MIN = 15          # 이보다 짧은 규칙은 글자가 똑같을 때만
 # 앱이 만든 글(app.js의 맡길 말, 해결 방법의 맡길 말, 진단서·지시서를 맡기는 말). 사람이 보냈어도 사람이 한 말이 아니다
 APP_SAID = re.compile(r'아래 규칙 \d+개를 넣거나 바꿔 줘\. 규칙마다|에 다음 규칙 한 줄을 넣어 줘\. 같은 뜻의 규칙이 이미 있으면|번째 줄의 규칙이 잘 지켜지지 않아 더 분명하게 바꾸려고 해|플러그인을 계정에서는 이미 껐는데 .{0,40}설정에는 아직 켜져'
@@ -319,6 +320,30 @@ def find_rule(rule, config, cwds, near=True, old=''):
     return best[1]
 
 
+def shortened(new, old):
+    """새 줄(new) 가운데 옛 문장(old)에서 온 몫. 옛 문장에 없던 숫자가 있으면 다른 규칙이라 0"""
+    a, b = norm(new), norm(old)
+    if len(a) < NEAR_MIN or not set(re.findall(r'\d+', a)) <= set(re.findall(r'\d+', b)):
+        return 0
+    return sum(m.size for m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks() if m.size > 1) / len(a)
+
+
+def still_there(g, config, cwds):
+    """전에 넣은 것을 본 규칙이 글자로는 안 보일 때: 고쳐 쓴 줄을 찾는다. 셀 수 있는 규칙은 종류가 같으면, 나머지는 옛 문장의 말로 되어 있으면 같은 규칙이다"""
+    from keep import kinds            # keep이 이 파일을 먼저 읽으므로 쓸 때 불러온다
+    spot, old = g.get('spot') or {}, (g.get('like') or {}).get('text') or ''
+    was, ks, best = [x for x in (spot.get('text'), g['rule']) if x], set(kinds(g['rule'])), (0, None)
+    for p, c in rule_paths(config, cwds):
+        for n, t in rule_lines(p, 4 * RULE_MAX):
+            if old and t[:RULE_MAX].strip() == old:
+                continue
+            r = max(shortened(t, x) for x in was)
+            r = 1 + r if ks & set(kinds(t)) else r if r >= SHORT else 0
+            if r and r + 2 * (p == spot.get('file')) > best[0]:      # 있던 파일을 먼저 본다
+                best = (r + 2 * (p == spot.get('file')), dict(file=p, near=dict(file=p, line=n, text=one_line(t, RULE_MAX), project=os.path.basename(c.rstrip('/')) if c else None), only=[os.path.basename(c.rstrip('/'))] if c else None))
+    return best[1]
+
+
 def like_now(k):
     """비슷하다고 한 규칙이 지금 어디에 있나. 그 줄이 바뀌었거나 없으면 gone"""
     if not isinstance(k, dict) or not k.get('file') or not k.get('text'):
@@ -332,11 +357,15 @@ def view(store, config, now, cwds=()):
     asks, sent = {a['id']: a for a in store['asks']}, set(store['sent'])
     groups = []
     for g in store['groups']:
-        hit = find_rule(g['rule'], config, cwds, not g.get('unliked'), (g.get('like') or {}).get('text') or '') or dict(file=None, near=None, only=None)
+        hit = find_rule(g['rule'], config, cwds, not g.get('unliked'), (g.get('like') or {}).get('text') or '')
+        hit = hit or (still_there(g, config, cwds) if g.get('added') and not g.get('unliked') else None) or dict(file=None, near=None, only=None)
         f = hit['file']
         if f and not g.get('added'):
             g['added'] = now.isoformat(timespec='seconds')
-        elif not f:
+        if f:
+            g['spot'] = dict(file=f, text=(hit['near'] or {}).get('text') or g['rule'])      # 다음에 고쳐 써도 이어지게
+        else:
+            g.pop('spot', None)
             g.pop('added', None)      # 규칙을 지웠으면 다시 "아직 안 넣음"
         said = sorted((asks[i] for i in g['ids'] if i in asks), key=lambda a: a['at'])
         after = [a for a in said if g.get('added') and a['at'] > g['added']]

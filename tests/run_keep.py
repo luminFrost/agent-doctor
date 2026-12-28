@@ -91,6 +91,7 @@ def mending(root):
     bad = [(day - 4, h, False) for h in range(1, 7)]
     r = see(bad + [(day - 3, h, True) for h in range(20)])
     ok('K60', '이번 주에 어겼어도 마지막으로 어긴 뒤 이틀 넘게 20번 모두 지켰으면 나아짐, 그날과 횟수를 함께', r['state'] == 'mend' and r['run'] == 20 and r['last'].startswith('2026-12-%02dT06' % (day - 4)), r)
+    ok('K66', '아직 넣지 않은 말과 같은 종류의 규칙이 이미 있으면 그 말의 이름도 따로 준다', r['same'] == ['g2'], r.get('same'))
     ok('K61', '넣은 말의 이름을 함께 준다(넣지 않은 말·다른 규칙은 아님)', r['said'] == ['g1'], r.get('said'))
     r = see(bad + [(day - 3, h, True) for h in range(9)])
     ok('K62', '그 뒤 지킨 것이 10번이 안 되면 아직 나아졌다고 하지 않음', r['state'] == 'bad' and r['run'] == 9, r)
