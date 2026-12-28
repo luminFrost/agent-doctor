@@ -35,6 +35,8 @@ MEND_ODDS = 2          # 단, 전처럼 어겼다면 이만큼은 어겼을 동�
 EX_MAX = 5             # 규칙마다 보여 줄 어긴 자리
 QUIET = 14             # 이만큼 지켜봤는데 지킬 일이 없었으면 안 쓰는 규칙(일)
 QUIET_CHATS = 10       # 그동안 대화는 이만큼 있었어야 한다
+PLACE = 'place|'        # 저장 위치 확인의 열쇠
+LIMITS = [1000, 3000, 5000]      # 규칙 문서의 글자 상한으로 고를 수 있는 것
 LINE_MAX = 600
 COUNT_ONLY = ('nocmd', 'nofile', 'old', 'ask')          # 하면 안 되는 일: 어긴 횟수로 말한다. 지킨 쪽에는 어길 수 있던 일(명령·편집) 수를 넣어, 한 일이 없으면 모른다고 한다
 CAN_GUARD = ('nocmd', 'nofile', 'cut', 'bg', 'ko', 'old', 'ask')
@@ -327,15 +329,15 @@ def hook_conf(folder):
         stable = False
     f = shlex.quote(os.path.join(folder, 'guard.py'))
     h = [dict(type='command', command='[ -f %s ] && %s %s --hook || true' % (f, '/usr/bin/python3' if stable else shlex.quote(sys.executable), f), timeout=10)]
-    return dict(PreToolUse=[dict(matcher='Bash|Edit|Write|MultiEdit|NotebookEdit', hooks=h)], PostToolUse=[dict(matcher='Bash', hooks=h)], Stop=[dict(hooks=h)])
+    return dict(PreToolUse=[dict(matcher='Bash|Edit|Write|MultiEdit|NotebookEdit', hooks=h)], PostToolUse=[dict(matcher='Bash', hooks=h)], Stop=[dict(hooks=h)], UserPromptSubmit=[dict(hooks=h)])
 
 
-def write_guard(folder, rules, on):
+def write_guard(folder, rules, on, place=None):
     """막는 장치 폴더: 앱이 가진 자리라 규칙을 켜고 끄는 데 Claude Code 설정을 다시 고치지 않아도 된다"""
     os.makedirs(folder, mode=0o700, exist_ok=True)
     src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'guard.py')
     shutil.copyfile(src, os.path.join(folder, 'guard.py'))
-    save(os.path.join(folder, 'rules.json'), dict(rules=[{k: r[k] for k in ('key', 'kind', 'what', 'text', 'dirs')} for r in rules if r['key'] in on]))
+    save(os.path.join(folder, 'rules.json'), dict(rules=[{k: r[k] for k in ('key', 'kind', 'what', 'text', 'dirs')} for r in rules if r['key'] in on] + ([dict(key=PLACE, kind='place', what='', text='', dirs=None, limit=place)] if place else [])))
 
 
 # ---------- 저장·화면
@@ -343,7 +345,7 @@ def load(path):
     s = D.load_json(path) or {}
     if s.get('format') != FORMAT:
         s = {}
-    return dict(format=FORMAT, rules=[r for r in s.get('rules') or [] if isinstance(r, dict) and r.get('key')], on=list(s.get('on') or []), lines=s.get('lines') or 0, tidy=s.get('tidy') or [], past=[r for r in s.get('past') or [] if isinstance(r, dict) and r.get('key')])
+    return dict(format=FORMAT, rules=[r for r in s.get('rules') or [] if isinstance(r, dict) and r.get('key')], on=list(s.get('on') or []), lines=s.get('lines') or 0, tidy=s.get('tidy') or [], place=s.get('place') if s.get('place') in LIMITS else None, past=[r for r in s.get('past') or [] if isinstance(r, dict) and r.get('key')])
 
 
 def save(path, s):
@@ -396,7 +398,7 @@ def view(store, repeats, gains, folder, config, now):
                           weeks=[total(r['hours'], hour(now - (i + 1) * WEEK * 86400), hour(now - i * WEEK * 86400)) for i in range(WEEKS)][::-1],
                           can='' if r['kind'] not in CAN_GUARD else {'bg': 'tell', 'ask': 'ask'}.get(r['kind'], 'stop'), caught=total(r['hours'], max(h + '~' if h else '', hour(now - DAYS * 86400)))[1], on=r['key'] in on, blocked=blocked.get(r['key'], 0)))
     rules.sort(key=lambda r: ({'bad': 0, 'some': 1, 'use': 2, 'wait': 3, 'mend': 4, 'good': 5}[r['state']], -r['week'][1], r['key']))
-    return dict(made=iso(now), lines=store['lines'], rules=rules, tidy=store['tidy'], wired=wired(config, folder), guard=os.path.join(folder, 'guard.py'), settings=os.path.join(config, 'settings.json'), hooks=hook_conf(folder))
+    return dict(made=iso(now), lines=store['lines'], rules=rules, tidy=store['tidy'], place=dict(limit=store['place'], limits=LIMITS, blocked=blocked.get(PLACE, 0), said=blocked.get('say|', 0)), wired=wired(config, folder), guard=os.path.join(folder, 'guard.py'), settings=os.path.join(config, 'settings.json'), hooks=hook_conf(folder))
 
 
 def relapsed(store, v):
@@ -424,6 +426,7 @@ def main(argv=None):
     ap.add_argument('--quick', action='store_true', help='대화 기록을 읽지 않고 지난번에 센 것으로 화면만 다시 만든다(켜기·끄기·걸렸는지 확인)')
     ap.add_argument('--on', help='이 규칙을 막는다')
     ap.add_argument('--off', help='막기를 끈다')
+    ap.add_argument('--place', type=int, help='저장 위치 확인: 규칙 문서의 글자 상한. 0이면 끈다')
     ap.add_argument('--watch-stdin', action='store_true')
     a = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -449,8 +452,12 @@ def main(argv=None):
     if a.on and a.on not in keys:
         sys.exit('오류: 막을 수 없는 규칙입니다')
     store['on'] = sorted(((set(store['on']) | ({a.on} if a.on else set())) - {a.off}) & keys)
-    if store['on'] or os.path.isdir(a.guard):
-        write_guard(a.guard, store['rules'], set(store['on']))
+    if a.place is not None:
+        if a.place and a.place not in LIMITS:
+            sys.exit('오류: 고를 수 없는 상한입니다')
+        store['place'] = a.place or None
+    if store['on'] or store['place'] or os.path.isdir(a.guard):
+        write_guard(a.guard, store['rules'], set(store['on']), store['place'])
     v = view(store, a.repeats, a.gains, a.guard, a.config, now)
     v['relapsed'] = [] if a.quick else relapsed(store, v)
     save(a.store, store)

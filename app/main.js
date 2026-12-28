@@ -26,6 +26,10 @@ const GN_VIEW = path.join(DATA, 'gains-view.json');
 const KP_ENGINE = path.join(path.dirname(ENGINE), 'keep.py');
 const KP_STORE = path.join(DATA, 'keep.json');          // 규칙 지킴: 시간별 지킴·어김 횟수와 최근 어긴 자리(이 PC에만)
 const KP_VIEW = path.join(DATA, 'keep-view.json');
+const DC_ENGINE = path.join(path.dirname(ENGINE), 'docs.py');
+const DC_STORE = path.join(DATA, 'docs.json');          // 문서 관리: 사용자가 정한 역할과 마지막 사본 목록(이 PC에만)
+const DC_VIEW = path.join(DATA, 'docs-view.json');
+const DC_COPIES = path.join(DATA, 'doc-copies');        // 정리하기 전 문서 사본
 const KP_GUARD = path.join(DATA, 'guard');              // 막는 장치. Claude Code 설정에는 사람이 건다
 const WK_ENGINE = path.join(path.dirname(ENGINE), 'worklog.py');
 const WK_VIEW = path.join(DATA, 'work-view.json');     // 이번 주 한 일: PR·커밋·대화 제목(이 PC에만, 모을 때마다 덮어씀)
@@ -462,14 +466,34 @@ function keepSave(r) {
 }
 ipcMain.handle('keep-view', () => readJSON(KP_VIEW, null));
 ipcMain.handle('keep', withLock(async (_e, op, arg) => {
-  if (!['refresh', 'quick', 'on', 'off'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (!['refresh', 'quick', 'on', 'off', 'place'].includes(op)) return { ok: false, error: '모르는 요청' };
   if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
   diagCancelled = false;
   fs.mkdirSync(DATA, { recursive: true });
   const env = await engineEnv();
   if (diagCancelled) return { ok: false, cancelled: true };
-  const r = await runPy([...keepArgs(), ...(op === 'refresh' ? [] : ['--quick']), ...(op === 'on' || op === 'off' ? [`--${op}=${String(arg)}`] : [])], env);
+  const r = await runPy([...keepArgs(), ...(op === 'refresh' ? [] : ['--quick']), ...(op === 'on' || op === 'off' || op === 'place' ? [`--${op}=${String(arg)}`] : [])], env);
   return diagCancelled ? { ok: false, cancelled: true } : keepSave(r);
+}));
+// ---------- 문서 관리: refresh(읽어서 견주기) · snap(정리 전 사본) · role(읽히지 않는 문서의 역할) · done(결과 닫기). 문서는 읽기만 하고 밖으로 보내지 않음
+ipcMain.handle('docs-view', () => readJSON(DC_VIEW, null));
+ipcMain.handle('docs', withLock(async (_e, op, arg) => {
+  if (!['refresh', 'snap', 'role', 'done'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
+  diagCancelled = false;
+  fs.mkdirSync(DATA, { recursive: true });
+  const env = await engineEnv();
+  if (diagCancelled) return { ok: false, cancelled: true };
+  const limit = ((readJSON(KP_VIEW, null) || {}).place || {}).limit;
+  const more = op === 'snap' ? [`--snap=${String(arg)}`] : op === 'role' ? ['--role', ...(Array.isArray(arg) ? arg.slice(0, 2).map(String) : [])] : op === 'done' ? ['--done'] : [];
+  const r = await runPy([DC_ENGINE, '--watch-stdin', '--store', DC_STORE, '--copies', DC_COPIES, ...(limit ? [`--limit=${limit}`] : []), ...untilArgs(), ...more], env);
+  if (diagCancelled) return { ok: false, cancelled: true };
+  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  let v;
+  try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  writeJSON(DC_VIEW, v);
+  [DC_VIEW, DC_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
+  return { ok: true, view: v };
 }));
 // 자동 확인: macOS가 하루 한 번 앱을 창 없이 열어 세고 닫는다. 사람이 설정에서 켤 때만 등록한다
 const AUTO_ID = 'local.agent-doctor.keep';
@@ -1867,6 +1891,23 @@ async function selftest(outFile) {
     const plK = fs.existsSync(AUTO_FILE) ? spawnSync('/usr/bin/plutil', ['-extract', 'ProgramArguments', 'json', '-o', '-', AUTO_FILE], { encoding: 'utf8' }).stdout : '';
     const au2 = await js('window.api.auto("off")');
     ok('E23', '자동 확인: 처음은 꺼짐, 켜면 이 앱을 창 없이 여는 등록 파일이 생기고 끄면 없어짐', !!process.env.CA_AGENTS_DIR && au0.on === false && au1.on === true && plK.includes('--keep-check') && plK.replace(/\\\//g, '/').includes(process.execPath) && au2.on === false && !fs.existsSync(AUTO_FILE), JSON.stringify([au0, au1, plK, au2]));
+    // 문서 관리: 이력이 섞인 규칙 찾기 → 사본 → 고친 뒤 견주기, 저장 위치 확인을 켜고 걸린 명령 그대로 돌리기
+    fs.writeFileSync(mdE, `${mdK || ''}\n- 배포는 금요일 오후에 하지 않는다\n- 새 탭을 만들지 않는다(2026-09-07 지적)\n`);
+    const cD = calls().length, rd = await js('window.api.docs("refresh")');
+    const docD = ((rd.view || {}).docs || []).find((x) => x.path === mdE) || { bad: [] };
+    const sD = await js(`window.api.docs("snap", ${JSON.stringify(mdE)})`);
+    fs.writeFileSync(mdE, '- 새 탭을 만들지 않는다\n');
+    const eD = await js('window.api.docs("refresh")');
+    const oneD = ((((eD.view || {}).done || {}).docs) || [])[0] || { lost: [] };
+    await js('load().then(() => go("docs"))');
+    ok('E26', '문서 관리: claude를 부르지 않고 이력이 섞인 규칙을 찾고, 정리한 뒤 사라진 규칙을 화면에 보이며, 저장한 것은 나만 읽음', rd.ok && docD.role === 'global' && docD.bad.some((b) => b.why === 'hist') && sD.ok && oneD.lost.some((x) => x.text.includes('금요일')) && (await js('document.querySelector("#dc-done").textContent')).includes('금요일') && calls().length === cD && [DC_STORE, DC_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && (fs.statSync(DC_COPIES).mode & 0o077) === 0 && (await js('window.api.docs("rm")')).ok === false, JSON.stringify([rd.error, docD, sD.error, oneD]).slice(0, 700));
+    const pD = await js('window.api.keep("place", 1000)');
+    const hookD = (((((pD.view || {}).hooks || {}).UserPromptSubmit || [])[0] || {}).hooks || [])[0] || {};
+    const askD = (x) => String((spawnSync('/bin/sh', ['-c', hookD.command || 'true'], { input: JSON.stringify({ cwd: homeRP, ...x }), encoding: 'utf8', timeout: 20000 })).stdout);
+    const sayD = askD({ hook_event_name: 'UserPromptSubmit', prompt: '이거 기억해줘' }), noD = askD({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: mdE, old_string: '- 새 탭을', new_string: '- 2026-12-28에 고쳤다\n- 새 탭을' } });
+    const pD0 = await js('window.api.keep("place", 0)');
+    ok('E27', '저장 위치 확인: "기억해줘"에는 자리를 먼저 정하게 하고, 규칙 문서에 이력을 적으면 막으며, 끄면 끼어들지 않음', pD.ok && sayD.includes('전역 규칙') && noD.includes('"deny"') && pD0.ok && askD({ hook_event_name: 'UserPromptSubmit', prompt: '이거 기억해줘' }) === '', [pD.error, sayD, noD].join(' | ').slice(0, 600));
+    await js('window.api.docs("done")');
     if (mdK === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdK);
     fs.rmSync(path.dirname(logK), { recursive: true, force: true });
     // 잃은 시간: 막힌 기록 하나 → 재기 → 바꿨다고 표시 → 지난 검사에서 끈 플러그인

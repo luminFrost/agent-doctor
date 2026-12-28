@@ -44,7 +44,7 @@ function kpHead() {      // 한 줄 결론. 홈과 규칙 관리가 같은 글�
     why: `규칙 ${nf(KP.lines)}줄 가운데 대화 기록으로 셀 수 있는 것만 셉니다.${wait ? ` ${nf(wait)}개는 아직 기록이 적습니다.` : ''}`, good: good === all.length };
 }
 // 막는 장치를 Claude Code 설정에 거는 말. 거는 것은 한 번이고, 그 뒤 켜고 끄는 것은 앱에서 한다
-const kpAsk = () => `내 규칙을 지키게 하는 장치를 ${KP.settings} 파일의 hooks에 더해 줘. 이미 있는 훅은 그대로 두고, 같은 명령이 이미 있으면 또 넣지 마. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n${JSON.stringify({ hooks: KP.hooks }, null, 2)}`;
+const kpAsk = () => `내 규칙을 지키게 하는 장치를 ${KP.settings} 파일의 hooks에 더해 줘. 이미 있는 훅은 그대로 두고, 같은 사건에 같은 명령이 이미 있으면 또 넣지 마. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n${JSON.stringify({ hooks: KP.hooks }, null, 2)}`;
 const kpOpenHook = () => clOpen({ text: kpAsk(), cwd: S.home, went: () => { kpSent = true; } });
 const kpSpot = (x) => `${tilde(x.file)} ${nf(x.line)}번째 줄`;
 const KP_TIDY = {
@@ -119,7 +119,7 @@ async function kpCall(op, arg, msg) {
   if (msg) $('#kp-msg').textContent = msg;
   let r;
   try { r = await window.api.keep(op, arg); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; } finally { lockBtns(false); }
-  if (r && r.ok && kpOk(r.view)) { KP = r.view; renderKeep(); renderRepeats(); renderGains(); renderHome(); drawNav(); }
+  if (r && r.ok && kpOk(r.view)) { KP = r.view; renderKeep(); renderDocs(); renderRepeats(); renderGains(); renderHome(); drawNav(); }
   return r || { ok: false };
 }
 const kpFail = (r) => (r.busy ? '검사나 진단이 실행 중입니다. 끝난 뒤 다시 누르세요.' : r.cancelled ? '멈췄습니다.' : `하지 못했습니다: ${r.error || '알 수 없는 오류'}`);
@@ -151,8 +151,8 @@ async function kpBack() {      // Claude Code에서 돌아오면 걸렸는지 �
   if (!kpSent || locked) return;
   const r = await kpCall('quick');
   if (!r.ok) return;
-  const left = KP.rules.filter((x) => x.on && !kpWired(x));
-  kpSay(left.length ? '아직 Claude Code 설정에서 찾지 못했습니다. 끝내고 돌아오면 다시 확인합니다.' : '장치가 걸린 것을 확인했습니다. 이제 켜 둔 규칙이 동작합니다.');
+  const left = [...KP.rules.filter((x) => x.on && !kpWired(x)), ...(dcPlaceOn() && !dcPlaceWired() ? ['place'] : [])];
+  kpSay(left.length ? '아직 Claude Code 설정에서 찾지 못했습니다. 끝내고 돌아오면 다시 확인합니다.' : '장치가 걸린 것을 확인했습니다. 이제 켜 둔 것이 동작합니다.');
   if (!left.length) kpSent = false;
 }
 async function renderAuto(op) {      // 설정: 자동 확인

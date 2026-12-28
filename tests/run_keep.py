@@ -260,7 +260,7 @@ def main():
     ok('K37', '막은 횟수를 센다(내용은 적지 않음)', {x['kind']: x['blocked'] for x in v['rules']}['nocmd'] == 1 and 'publish --' not in open(gd + '/log.jsonl').read() and 'I checked' not in open(gd + '/log.jsonl').read())
     ok('K38', '끄면 바로 막지 않는다', stop(EN) is None and pre('npm publish')[1] is not None)
     put(cfg + '/settings.json', json.dumps(dict(hooks=v['hooks'])))
-    ok('K39', '설정에 걸린 것을 알아본다(빈칸 든 경로)', run('--quick')[1]['wired'] == ['PostToolUse', 'PreToolUse', 'Stop'])
+    ok('K39', '설정에 걸린 것을 알아본다(빈칸 든 경로)', run('--quick')[1]['wired'] == ['PostToolUse', 'PreToolUse', 'Stop', 'UserPromptSubmit'])
     cmd = v['hooks']['PreToolUse'][0]['hooks'][0]['command']
     sh = lambda: subprocess.run(['/bin/sh', '-c', cmd], input=json.dumps(dict(hook_event_name='PreToolUse', tool_name='Bash', cwd=shop, tool_input=dict(command='npm publish'))), capture_output=True, text=True)
     p = sh()
