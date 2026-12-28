@@ -128,6 +128,10 @@ EVENT_RE = r'(?i)옮김|옮겼|옮긴|바꿈|바꿨|바뀜|바뀌었|변경함|�
 HIST_PAREN = r'\([^()]*(?:했다|했음|됐다|됐음|였다|였음|었다|었음|았다|났다|났음|적이 있|FAIL|실패함|막힘)[^()]*\)\s*\.?$'  # 줄 끝 괄호 속 지난 일
 RECORD_DIR = r'/docs/(verify|retro|aif|reviews|adr|decisions|legacy|archive|history|research)/|/(_workspace|archive|legacy)/|/\.aif/tasks/|/docs/progress\.md$|CHANGELOG|/(STATUS|HISTORY)\.md$'  # 지난 기록·결정·보관을 모아 두는 곳(그 안의 없는 경로는 지난 일)
 COND_RE = r'(?i)\b(?:if|whether)\b[^;]*?\bexists?\b|\bdoes(?:n.t| not) exist|\bif (?:present|available|any)\b|\(optional\)|있으면|없으면|있는지|없는지|있을 때|없을 때|존재하면|존재하지'  # 있을 때만 읽는 조건 문장
+PATH_RE = r'`((?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+\.\w{1,5})`'
+WRITE_VERB = r'\b(?:persist|write|save|store|create|generate|output|append)s?\b'
+WRITE_RE = rf'(?i){WRITE_VERB}(?:\s+(?:the|a|an|new|file|it))*\s*$|{WRITE_VERB}[^.;`]*\s(?:to|into|as|at)\s+$'  # 경로 바로 앞이 만들거나 쓰는 말: 없는 것이 정상("Create a summary from"은 아님)
+WRITE_KO = r'^\s*(?:에|로|으로|을|를|파일에|파일로|파일을)?\s*(?:새로\s*)?(?:저장|기록|만들|만든|생성|쓴다|써\s*(?:둔|넣)|적어\s*둔|남긴|남겨)'
 PLACEHOLDER_RE = r'(?:^|/)[A-Z][A-Z0-9]*_[A-Z0-9_]+(?:/|$)|(?:^|/)[A-Z]{3,}(?:/|$)|[a-z](?:N|X|XX)(?=\.\w+$|/)|<[^>]*>|\{[^}]*\}|\$|\*'  # FEATURE_DIR/… · SPECS/… · layerN.md · <이름> · {변수}
 RECORD_WORDS = r'삭제|제거|지웠|지운|없앴|옮겼|옮김|새로|예:|예시|예\)'  # 지운 사실·제안·예를 말하는 문장
 TMP_RE = r'^(/private)?/(tmp|var/folders)/'
@@ -912,7 +916,10 @@ def check(files, hooks, plugins, G, langs, cfg):
     for us in short.values():   # 짧은 줄은 글자가 똑같을 때만(진단서 "내 문서"와 같은 기준 — 두 곳의 겹친 줄 수가 어긋나지 않게)
         firsts = list({u[0]['real']: u for u in us}.values())
         pairs += [(firsts[0], v, 1.0) for v in firsts[1:]]
+    made = set().union(set(), *[tool_made(r_) for r_ in {f['root'] for f in rulish if f.get('root')}])
     for u, v, j in pairs:
+        if u[0]['real'] in made or v[0]['real'] in made:
+            continue  # 설치 도구가 만든 파일: 고쳐도 도구가 다시 쓴다
         if v[0]['real'] == u[0]['real'] or (twin_of.get(u[0]['path']) and twin_of.get(u[0]['path']) == twin_of.get(v[0]['path'])):
             continue  # 같은 파일·통째로 복사한 사본끼리는 중복이 아니다
         key = (u[0]['real'], v[0]['real'], u[1], v[1])
@@ -926,7 +933,7 @@ def check(files, hooks, plugins, G, langs, cfg):
             find('duplicate', v[0], v[1], v[2], f"{u[0]['path'].replace(HOME, '~')}:{u[1]} 와 거의 같음({j:.0%})")
     pkg = G['proj_scripts'] = {}
     suffix_idx = G['proj_files'] = {}
-    names_idx = {}
+    names_idx, ignored = {}, {}
     for f in rulish + active_docs:
         if f['scope'] != '프로젝트':
             continue
@@ -950,6 +957,23 @@ def check(files, hooks, plugins, G, langs, cfg):
             suffix_idx[root] = allp
         exists = lambda t, bases=bases, root=root: any(os.path.exists(os.path.normpath(os.path.join(x, t))) for x in bases) \
             or any(q == t.lstrip('./') or q.endswith('/' + t.lstrip('./')) for q in suffix_idx[root])
+        above, d = [], os.path.dirname(root)
+        while d.startswith(HOME) and len(above) < 6:   # 위 폴더의 .claude(skill·에이전트)도 이 폴더에서 쓰인다
+            above.append(d)
+            d = os.path.dirname(d)
+        maybe = maybe_absent(f['check_body'])
+        own_git = os.path.exists(os.path.join(root, '.git'))
+
+        def fine(t, bases=bases, root=root, above=above, maybe=maybe, own_git=own_git):
+            if t in maybe or (t.startswith('.claude/') and any(os.path.exists(os.path.join(x, t)) for x in above)):
+                return True
+            if not own_git:
+                return False
+            rels = {os.path.relpath(os.path.normpath(os.path.join(x, t)), root) for x in (bases[0], root)}
+            key = (root, t)
+            if key not in ignored:
+                ignored[key] = any(git_read(root, 'check-ignore', '--', r) for r in rels if not r.startswith('..'))
+            return ignored[key]
         rec_file = bool(re.search(RECORD_DIR, f['path']))
         for i, ln in enumerate(f['check_body'].split('\n'), 1):
             rec = rec_file or bool(re.search(RECORD_WORDS, ln))  # 지난 기록·지운 사실·예를 말하는 줄
@@ -960,9 +984,9 @@ def check(files, hooks, plugins, G, langs, cfg):
                 t = urllib.parse.unquote(m.group(1))  # 주소 인코딩(%20 등)을 풀어 실제 파일 이름으로
                 if not re.match(r'^[a-z]+:', t) and not t.startswith('/') and '...' not in t and not re.search(PLACEHOLDER_RE, t) and not exists(t):
                     find('inaccurate', f, i, ln.strip(), f'{tag}링크 대상 "{m.group(1)}"이 없음', rec)
-            for m in re.finditer(r'`((?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+\.\w{1,5})`', ln):
+            for m in re.finditer(PATH_RE, ln):
                 t = m.group(1)
-                if not re.search(PLACEHOLDER_RE, t) and '...' not in t and not t.startswith(('/', '~')) and not exists(t):
+                if not re.search(PLACEHOLDER_RE, t) and '...' not in t and not t.startswith(('/', '~')) and not exists(t) and not fine(t):
                     find('inaccurate', f, i, ln.strip(), f'{tag}가리키는 파일 "{t}"이 없음', rec)
             if f['kind'] in ('규칙', 'skill', '에이전트') and not rec:  # 경로 없이 쓴 파일 이름: 저장소 어디에도 같은 이름이 없을 때만(약함)
                 for m in re.finditer(r'`([\w.-]+\.(?:mjs|cjs|js|ts|tsx|jsx|py|sh|md|json|ya?ml|html|css))`', ln):
@@ -1171,6 +1195,29 @@ COMMON_NAMES = {'readme', 'claude', 'agents', 'skill', 'index', 'main', 'package
 NAME_LIKE = 0.8       # 비슷한 이름으로 볼 기준
 
 
+def maybe_absent(body):
+    """같은 글 안에서 없어도 되는 파일로 쓴 경로: 한 번이라도 조건문에 나왔거나, 이 글이 만들라고 한 파일"""
+    out = set()
+    for ln in body.split('\n'):
+        cond = re.search(COND_RE, ln)
+        for m in re.finditer(PATH_RE, ln):
+            if cond or re.search(WRITE_RE, ln[:m.start()]) or re.search(WRITE_KO, ln[m.end():]):
+                out.add(m.group(1))
+    return out
+
+
+def tool_made(root):
+    """설치 도구가 만든 파일(도구가 남긴 목록 .*/integrations/*.manifest.json에 적힌 것): 겹쳐도 사람이 줄일 글이 아니다"""
+    out = set()
+    for q in glob.glob(os.path.join(glob.escape(root), '.*', 'integrations', '*.manifest.json')):
+        try:
+            fs = json.load(open(q, encoding='utf8')).get('files')
+        except (ValueError, OSError, AttributeError):
+            continue
+        out.update(os.path.realpath(os.path.join(root, x)) for x in (fs if isinstance(fs, (dict, list)) else []) if isinstance(x, str))
+    return out
+
+
 def git_read(where, *args):
     """읽기만 하는 git 한 번. 저장소 설정이 다른 프로그램을 띄우거나 원격에서 받아 오지 않게 한다"""
     try:
@@ -1275,6 +1322,10 @@ def hints_html(hs):
     return h + '</div>'
 
 
+READ_WHEN = {'규칙': '이 파일은 Claude가 대화를 시작할 때마다 읽는 규칙입니다. ', 'skill': '이 파일은 skill입니다. 이름과 설명만 늘 읽히고, 본문은 그 skill을 쓸 때 읽힙니다. ',
+             '에이전트': '이 파일은 하위 에이전트의 지시문입니다. 이름과 설명만 늘 읽히고, 본문은 그 에이전트를 부를 때 읽힙니다. ', '문서': 'Claude가 읽는 문서입니다. '}
+
+
 def make_guide(r, gx, days, S):
     """r(해결 계획 한 줄)에 고객용 안내 칸을 채운다"""
     kind = gx.get('kind')
@@ -1289,9 +1340,10 @@ def make_guide(r, gx, days, S):
         shown = [('npm run ' + n) if npm and not n.startswith('npm') and '/' not in n and '.' not in n.split(':')[0][-4:] else n for n in names]  # 스크립트 이름은 명령 전체로
         r['title'] = '규칙 파일이 없는 명령을 안내하고 있어요' if npm and gx.get('rule') else ('규칙 파일이 없는 파일을 가리키고 있어요' if gx.get('rule') else '문서가 없는 파일·명령을 가리키고 있어요')
         r['where_short'] = f"{r['name'].split(' / ')[0]} · {os.path.basename(p)} " + '·'.join(f'{n}번째' for n in lines[:3]) + ' 줄'
-        r['problem'] = (('이 파일은 Claude가 대화를 시작할 때마다 읽는 규칙입니다. ' if gx.get('rule') else 'Claude가 읽는 문서입니다. ')
+        r['problem'] = (READ_WHEN.get(gx.get('what'), READ_WHEN['문서'])
                         + f"여기에 적힌 {', '.join(shown[:4])}{' 등' if len(shown) > 4 else ''}이(가) 프로젝트에 없습니다. Claude가 이 안내를 따라 하면 \"찾을 수 없음\"으로 실패합니다."
-                        + ('' if gx.get('rule') or gx.get('fails') else ' 남은 대화 기록에서 실제로 실패한 적은 없습니다.'))
+                        + ('' if gx.get('rule') or gx.get('fails') else ' 남은 대화 기록에서 실제로 실패한 적은 없습니다.')
+                        + ('' if gx.get('uses') is None else f" 이 {gx['what']}은(는) 지난 {days}일 동안 {gx['uses']}번 썼습니다." if gx['uses'] else f" 이 {gx['what']}은(는) 지난 {days}일 동안 쓴 기록이 없습니다."))
         where = ''.join(snippet(p, ln, ms) + '<div class="gap"></div>' for ln, ms, _ in gx['items'][:6])
         checks.append(dict(cmd=sl(p, lines[0] - 1, lines[0] + 1), desc='문제 줄과 앞뒤 줄을 보여 줍니다'))
         if npm and gx.get('root'):
@@ -1351,6 +1403,11 @@ def make_guide(r, gx, days, S):
         steps = ['claude.ai 웹에서 설정의 skill(기능) 화면을 열어 쓰지 않는 것을 끕니다.',
                  '또는 Claude Code 설정(~/.claude/settings.json)에 "syncClaudeAiSkills": false 를 넣어 내려받기를 끈 뒤, 이미 내려온 ~/.claude/skills/synced 폴더를 휴지통으로 옮깁니다(끄지 않고 지우면 다시 내려옵니다).']
         r['prompt'] = '~/.claude/settings.json에 "syncClaudeAiSkills": false 를 넣고, 이미 내려온 ~/.claude/skills/synced 폴더를 휴지통으로 옮겨 줘. 하기 전에 지금 설정과 폴더 목록을 먼저 보여 줘.'
+        if gx.get('also'):
+            al = gx['also']
+            r['problem'] += f" 함께 내려온 {len(al)}개({', '.join(al[:5])}{' 등' if len(al) > 5 else ''})는 쓰고 있습니다. 동기화를 통째로 끄면 그것도 꺼지므로 하나씩 끄는 것이 맞습니다."
+            steps = [f"claude.ai 웹에서 설정의 skill(기능) 화면을 열어 위에 적힌 {len(gx['names'])}개만 끕니다.", '이 PC에서 동기화를 통째로 끄거나 내려온 폴더를 지우지 않습니다. 쓰고 있는 것까지 사라집니다.']
+            r['prompt'] = f"claude.ai에서 내려온 skill 가운데 쓰지 않는 것은 {', '.join(gx['names'][:20])}{' 등' if len(gx['names']) > 20 else ''}이야. claude.ai 웹에서 하나씩 끄는 순서를 알려 줘. 이 PC의 설정과 파일은 바꾸지 마."
         keep = 'claude.ai 웹에서는 쓰는 skill이라면 그대로 두세요.'
         r['doc'] = DOCS['settings']
     elif kind == 'long':
@@ -1390,7 +1447,12 @@ def make_guide(r, gx, days, S):
         where = ''.join(f'<div class="cl{"" if fpath == gx["keep"] else " del"}"><span class="no">{E(fpath)}:{ln}</span>{"남김 — " if fpath == gx["keep"] else "지울 곳 — "}{E(t[:160])}</div>' for fpath, ln, t in fs[:12])
         phrase = re.sub(r'\s+', ' ', gx['text'])[:30]
         checks.append(dict(cmd=f"grep -n -F -e {shlex.quote(phrase)} " + ' '.join(qpath(os.path.expanduser(f)) for f in sorted({f for f, _, _ in fs})[:6]), desc='같은 문장이 있는 곳을 모두 보여 줍니다'))
-        if gx.get('apart'):
+        if gx.get('skills'):
+            r['title'] = f"서로 다른 skill {nf}곳에 같은 문장이 있어요"
+            r['where_short'] = f"{nf}개 파일 · 그대로 둬도 됨"
+            r['problem'] = 'skill은 쓸 때 하나씩 따로 읽힙니다. 한쪽에서 빼면 그 skill은 이 내용을 모르므로, 겹쳐 있어도 문제가 아닙니다.'
+            where = ''.join(f'<div class="cl"><span class="no">{E(fpath)}:{ln}</span>{E(t[:160])}</div>' for fpath, ln, t in fs[:12])
+        elif gx.get('apart'):
             r['title'] = f"따로 여는 프로젝트 {nf}곳에 같은 규칙이 있어요"
             r['where_short'] = f"{nf}개 파일 · 그대로 둬도 됨"
             r['problem'] = '서로 다른 프로젝트라 한 번에 하나만 읽힙니다. 한쪽에서 지우면 그 프로젝트에서는 규칙이 사라지니, 지우지 말고 그대로 두거나 공통 파일로 옮기세요.'
@@ -1400,6 +1462,10 @@ def make_guide(r, gx, days, S):
         if gx.get('apart'):
             r['prompt'] = f"서로 다른 프로젝트의 파일들에 같은 규칙 \"{gx['text'][:60]}\"이(가) 있어: {', '.join(sorted({f for f, _, _ in fs})[:6])}. 모든 프로젝트에 쓸 규칙인지 나에게 먼저 물어봐 줘. 그렇다고 하면 계정 공통 파일(~/.claude/CLAUDE.md)에 옮기는 안을 보여 주고, 아니면 그대로 둬. 한쪽에서만 지우지는 마."
         keep = '이 프로젝트들에서만 쓰는 규칙이면 그대로 두는 것이 맞습니다.' if gx.get('apart') else '파일마다 따로 읽히는 경우(예: 서로 다른 에이전트가 각자 읽음)라면 그대로 둬도 됩니다.'
+        if gx.get('skills'):
+            steps = ['그대로 둡니다. 내용을 바꿀 때만 두 곳을 함께 고칩니다.']
+            r['prompt'] = f"서로 다른 skill에 같은 문장 \"{gx['text'][:60]}\"이(가) 있어: {', '.join(sorted({f for f, _, _ in fs})[:6])}. 지우지 말고, 두 곳의 내용이 서로 어긋난 데가 있는지만 봐 줘."
+            keep = '따로 쓰는 skill이면 그대로 두는 것이 맞습니다.'
         r['doc'] = DOCS['memory']
     elif kind == 'mention':
         p, ln = gx['path'], gx['line']
@@ -1445,6 +1511,7 @@ def make_guide(r, gx, days, S):
     r.setdefault('problem', r['todo'])
     r.setdefault('where_short', r['name'])
     r.setdefault('prompt', r['todo'])
+    r['problem'] += gx.get('tree') or ''
     r['official'] = OFFICIAL.get(kind) if not (kind == 'missing' and not gx.get('rule')) and not (kind == 'long' and os.path.basename(gx['path']) not in ('CLAUDE.md', 'CLAUDE.local.md')) else None
     r['ask'] = ask_text(r)
     r['guide_page'] = f"guides/{r['id']}.html"
@@ -1650,7 +1717,7 @@ def ai_report_md(meta, rows, scope='act', big=None):
         rp = os.path.realpath(r.get('path') or '') if r.get('path') else ''
         top = next((t for t in tops if rp == t or rp.startswith(t.rstrip('/') + '/')), '')  # 그 파일이 든 점검 대상(프로젝트) 폴더, 없으면 홈
         L += [f"### {i}. [{SEV_NAME[r['g']][1]}] {r['title']}", f"- 번호: `{r['id']}`", f"- 위치: {r['where_short']} — `{loc}`",
-              f"- 여는 곳: `{(top or HOME).replace(HOME, '~')}`", f"- 문제: {r['problem']}"] + ([f"- 고치면: 대화를 열 때마다 최대 {r['ch']:,}자를 덜 읽음"] if r.get('ch') and r['g'] in (1, 2) else []) + diag_advice(r, big)
+              f"- 여는 곳: `{(top or HOME).replace(HOME, '~')}`", f"- 문제: {r['problem']}"] + ([f'- 지난 결정: {past_txt(r)}. 그 뒤 달라진 것이 있는지 먼저 보고, 없으면 같은 결정을 따른다'] if past_txt(r) else []) + ([f"- 고치면: 대화를 열 때마다 최대 {r['ch']:,}자를 덜 읽음"] if r.get('ch') and r['g'] in (1, 2) else []) + diag_advice(r, big)
         w = _html_text(r.get('where_html') or '')
         if w:
             L += ['- 지금 내용:', _fence(w)]
@@ -1665,7 +1732,7 @@ def ai_report_md(meta, rows, scope='act', big=None):
         if r.get('doc'):
             L.append(f"- 참고 문서: {r['doc'][0]}")
         L.append('')
-    L += ['## 처리 결과 (AI가 채움)', '', '결과 칸에는 고침 / 그대로 둠 / 이미 바뀜 / 못함 중 하나만, 이유 칸에는 쉬운 말 한 줄을 적어 이 파일을 저장한다. 고쳤지만 일부러 남긴 것이 있어 다음 검사에 또 나올 항목은 "그대로 둠"으로 적는다.', '', '| 번호 | 항목 | 결과 | 이유 |', '|---|---|---|---|']
+    L += ['## 처리 결과 (AI가 채움)', '', '결과 칸에는 고침 / 일부 고침 / 그대로 둠 / 이미 바뀜 / 못함 중 하나만, 이유 칸에는 쉬운 말 한 줄을 적어 이 파일을 저장한다. 일부러 남긴 것이 있어 다음 검사에 또 나올 항목은 "그대로 둠"으로, 나머지를 나중에 고칠 항목은 "일부 고침"으로 적는다.', '', '| 번호 | 항목 | 결과 | 이유 |', '|---|---|---|---|']
     L += [f"| `{r['id']}` | {i}. {r['title'].replace('|', '/')} |  |  |" for i, r in enumerate(rs, 1)]
     L += ['', '## 다 끝나면', 'AI 설정 진단 앱에서 "다시 검사"를 눌러(명령으로 쓰면 agent-doctor을 다시 실행해), 처리한 항목이 사라졌는지 확인하세요.', '']
     return '\n'.join(L)
@@ -1731,7 +1798,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             gx = dict(kind='hook', path=os.path.expanduser(k), scripts=[os.path.expanduser(x['text'].split(': ', 1)[-1]) for x in xs])
         else:
             items = [(ln_, sorted({m for x in xs if x['line'] == ln_ for m in quoted(x['why'])}), ws_) for ln_, ws_ in sorted(per.items())]
-            gx = dict(kind='missing', path=os.path.expanduser(k), items=items, npm=any('스크립트가 없음' in x['why'] for x in xs), root=f['root'] if f else None, rule=bool(f and f['kind'] in ('규칙', 'skill', '에이전트')))
+            gx = dict(kind='missing', path=os.path.expanduser(k), items=items, npm=any('스크립트가 없음' in x['why'] for x in xs), root=f['root'] if f else None, rule=bool(f and f['kind'] in ('규칙', 'skill', '에이전트')), what=f['kind'] if f else '')
             gx['hints'] = find_hints(gx, G)
         nfail = 0
         if not hook and gx['npm']:
@@ -1739,7 +1806,12 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         elif not hook:
             cand = {structure.real(os.path.join(b_, m)) for it in items for m in it[1] for b_ in (os.path.dirname(gx['path']), gx['root'] or '') if b_}
             nfail = sum(G['read_fail'][c_] for c_ in cand)
-        urgent = hook or gx['rule'] or nfail > 0   # 늘 읽는 규칙이거나 실제로 실패한 것만 급하다. 한 번도 실패하지 않은 문서 속 옛 경로는 참고
+        nuse = 0
+        if not hook and gx['what'] in ('skill', '에이전트'):
+            nm = os.path.basename(os.path.dirname(gx['path'])) if gx['what'] == 'skill' else os.path.splitext(os.path.basename(gx['path']))[0]
+            nuse = sum(n_ for s_, n_ in G['skill' if gx['what'] == 'skill' else 'agent'].items() if s_ == nm or s_.endswith(':' + nm))
+            gx['uses'] = nuse
+        urgent = hook or nfail > 0 or gx['what'] == '규칙' or nuse > 0   # 늘 읽는 규칙, 쓰고 있는 skill, 실제로 실패한 것만 급하다. 안 쓰는 skill·한 번도 실패하지 않은 문서 속 옛 경로는 참고
         gx['fails'] = nfail
         add(0 if urgent else 4, k, label(k) if f else f"{xs[0]['project']} / {os.path.basename(k)}", todo,
             '없는 파일을 만들지, 문장을 고칠지, 지울지 정하세요. 지난 일을 적어 둔 문장이면 그대로 둬도 됩니다.', show, n=len(xs), s=sess(f),
@@ -1756,6 +1828,8 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
                 gx=dict(kind='plugin', name=p['name'], id=p['id'], skills=p['skills'], hook_runs=p.get('hook_runs'), names=names, path=p['path']))
     syn = [x for x in F if x['cat'] == 'unused' and '/skills/synced/' in x['file']]
     if syn:
+        idle_ = {os.path.expanduser(x['file']) for x in syn}
+        also = sorted(os.path.basename(os.path.dirname(f['path'])) for f in files if '/skills/synced/' in f['path'] and f['path'] not in idle_)   # 쓰고 있는 것: 동기화를 통째로 끄면 함께 꺼진다
         ch = 0
         for x in syn:
             f = byf.get(x['file'])
@@ -1763,9 +1837,9 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             m1, m2 = re.search(r'^name:\s*(.*)$', b, re.M), re.search(r'^description:\s*(.*)$', b, re.M)
             ch += len(m1.group(1) if m1 else '') + len(m2.group(1) if m2 else '')
         show = '<div class="ln"><span class="no">skill</span> ' + E(', '.join(sorted(os.path.basename(os.path.dirname(x['file'])) for x in syn))) + '</div>'
-        add(1, '동기화 skill', f'claude.ai에서 내려온 skill {len(syn)}개', 'claude.ai에서 끄거나, 설정 syncClaudeAiSkills를 false로 바꾸세요',
+        add(1, '동기화 skill', f'claude.ai에서 내려온 skill {len(syn)}개', 'claude.ai에서 쓰지 않는 것만 끄세요' if also else 'claude.ai에서 끄거나, 설정 syncClaudeAiSkills를 false로 바꾸세요',
             '이 PC의 파일을 지워도 다시 내려옵니다. 쓰지 않을 skill은 claude.ai에서 끄세요.', show, ch=ch, s=S, sure='아마도', sure_why='기록에서 한 번도 안 씀', ev='기록 기간 안',
-            gx=dict(kind='synced', names=sorted(os.path.basename(os.path.dirname(x['file'])) for x in syn)))
+            gx=dict(kind='synced', names=sorted(os.path.basename(os.path.dirname(x['file'])) for x in syn), also=also))
     # 3 길거나 지난 이야기
     mx = cfg['checks']['unneeded'].get('max_rule_lines', 200)
     for f in files:
@@ -1799,7 +1873,8 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         if len(fs) < 2:
             continue
         rec = all(re.search(RECORD_DIR, os.path.expanduser(k)) for k in fs)
-        apart = not rec and structure.apart(fs)   # 따로 여는 프로젝트끼리: 한 곳에만 남기면 다른 곳에서 그 규칙을 못 읽는다
+        skills = not rec and sum(1 for k in fs if byf.get(k) and byf[k]['kind'] in ('skill', '에이전트')) > 1   # 따로 불리는 글끼리: 한 곳에서 지우면 그 skill이 그 내용을 잃는다
+        apart = not rec and not skills and structure.apart(fs)   # 따로 여는 프로젝트끼리: 한 곳에만 남기면 다른 곳에서 그 규칙을 못 읽는다
         keep = next((k for k in fs if byf.get(k) and byf[k]['scope'] == '계정'), max(fs, key=lambda k: (byf[k]['loaded'] if k in byf else 0, k)))
         others = [byf[k] for k in fs if k != keep and k in byf]
         ss = [sess(f) for f in others if f['kind'] == '규칙' or f['loaded']]
@@ -1810,7 +1885,12 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             if (x['file'], x['line']) in seen_loc:
                 continue
             seen_loc.add((x['file'], x['line']))
-            show += _ln(x['file'], x['line'], ('' if apart else '남김 — ' if x['file'] == keep else '지움 — ') + full(x['file'], x['line'], x['text'])[:200], '' if apart or x['file'] == keep else 'del')
+            show += _ln(x['file'], x['line'], ('' if apart or skills else '남김 — ' if x['file'] == keep else '지움 — ') + full(x['file'], x['line'], x['text'])[:200], '' if apart or skills or x['file'] == keep else 'del')
+        if skills:
+            add(4, keep, f'서로 다른 skill {len(fs)}곳에 같은 문장', f'"{text[:50]}…" — 그대로 둬도 됩니다',
+                'skill은 하나씩 따로 읽히므로, 한쪽에서 빼면 그 skill은 이 내용을 모릅니다.', show, sure='선택', sure_why='따로 불리는 글이라 한꺼번에 읽히지 않음', apart=True,
+                gx=dict(kind='dup', files=sorted({(x['file'], x['line'], full(x['file'], x['line'], x['text'])) for x in xs}), keep=keep, rec=False, apart=True, skills=True, text=text))
+            continue
         if apart:
             add(3, keep, f'따로 여는 프로젝트 {len(fs)}곳에 같은 문장', f'"{text[:50]}…" — 그대로 둬도 됩니다. 모든 프로젝트에 쓰는 규칙이면 계정 공통 파일(~/.claude/CLAUDE.md)로 옮기세요',
                 '한쪽에서만 지우면 그 프로젝트에서는 이 규칙이 사라집니다.', show, sure='선택', sure_why='따로 여는 프로젝트라 한 세션에 두 번 실리지 않음', apart=True,
@@ -1847,23 +1927,54 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         gx_ = r.get('gx') or {}
         kd = gx_.get('kind', '')
         what = {'hook': lambda: '|'.join(sorted(os.path.basename(x) for x in gx_.get('scripts', []))),
-                'missing': lambda: '|'.join(sorted({m for it in gx_.get('items', []) for m in it[1]})),
+                
                 'dup': lambda: re.sub(r'\s+', ' ', gx_.get('text', '')).strip(),
                 'vague': lambda: re.sub(r'\s+', ' ', gx_.get('text', '')).strip(),
                 'mention': lambda: re.sub(r'\s+', ' ', gx_.get('text', '')).strip()}.get(kd, lambda: '')()
         base_id = f"{kd}|{r['k'].replace(HOME, '~')}|{what}"
+        each = sorted({m for it in gx_.get('items', []) for m in it[1]}) if kd == 'missing' else gx_.get('names', []) if kd == 'synced' else []   # 하나씩 견줄 이름(없는 파일, 안 쓰는 skill)
+        r['was_id'] = hashlib.sha1((base_id + '|'.join(each)).encode()).hexdigest()[:12] if kd == 'missing' else ''   # 0.18까지의 번호(없는 이름이 모두 들어 있어 하나만 고쳐도 바뀌었다)
         n_same = seen_id[base_id]
         seen_id[base_id] += 1
         r['id'] = hashlib.sha1((base_id + (f'#{n_same}' if n_same else '')).encode()).hexdigest()[:12]
         r['path'] = os.path.expanduser(r['k']) if r['k'].startswith(('~', '/')) else ''
         gx_ = r.pop('gx')
         # 그대로 두기로 한 뒤 달라졌는지 견주는 값: 줄마다의 지문과 크기(실패 수·줄 수)
-        r['sig'] = sorted({hashlib.sha1(re.sub(r'\s+', ' ', t).strip().encode()).hexdigest()[:10] for t in gx_.get('texts', [])})
+        r['sig'] = sorted({hashlib.sha1(re.sub(r'\s+', ' ', t).strip().encode()).hexdigest()[:10] for t in gx_.get('texts', []) + each})
         r['size'] = {'missing': gx_.get('fails', 0), 'long': gx_.get('lines', 0)}.get(kd, 0)
         r['kind'] = gx_.get('kind', '')  # 항목 종류(앱·시험이 씀)
+        gx_['tree'] = other_tree(gx_, G) if kd in ('missing', 'long', 'hist') else ''
         make_guide(r, gx_, days, S)
     rows.sort(key=lambda r: r['g'])
     return rows, S, GROUPS
+
+
+def same_files(compare, rows, ign_ids=()):
+    """버전이 달라진 뒤 사라진 항목 가운데, 그 파일을 지난 검사 뒤 아무도 고치지 않은 것(판정 기준이 바뀌어 사라짐)의 번호"""
+    prev = _read_json(os.path.join(compare, 'plan.json')) if compare else None
+    if not prev or prev.get('version') == VERSION or not isinstance(prev.get('rows'), list):
+        return []
+    try:
+        at = datetime.fromisoformat(str(prev.get('now'))).timestamp()
+    except ValueError:
+        return []
+    have = {x for r in rows for x in (r['id'], r.get('was_id'))} | set(ign_ids)
+    out = []
+    for r in prev['rows']:
+        if not isinstance(r, dict) or r.get('id') in have or r.get('kind') not in ('missing', 'long', 'hist', 'dup', 'vague', 'mention') or not r.get('path'):
+            continue
+        p = r['path']
+        near = [p] + [os.path.expanduser(q) for q in re.findall(r'(?:~|(?<![\w.~-]))/[^\s<>:"|]+\.md', str(r.get('show') or ''))]
+        d = os.path.dirname(p)
+        while r['kind'] == 'missing' and d.startswith(HOME):   # 없던 파일을 새로 만들었으면 고친 것
+            near += [q for n in re.findall(r'[\w./-]+\.\w{1,5}', str(r.get('problem') or '')) for q in [os.path.join(d, n)] if os.path.exists(q)]
+            d = os.path.dirname(d)
+        try:
+            if all(os.stat(q).st_mtime < at for q in near):
+                out.append(r['id'])
+        except OSError:
+            continue   # 파일이 없어짐: 지운 것
+    return sorted(out)
 
 
 def fmt_tok(t):
@@ -2093,16 +2204,23 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     # 해결 계획(새 화면)과 먼저 볼 3곳 — 같은 계산에서 고른다
     days = log_days(P, until)
     prow, S, groups = plan_rows(files, plugins, F, G, P, cfg, cpt, days)
+    ignore_ids = ignore_ids if isinstance(ignore_ids, dict) else IgnoreList((x, None) for x in ignore_ids)
+    renamed = moved(prow, ignore_ids)
     back = kept_back(prow, ignore_ids)   # 그대로 두기로 했지만 그 뒤 달라진 것은 다시 보인다
+    decided = getattr(ignore_ids, 'past', {})
+    for r in prow:
+        k_ = ignore_ids.get(r['id']) or {}
+        r['past'] = dict(result='그대로 둠', why=k_.get('why') or '', at=k_.get('added') or '') if r['id'] in back else decided.get(r['id']) or decided.get(r['was_id']) or {}
+    ign_plugins = [dict(id=r['id'], name=r['name'].replace('플러그인 ', '', 1)) for r in prow if r['kind'] == 'plugin' and r['id'] in ignore_ids and r['id'] not in back]
     ignore_ids = set(ignore_ids) - set(back)
     ign_ids = sorted(r['id'] for r in prow if r['id'] in ignore_ids)  # 숨김 항목 — 되돌린 것을 다음 검사가 "새 문제"로 세지 않게 번호를 남긴다
     n_ign = len(ign_ids)
     prow = [r for r in prow if r['id'] not in ignore_ids]
     render_fixplan(out, prow, S, groups, cpt, now, page, days)
     write_guides(out, prow)
-    keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec', 'apart', 'fails', 'sig', 'size',
+    keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec', 'apart', 'fails', 'sig', 'size', 'past', 'was_id',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'hints', 'cmds', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, back_ids=back, skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), watch=watch_list(files, G), plugtable=G.get('plugtable', []), counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, back_ids=back, moved_ids=renamed, ignored_plugins=ign_plugins, same_file_ids=same_files(compare, prow, ign_ids), skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), watch=watch_list(files, G), plugtable=G.get('plugtable', []), counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -2119,7 +2237,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             return (2, -r['n'], r['name'])  # 근거가 약한 실패
         return (3, -r['ch'], r['name'])  # 효과를 모르는 것
     chosen, seen = [], set()
-    for r in sorted((r for r in prow if r['g'] != 4), key=rank):
+    for r in sorted((r for r in prow if r['g'] <= 2), key=rank):
         if r['k'] in seen:
             continue
         seen.add(r['k'])
@@ -2150,8 +2268,16 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
                 a, b = prev['counts'].get(c, 0), by_cat.get(c, 0)
                 rows_c.append([E(n), a, b, f'증감 {b - a:+d}' if b != a else '증감 0'])
             gone = [k for k in prev.get('files', {}) if k not in summ['files']]
+            pv = _read_json(os.path.join(compare, 'plan.json')) or {}
+            ver = ''
+            if pv.get('version') and pv['version'] != VERSION:
+                ids_ = {x for r in prow for x in (r['id'], r.get('was_id'))}
+                lost = [r['id'] for r in pv.get('rows') or [] if r.get('g', 9) <= 2 and r.get('id') not in ids_]
+                same_, hid_ = set(same_files(compare, prow, ign_ids)), set(ign_ids) | set(renamed)
+                ver = (f"<p class=\"cap\">프로그램 버전이 {E(str(pv['version']))}에서 {E(VERSION)}(으)로 바뀌었습니다. 사라진 항목 {len(lost)}건: 고친 것 {sum(1 for x in lost if x not in same_ and x not in hid_)}건 · 숨긴 것 {sum(1 for x in lost if x in hid_)}건"
+                       f" · 판정 기준이 바뀐 것 {sum(1 for x in lost if x in same_ and x not in hid_)}건(파일을 고치지 않았는데 사라짐)</p>")
             cmp_html = ('<h2>지난 점검과 비교</h2><p class="cap">지난 결과: ' + E(compare) + (f' (기준 {E(prev.get("until", ""))})' if prev.get('until') else '') + '</p>'
-                        + table(['점검', '지난번', '이번', '증감'], rows_c) + (f'<p class="cap">지적이 모두 사라진 파일 {len(gone)}개: ' + E(', '.join(os.path.basename(g) for g in gone[:10])) + '</p>' if gone else ''))
+                        + table(['점검', '지난번', '이번', '증감'], rows_c) + ver + (f'<p class="cap">지적이 모두 사라진 파일 {len(gone)}개: ' + E(', '.join(os.path.basename(g) for g in gone[:10])) + '</p>' if gone else ''))
         except (OSError, ValueError, KeyError):
             cmp_html = f'<p class="cap">비교할 지난 결과({E(compare)}/summary.json)를 읽지 못했다.</p>'
     json.dump(summ, open(os.path.join(out, 'summary.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
@@ -2163,7 +2289,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             + '<p><a class="dl" href="fixplan.html" style="font-size:15px;padding:8px 16px;font-weight:600">해결 계획 — 무엇을 얼마나 고치고, 고치면 얼마나 줄어드나</a></p>'
             + (f'<p class="cap">숨김 항목 {n_ign}개는 뺐습니다</p>' if n_ign else '')
             + (f'<div class="box" style="border-left:5px solid #c03a3a;padding:10px 14px;background:#fff"><b>검사할 Claude Code 대화 기록을 찾지 못했습니다.</b> 찾아본 곳: <code>{E(G.get("projects_dir", "").replace(HOME, "~"))}</code> — 이 PC에서 Claude Code를 쓴 적이 없거나 기록 위치가 다르면 결과가 비어 보입니다. "개선 항목이 없다"는 뜻이 아닙니다.</div>' if not ntr else '')
-            + '<h2>먼저 볼 3곳</h2><ol>' + ''.join(first3) + f'</ol><p class="cap">{E(crit3)}</p>'
+            + (f'<h2>먼저 볼 {len(first3)}곳</h2><ol>' + ''.join(first3) + f'</ol><p class="cap">{E(crit3)}</p>' if first3 else '<h2>먼저 볼 곳</h2><p>지금 할 일이 없습니다. 조치 필요와 확인 권장이 없습니다. 참고 항목은 궁금할 때 보세요.</p>' if ntr else '')
             + '<div class="tiles">' + ''.join(f'<div class="tile"><div class="k">{E(k)}</div><div class="v">{v:,}</div><div class="n">{E(n)}</div></div>' for k, v, n in tiles) + '</div>'
             f'<p class="sub">점검 대상 {sum(1 for x in G.get("targets", []) if x["included"])}곳 · 제외 {sum(1 for x in G.get("targets", []) if not x["included"])}곳 <a class="dl" href="details/targets.html">대상·회계 보기</a></p>'
             '<p><a class="dl" href="tree.html" style="font-size:14px;padding:6px 14px">구조 보기 — 지금 md가 어디에 어떻게 있나</a></p><p class="sub"><a href="details/files.html">대상 파일 전체 목록</a><a class="dl" href="details/files.csv" download>파일 CSV</a><a class="dl" href="details/hooks.csv" download>hook CSV</a></p>'
@@ -2174,7 +2300,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
             + cmp_html
             + '<h2>지적이 많은 파일 (상위 10, 서로 다른 줄 기준)</h2>' + hbar(top_rows, '줄', w=680, labelw=260, maxlab=34)
             + f'<h2>사용 비용</h2><p>{E(cost)} <a class="dl" href="details/usage.html">상세보기</a></p>'
-            '<h2>다음</h2><p><a href="guide.html">권장과 참고 문서</a>를 보고 개선할 것을 정합니다. 위 "먼저 볼 3곳"부터 고치고, 고친 뒤 아래 명령으로 다시 점검하면 줄었는지 보입니다.</p>'
+            '<h2>다음</h2><p><a href="guide.html">권장과 참고 문서</a>를 보고 개선할 것을 정합니다. 위 "먼저 볼 곳"부터 고치고, 고친 뒤 아래 명령으로 다시 점검하면 줄었는지 보입니다.</p>'
             f'<pre style="border:1px solid var(--grid);border-radius:8px;padding:8px 12px;white-space:pre-wrap"><code>{E(rerun)}</code></pre>')
     open(os.path.join(out, 'index.html'), 'w', encoding='utf8').write(page('Claude Code 설정·문서 점검', body))
     md = [f'# Claude Code 설정·문서 점검 ({now})\n', '| 항목 | 수 | 비고 |\n|---|---|---|'] + [f'| {k} | {v:,} | {n} |' for k, v, n in tiles]
@@ -2230,26 +2356,75 @@ def main(argv=None):
         fail(f'점검 중 예상하지 못한 문제가 생겼습니다: {type(e).__name__}: {e}\n  --debug를 붙여 다시 돌리면 자세한 내용이 나옵니다. 알릴 때 그 내용을 함께 보내 주세요.', 1)
 
 
+EACH = ('missing', 'synced')   # 이름을 하나씩 견주는 항목: 늘면 사람이 숨긴 것도 다시 보인다
+
+
 def kept_back(rows, ign):
-    """Claude가 그대로 두기로 한 것 가운데 그 뒤 달라진 것(새 줄이 생김·더 커짐·새로 실패함)의 번호. 사람이 직접 숨긴 것은 건드리지 않는다"""
+    """그대로 두기로 한 것 가운데 그 뒤 달라진 것(새 줄·새 이름이 생김, 더 커짐, 새로 실패함)의 번호. 사람이 직접 숨긴 것은 새 이름이 생겼을 때만"""
     out = []
     for r in rows:
         k = ign.get(r['id']) if isinstance(ign, dict) else None
-        if k and (set(r['sig']) - set(k.get('sig') or []) or r['size'] > (k.get('size') or 0) * KEPT_GROW):
+        if not k or (r['kind'] in EACH and not k.get('sig')):
+            continue   # 지문이 없는 옛 숨김: 지금 것을 기억만 한다(moved)
+        if set(r['sig']) - set(k['sig'] or []) and (k.get('by') == 'ai' or r['kind'] in EACH) or (k.get('by') == 'ai' and r['size'] > (k.get('size') or 0) * KEPT_GROW):
             out.append(r['id'])
     return sorted(out)
 
 
+def moved(rows, ign):
+    """예전 번호로 숨긴 것과 지문 없이 숨긴 것: 숨김을 지금 번호로 옮기고, {예전 번호: 지금 번호·지문·크기}를 돌려준다(앱이 숨김 파일에 적는다)"""
+    out = {}
+    for r in rows:
+        old = next((x for x in (r['id'], r.get('was_id')) if x and x in ign), None)
+        if old is None or r['kind'] not in EACH or (old == r['id'] and (ign[old] or {}).get('sig')):
+            continue
+        out[old] = dict(id=r['id'], sig=r['sig'], size=r['size'])
+        ign[r['id']] = dict(ign[old] or {}, sig=r['sig'], size=r['size'])
+    return out
+
+
+def other_tree(gx, G):
+    """검사한 곳이 같은 저장소의 다른 작업 폴더(git worktree)이면 그 사실과, 본 폴더의 같은 파일이 어떤지"""
+    p = os.path.realpath(gx['path'])
+    T = next((t for t in G.get('targets', []) if t['included'] and t['repo'] != t['top'] and len(t['worktrees']) > 1 and p.startswith(os.path.realpath(t['top']) + '/')), None)
+    if not T:
+        return ''
+    main_ = os.path.join(T['repo'], os.path.relpath(p, os.path.realpath(T['top'])))
+    t = f" 이 파일은 {T['repo'].replace(HOME, '~')}와(과) 같은 저장소의 다른 작업 폴더(git worktree)에 있습니다."
+    if not os.path.isfile(main_):
+        return t + ' 본 폴더에는 이 파일이 없습니다.'
+    body = read(main_)
+    n = len(body.splitlines())
+    if body == read(p):
+        return t + ' 본 폴더의 같은 파일도 내용이 같습니다.'
+    return t + f" 본 폴더의 같은 파일({main_.replace(HOME, '~')})은 내용이 다르고 {n:,}줄입니다." + (' 본 폴더는 이미 짧으니, 이 작업 폴더를 최신으로 맞추거나 다 썼으면 지우세요.' if gx['kind'] == 'long' and n <= gx['mx'] else ' 어느 쪽을 고칠지 먼저 정하세요.')
+
+
+def past_txt(r):
+    """다시 나온 항목에 적는 지난 결정"""
+    p = r.get('past') or {}
+    return f"{p['at']}에 {PAST[p['result']]}{', 이유: ' + p['why'] if p.get('why') else ''}" if p.get('result') in PAST and p.get('at') else ''
+
+
+PAST = {'그대로 둠': '그대로 두기로 함', '고침': '고쳤다고 적음', '일부 고침': '일부만 고쳤다고 적음', '못함': '하지 못했다고 적음', '이미 바뀜': '이미 바뀌었다고 적음'}
+
+
+class IgnoreList(dict):
+    past = {}
+
+
 def _read_ignore(p):
-    """숨긴 번호 → Claude가 그대로 두기로 한 것이면 그때의 지문·크기, 사람이 숨긴 것이면 None"""
+    """숨긴 번호 → 숨길 때의 지문·크기·이유(옛 파일이라 모르면 None). 지난 결정(past)은 IgnoreList.past에"""
     if not (p and os.path.isfile(p)):
         return {}
     try:
         d_ = json.load(open(p, encoding='utf8'))
         if not isinstance(d_, dict):
             return {x: None for x in d_}
-        kept = {x.get('id'): x for x in d_.get('items') or [] if isinstance(x, dict) and x.get('by') == 'ai'}
-        return {x: kept.get(x) for x in d_.get('ids', [])}
+        kept = {x.get('id'): x for x in d_.get('items') or [] if isinstance(x, dict)}
+        out = IgnoreList((x, kept.get(x)) for x in d_.get('ids', []))
+        out.past = {k: v for k, v in (d_.get('past') or {}).items() if isinstance(v, dict)} if isinstance(d_.get('past') or {}, dict) else {}
+        return out
     except (ValueError, OSError) as e:
         fail(f'숨김 항목 파일 {p}을(를) 읽지 못했습니다: {e}')
 

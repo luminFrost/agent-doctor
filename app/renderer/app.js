@@ -525,7 +525,7 @@ function showDetail(id) {
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
   $$('#detail .gfinder').forEach((b) => (b.onclick = () => window.api.showInFolder(b.dataset.path)));
   $$('#detail .gignore').forEach((b) => (b.onclick = async () => {
-    S.ignore = await window.api.ignore(r.id, { name: r.title, todo: r.where_short }, true);
+    S.ignore = await window.api.ignore(r.id, { name: r.title, todo: r.where_short, sig: r.sig, size: r.size }, true);
     current = null; renderHome(); drawNav(); renderRows(); renderIgnore(); toast('숨겼습니다. 다음 검사에도 나오지 않습니다. "숨김 항목"에서 되돌릴 수 있습니다.');
   }));
   document.querySelector('.detail').scrollTop = 0;  // 다른 항목을 누르면 해결 방법 맨 위부터

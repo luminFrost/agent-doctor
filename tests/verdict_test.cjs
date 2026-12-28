@@ -120,6 +120,18 @@ const b1 = d(hx0, hx1, []);
 ok('C18', '그 검사 때 숨긴 것은 나중에 숨김에서 되돌려도 고친 것으로 세지 않음', /숨김 1건/.test(b1.text) && !/→/.test(b1.text) && !b1.better && d(hx0, hx1, []).text === d(hx0, hx1, [1]).text, b1);
 const b2 = d(plan([dup(1)]), plan([], { ignored_ids: [1] }), []);
 ok('C19', '겹친 줄도 마찬가지', !b2.better && !/묶음 →/.test(b2.text), b2);
+// ---- 0.19.0(버전이 다른 비교·일부만 고침·켜 두기로 한 플러그인)
+const mss = (id, sig, o = {}) => ({ ...row(id, 0, 'missing'), k: '~/a.md', sig, ...o });
+const ec1 = d(plan([row(1, 0), row(2, 0), row(3, 0)], { version: '1' }), plan([], { version: '2', same_file_ids: [2], ignored_ids: [3] }), []);
+ok('C20', '버전이 바뀌면 고침·숨김·기준 바뀜을 나눠 세고, 고친 목록에는 정말 고친 것만', /개선 항목 1건 → 0건/.test(ec1.text) && /숨김 1건/.test(ec1.text) && /판정 기준이 바뀌어 사라짐 1건/.test(ec1.text) && /버전이 바뀜\(1 → 2\)/.test(ec1.text) && ec1.fixed.length === 1, ec1);
+ok('C21', '내용이 같아도 버전이 바뀐 것은 말함', /버전이 바뀜/.test(d(plan([row(1, 0)], { version: '1' }), plan([row(1, 0)], { version: '2' })).text), 0);
+const ec2 = d(plan([mss(1, ['a', 'b'])]), plan([mss(1, ['b'])]), []), ec3 = d(plan([mss(1, ['a'])]), plan([mss(1, ['a', 'c'])]), []);
+ok('C22', '번호가 같아도 일부만 고친 것과 늘어난 것을 말함', /일부만 고침 1건/.test(ec2.text) && ec2.better && !/새로/.test(ec2.text) && /늘어남 1건/.test(ec3.text) && !ec3.better, [ec2, ec3]);
+const ec4 = d(plan([mss(1, [])]), plan([mss(7, ['a'], { was_id: 1 })]), []), ec5 = d(plan([mss(1, [])]), plan([], { ignored_ids: [7], moved_ids: { 1: { id: 7 } } }), [7]);
+ok('C23', '번호 규칙이 바뀐 것은 고친 것도 새 것도 아님', !/→/.test(ec4.text) && !ec4.fixed.length && /숨김 1건/.test(ec5.text) && !ec5.fixed.length, [ec4, ec5]);
+const wdg = { plan_now: '2026-12-24T23:05', summary: { badge: '정리 권장', todo: ['watch 끄기 — /plugin', '실리지만 안 부른 것 1개 정리(선택)'], idle_names: ['watch'], big: { name: 'watch', uses: 0, days: 30 }, eff: [] } };
+const wk1 = v(plan([], { ignored_ids: ['w'], ignored_plugins: [{ id: 'w', name: 'watch' }] }), wdg, ['w']), wk2 = v(plan([], { ignored_ids: ['w'], ignored_plugins: [{ id: 'w', name: 'watch' }] }), wdg, []);
+ok('V23', '켜 두기로 한 플러그인을 끄라고 다시 권하지 않고, 숨김을 되돌리면 다시 권함', wk1.level === 'ok' && !JSON.stringify([wk1.todo, wk1.tasks]).includes('watch') && JSON.stringify(wk2.todo).includes('watch 끄기'), [wk1, wk2]);
 // ---- 0.9.0(새 홈: 결론 한 줄·할 일 셋·확인한 것)
 const full = (o = {}) => ({ plan_now: '2026-12-24T23:05', sessions: 14, summary: { badge: '크게 정리할 플러그인 없음', one: '결론', todo: [], days: 26, start: 14000, start_word: '가벼움', blocks: 0, ...o } });
 const pr = (id, name, o = {}) => ({ ...row(id, 1, 'plugin'), name: `플러그인 ${name}`, where_short: `플러그인 ${name} · 26일 약 5만 토큰`, ...o });

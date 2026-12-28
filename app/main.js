@@ -712,8 +712,11 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   try {   // AI가 지시서에 적은 결과를 먼저 받는다: 그대로 두기로 한 것은 이번 검사부터 빠진다
     const book = readJSON(AI_BOOK, []);
     const ig = { ids: [], items: [], ...readJSON(IGNORE, {}) };
-    const n = AiResult.collect(book, ig, (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } }, new Date().toISOString().slice(0, 10));
-    if (n) writeJSON(IGNORE, ig);
+    const rd = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
+    const today = new Date().toISOString().slice(0, 10);
+    const n = AiResult.collect(book, ig, rd, today);
+    const past = AiResult.past(book, ig, rd, today);                 // 지난 결정: 다시 나온 항목에 함께 적는다
+    if (n || JSON.stringify(past) !== JSON.stringify(ig.past || {})) writeJSON(IGNORE, { ...ig, past });
     if (book.length) writeJSON(AI_BOOK, book);
   } catch { /* 못 읽으면 지금까지처럼 모두 보인다 */ }
   const args = ['-B', ENGINE, '--out', out, '--progress-json', '--config', CONFIG, '--ignore', IGNORE];  // -B: 묶은 앱 안에 캐시 파일(__pycache__)을 쓰지 않게
@@ -740,7 +743,8 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
   child.on('close', (code) => {
     child = null;
     if (code === 0) {
-      const back = (readJSON(path.join(out, 'plan.json'), {}) || {}).back_ids || [];
+      const { back_ids: back = [], moved_ids: moved = {} } = readJSON(path.join(out, 'plan.json'), {}) || {};
+      if (Object.keys(moved).length) writeJSON(IGNORE, AiResult.rename({ ids: [], items: [], ...readJSON(IGNORE, {}) }, moved));
       if (back.length) writeJSON(IGNORE, AiResult.release({ ids: [], items: [], ...readJSON(IGNORE, {}) }, back));
       try { writeJSON(path.join(out, 'since.json'), Since.snap((readJSON(path.join(out, 'plan.json'), {}) || {}).watch || [], homeDir())); } catch { /* 못 남기면 "바뀐 것"만 안 보인다 */ }
       return resolve({ ok: true, dir: out });

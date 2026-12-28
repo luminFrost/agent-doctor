@@ -52,6 +52,15 @@
     return [...reds.slice(0, 2), ...unread, ...reds.slice(2), ...plugs, ...rest, ...more];   // 급한 것이 많아도 읽지 못한 파일은 앞에
   }
 
+  // 켜 두기로 한(숨긴) 플러그인을 끄라고 다시 권하지 않는다
+  function without(sm, kept) {
+    if (!sm || !kept.length || !sm.todo) return sm;
+    const todo = sm.todo.filter((t) => !kept.some((n) => t.startsWith(`${n} 끄기`)) && !(t.startsWith('실리지만') && (sm.idle_names || []).length && sm.idle_names.every((x) => kept.includes(x))));
+    if (todo.length === sm.todo.length) return sm;
+    const left = todo.filter((t) => !optional(t)).length;
+    return { ...sm, todo, badge: sm.badge === '정리 권장' && !left ? '' : sm.badge, big: sm.big && kept.includes(sm.big.name) ? null : sm.big };
+  }
+
   // 개선 항목이 없을 때 보일 "확인한 것". 정말 본 것만 ✓, 못 본 것은 ?와 까닭
   function checksOf(plan, rows, un, sm, old, hidden) {
     const sk = plan.skipped || {};
@@ -91,7 +100,7 @@
     const n = red + yellow;
     const un = unreadOf(plan);
     const old = stale(plan, diag);
-    const sm = (!old && diag && diag.summary) || null;
+    const sm = without((!old && diag && diag.summary) || null, (plan.ignored_plugins || []).filter((x) => (ignoreIds || []).includes(x.id)).map((x) => x.name).concat(plan.rows.filter((r) => r.kind === 'plugin' && (ignoreIds || []).includes(r.id)).map(plugName)));
     const hidden = hiddenOf(plan, ignoreIds);
     const tidy = sm ? sm.badge === '정리 권장' : idle > 0;
     const todo = [];
@@ -132,6 +141,7 @@
     return plans.map((p, i) => [i ? ends[i - 1] : p.now, ends[i]]);
   };
   // rules 가운데 hook이 있는 것은 고치거나(fix) 설정에서 뺀(off) 훅
+  const renamed = (now, id) => ((now.moved_ids || {})[id] || {}).id;
   function change(prev, now, ignoreIds, rules) {
     if (!prev || !now) return null;
     if (prev.ntr === 0 || now.ntr === 0) return null;                                  // 기록을 찾지 못한 검사: 사라진 항목이 고친 것이 아니다
@@ -140,9 +150,12 @@
     const a0 = todoRows(prev), b = todoRows(now).filter((r) => !seen.includes(r.id));
     const bIds = b.map((r) => r.id);
     const stillThere = new Set((now.rows || []).filter((r) => r.g > 2).map((r) => r.id));
-    const eased = a0.filter((r) => stillThere.has(r.id)).length;                      // 고친 것이 아니라 급하지 않다고 다시 본 것(기준이 바뀌거나 더는 실패하지 않음)
-    const a = a0.filter((r) => !ig.includes(r.id) && !stillThere.has(r.id));
-    const hidden = a0.filter((r) => ig.includes(r.id)).length;
+    const eased = a0.filter((r) => stillThere.has(r.id) || (now.rows || []).some((x) => x.g > 2 && x.was_id && x.was_id === r.id)).length;                      // 고친 것이 아니라 급하지 않다고 다시 본 것(기준이 바뀌거나 더는 실패하지 않음)
+    const same = now.same_file_ids || [];                                              // 파일은 그대로인데 버전이 바뀌어 사라진 것
+    const rule = a0.filter((r) => same.includes(r.id) && !ig.includes(r.id)).length;
+    const nowId = (r) => ((now.rows || []).find((x) => x.was_id && x.was_id === r.id) || r).id;            // 0.18까지의 번호 → 지금 번호
+    const a = a0.map((r) => ({ ...r, id: nowId(r) })).filter((r) => !ig.includes(r.id) && !ig.includes(renamed(now, r.id)) && !stillThere.has(r.id) && !same.includes(r.id));
+    const hidden = a0.filter((r) => ig.includes(r.id) || ig.includes(renamed(now, r.id))).length;
     const both = Array.isArray(prev.plugins) && Array.isArray(now.plugins);           // 못 읽었거나 옛 결과면 모름
     const off = both ? minus(prev.plugins, now.plugins) : [];
     const on = both ? minus(now.plugins, prev.plugins) : [];
@@ -151,13 +164,17 @@
     const back = b.filter((r) => wasHidden.includes(r.id));                             // 숨김에서 되돌린 것: 전부터 있던 문제
     const came = b.filter((r) => !a.some((x) => x.id === r.id) && !back.includes(r));
     const before = a.length + back.length;
-    const dups = (p) => dupRows(p).filter((r) => !ig.includes(r.id));
+    const dups = (p) => dupRows(p).filter((r) => !ig.includes(r.id) && !same.includes(r.id));
     const dup0 = dups(prev).length;
     const dup1 = dups(now).length;
     const un0 = unreadOf(prev).n;
     const un1 = unreadOf(now).n;
-    const edited = came.filter((r) => gone.some((x) => keyOf(x) === keyOf(r))).length;  // 같은 파일에서 일부만 고침 → 번호가 바뀜
-    const fresh = came.length - edited;
+    const was = (r) => a.find((x) => x.id === r.id);
+    const each = b.filter((r) => ['missing', 'synced'].includes(r.kind) && was(r) && (was(r).sig || []).length && (r.sig || []).length);
+    const part = each.filter((r) => minus(was(r).sig, r.sig).length).length;            // 없는 파일 여럿 가운데 일부만 고침
+    const grew = each.filter((r) => minus(r.sig, was(r).sig).length).length;
+    const edited = part + came.filter((r) => gone.some((x) => keyOf(x) === keyOf(r))).length;  // 같은 파일에서 일부만 고침 → 번호가 바뀜
+    const fresh = came.length - (edited - part);
     const places = (p) => (p.targets || []).filter((t) => t.included).map((t) => t.name).sort().join('|');
     const parts = [];
     const learned = (rules || []).filter((r) => !r.hook), hooks = (rules || []).filter((r) => r.hook);
@@ -170,6 +187,8 @@
     if (learned.length) parts.push(`규칙 ${learned.length}줄 넣음`);
     if (fresh) parts.push(`새로 ${fresh}건${un1 < un0 ? '(이제 읽은 파일에서 나온 것일 수 있음)' : ''}`);
     if (edited) parts.push(`일부만 고침 ${edited}건`);
+    if (grew) parts.push(`있던 항목이 늘어남 ${grew}건`);
+    if (rule) parts.push(`판정 기준이 바뀌어 사라짐 ${rule}건(고친 것이 아님)`);
     if (un0 !== un1) parts.push(`읽지 못한 설정 파일 ${un0}개 → ${un1}개`);
     if (dup0 !== dup1) parts.push(`겹친 줄 ${dup0}묶음 → ${dup1}묶음`);
     if (back.length) parts.push(`숨김에서 되돌림 ${back.length}건`);
@@ -177,8 +196,8 @@
     if (eased) parts.push(`급하지 않아 참고로 옮김 ${eased}건`);
     const moved = parts.length > 0;
     if (moved && places(prev) !== places(now)) parts.push('검사한 곳이 달라 그대로 비교하기 어려움');
-    if (moved && prev.version && now.version && prev.version !== now.version) parts.push(`버전이 달라(${prev.version} → ${now.version}) 기준이 바뀌었을 수 있음`);
-    return { text: parts.join(' · ') || '변화 없음', better: off.length > 0 || b.length < before || un1 < un0 || dup1 < dup0 || learned.length > 0 || hooks.length > 0, off, on, fixed, from: prev.now };
+    if (prev.version && now.version && prev.version !== now.version) parts.push(`프로그램 버전이 바뀜(${prev.version} → ${now.version})`);
+    return { text: parts.join(' · ') || '변화 없음', better: off.length > 0 || part > 0 || b.length < before || un1 < un0 || dup1 < dup0 || learned.length > 0 || hooks.length > 0, off, on, fixed, from: prev.now };
   }
 
   // 다시 열 때: 자주 볼 도구가 아니므로 언제 열면 되는지 말해 준다(실사용 후기 2회차)
