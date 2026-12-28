@@ -8,8 +8,10 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
@@ -267,6 +269,17 @@ def wired(config, folder):
     return sorted(ev for ev, v in hooks.items() if me in json.dumps(v, ensure_ascii=False).replace('\\\\ ', ' ').replace('\\ ', ' '))
 
 
+def hook_conf(folder):
+    """Claude Code 설정에 넣을 훅. 앱이나 이 폴더를 지워도 아무 일도 막지 않게, 파일이 있을 때만 돌고 늘 성공으로 끝난다"""
+    try:      # 새 파이썬으로 바꿔도 그대로인 자리를 먼저 쓴다(개발자 도구가 없으면 이 자리는 설치 창을 띄운다)
+        stable = os.path.exists('/usr/bin/python3') and subprocess.run(['xcode-select', '-p'], capture_output=True).returncode == 0
+    except OSError:
+        stable = False
+    f = shlex.quote(os.path.join(folder, 'guard.py'))
+    h = [dict(type='command', command='[ -f %s ] && %s %s --hook || true' % (f, '/usr/bin/python3' if stable else shlex.quote(sys.executable), f), timeout=10)]
+    return dict(PreToolUse=[dict(matcher='Bash|Edit|Write|MultiEdit|NotebookEdit', hooks=h)], PostToolUse=[dict(matcher='Bash', hooks=h)], Stop=[dict(hooks=h)])
+
+
 def write_guard(folder, rules, on):
     """막는 장치 폴더: 앱이 가진 자리라 규칙을 켜고 끄는 데 Claude Code 설정을 다시 고치지 않아도 된다"""
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -321,7 +334,7 @@ def view(store, repeats, gains, folder, config, now):
                           weeks=[total(r['hours'], hour(now - (i + 1) * WEEK * 86400), hour(now - i * WEEK * 86400)) for i in range(WEEKS)][::-1],
                           can='' if r['kind'] not in CAN_GUARD else 'tell' if r['kind'] == 'bg' else 'stop', caught=total(r['hours'], hour(now - DAYS * 86400))[1], on=r['key'] in on, blocked=blocked.get(r['key'], 0)))
     rules.sort(key=lambda r: ({'bad': 0, 'some': 1, 'wait': 2, 'good': 3}[r['state']], -r['week'][1], r['key']))
-    return dict(made=iso(now), lines=store['lines'], rules=rules, tidy=store['tidy'], wired=wired(config, folder), guard=os.path.join(folder, 'guard.py'))
+    return dict(made=iso(now), lines=store['lines'], rules=rules, tidy=store['tidy'], wired=wired(config, folder), guard=os.path.join(folder, 'guard.py'), settings=os.path.join(config, 'settings.json'), hooks=hook_conf(folder))
 
 
 def relapsed(store, v):
@@ -346,6 +359,7 @@ def main(argv=None):
     ap.add_argument('--gains', help='시간 분석 파일(뒤에서 돌리는 규칙을 넣은 때)')
     ap.add_argument('--until')
     ap.add_argument('--no-files', action='store_true', help='규칙 파일을 다시 읽지 않고 지난번에 본 규칙만 센다(저절로 확인)')
+    ap.add_argument('--quick', action='store_true', help='대화 기록을 읽지 않고 지난번에 센 것으로 화면만 다시 만든다(켜기·끄기·걸렸는지 확인)')
     ap.add_argument('--on', help='이 규칙을 막는다')
     ap.add_argument('--off', help='막기를 끈다')
     ap.add_argument('--watch-stdin', action='store_true')
@@ -355,19 +369,20 @@ def main(argv=None):
         D.watch_parent()
     now = (D.parse_ts(a.until) if a.until else datetime.now(timezone.utc)).timestamp()
     pdir, store, since = os.path.join(a.config, 'projects'), load(a.store), now - DAYS * 86400
-    sessions = [rows for rows, _ in N.read_sessions(pdir, since, now)]
-    xs = sorted((x for rows in sessions for x in walk(rows)), key=lambda x: x[1])
-    if a.no_files:
-        rules, lines = [{k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs')} for r in store['rules']], None
-    else:
-        known = {d for r in store['rules'] for d in r['dirs'] or [] if os.path.isdir(d)}      # 대화 기록이 지워진 프로젝트의 규칙도 이어서 본다
-        rules, lines = find_rules(a.config, sorted(known | set(R.cwds_of(pdir))))
-    keys, was = {r['key'] for r in rules}, store['past'] + store['rules']
-    store['rules'] = count(rules, store, xs, min([t for rows in sessions for t, _ in rows[:1]] or [now]), now)
-    store['past'] = list({r['key']: r for r in was if r['key'] not in keys and max(r.get('hours') or [''], default='') >= hour(now - KEEP_DAYS * 86400)}.values())      # 뺐다가 다시 넣은 규칙도 전에 센 값을 잇는다
-    if lines is not None:
-        where = [str(next((e['cwd'] for _, e in rows if e.get('cwd')), '')) for rows in sessions]
-        store.update(lines=len({R.norm(x['full']) for x in lines}), tidy=tidy(store['rules'], lines, lambda ds: sum(U.inside(c, ds) for c in where), now))
+    if not a.quick:
+        sessions = [rows for rows, _ in N.read_sessions(pdir, since, now)]
+        xs = sorted((x for rows in sessions for x in walk(rows)), key=lambda x: x[1])
+        if a.no_files:
+            rules, lines = [{k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs')} for r in store['rules']], None
+        else:
+            known = {d for r in store['rules'] for d in r['dirs'] or [] if os.path.isdir(d)}      # 대화 기록이 지워진 프로젝트의 규칙도 이어서 본다
+            rules, lines = find_rules(a.config, sorted(known | set(R.cwds_of(pdir))))
+        keys, was = {r['key'] for r in rules}, store['past'] + store['rules']
+        store['rules'] = count(rules, store, xs, min([t for rows in sessions for t, _ in rows[:1]] or [now]), now)
+        store['past'] = list({r['key']: r for r in was if r['key'] not in keys and max(r.get('hours') or [''], default='') >= hour(now - KEEP_DAYS * 86400)}.values())      # 뺐다가 다시 넣은 규칙도 전에 센 값을 잇는다
+        if lines is not None:
+            where = [str(next((e['cwd'] for _, e in rows if e.get('cwd')), '')) for rows in sessions]
+            store.update(lines=len({R.norm(x['full']) for x in lines}), tidy=tidy(store['rules'], lines, lambda ds: sum(U.inside(c, ds) for c in where), now))
     keys = {r['key'] for r in store['rules'] if r['kind'] in CAN_GUARD}
     if a.on and a.on not in keys:
         sys.exit('오류: 막을 수 없는 규칙입니다')
@@ -375,7 +390,7 @@ def main(argv=None):
     if store['on'] or os.path.isdir(a.guard):
         write_guard(a.guard, store['rules'], set(store['on']))
     v = view(store, a.repeats, a.gains, a.guard, a.config, now)
-    v['relapsed'] = relapsed(store, v)
+    v['relapsed'] = [] if a.quick else relapsed(store, v)
     save(a.store, store)
     print(json.dumps(v, ensure_ascii=False))
 

@@ -39,7 +39,7 @@ let scanStop = false;   // 모으는 일과 일 사이에 누른 멈추기도 �
 const CHECKS = ['check', 'result', 'plugs', 'history', 'ignore'];   // 메뉴 "점검" 아래에 모은 화면
 function go(s) {
   hideTip();
-  if (!locked) ['#pl-msg', '#gn-msg', '#rp-msg', '#wk-msg', '#inv-msg'].forEach((q) => { $(q).textContent = ''; });   // 지난 화면의 "복사했습니다"가 남지 않게
+  if (!locked) ['#pl-msg', '#gn-msg', '#rp-msg', '#kp-msg', '#au-msg', '#wk-msg', '#inv-msg'].forEach((q) => { $(q).textContent = ''; });   // 지난 화면의 "복사했습니다"가 남지 않게
   $$('.scr').forEach((e) => e.classList.toggle('on', e.id === s));
   if (s === 'home') $('#note2').hidden = true;
   const chk = CHECKS.includes(s);
@@ -59,7 +59,7 @@ function drawNav() {
   const gn = gnTodo().length;
   $('#nav-gn').hidden = !gn;
   $('#nav-gn').textContent = nf(gn);
-  const rp = rpOpen().length;
+  const rp = rpOpen().length + kpBad().filter((r) => r.can && !(r.on && kpWired(r))).length;
   $('#nav-rp').hidden = !rp;
   $('#nav-rp').textContent = nf(rp);
   const h = ignoredIds().length;
@@ -93,17 +93,18 @@ function toast(msg) {
 }
 
 async function load() {
-  [S, RP, GN, WK, SN, SP] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since', 'stopped'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
+  [S, RP, GN, WK, SN, SP, KP] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since', 'stopped', 'keepView'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
   if (!RP || !Array.isArray(RP.groups)) RP = null;
   if (!GN || !Array.isArray(GN.causes) || !Array.isArray(GN.changes)) GN = null;
   if (!WK || !Array.isArray(WK.weeks) || !WK.weeks.every((w) => Array.isArray(w.projects) && Array.isArray(w.talks) && Array.isArray(w.no_me))) WK = null;
+  if (!kpOk(KP)) KP = null;
   if (!Array.isArray(SN)) SN = [];
   if (!SP || !STOP_NAME[SP.kind]) SP = null;
   if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   drawLock();
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
-  renderHome(); renderRows(); renderHistory(); renderTrend(); renderPlugs(); renderIgnore(); renderSettings(); renderRepeats(); renderGains(); renderWork(); drawNav();
+  renderHome(); renderRows(); renderHistory(); renderTrend(); renderPlugs(); renderIgnore(); renderSettings(); renderAuto(); renderRepeats(); renderKeep(); renderGains(); renderWork(); drawNav();
 }
 
 // ---------- 용어 설명: 홈 "더 보기"의 목록 하나가 원본이고, 점선 낱말을 누르면 그 자리에서 보인다
@@ -167,7 +168,7 @@ function startNow(start, days) {
   const a = has[0], b = has[has.length - 1];
   return [man(b.start), `열 때 읽는 토큰(${when(b)})`, a === b ? '' : `${when(a)}에는 ${man(a.start)}`];
 }
-function renderHome() { renderCheck(); renderNow(); }   // 홈의 한 가지는 점검 결론에서 나온다
+function renderHome() { renderCheck(); renderNow(); renderHomeKeep(); }   // 홈의 한 가지는 점검 결론에서 나온다
 function renderCheck() {
   const p = S.plan;
   const d = S.diag;
@@ -299,6 +300,8 @@ function homeTasks() {
   const isRed = (x) => x.id !== undefined && S.plan.rows.some((r) => r.id === x.id && r.g === 0);
   const hot = v.tasks.filter((x) => x.open || isRed(x) || (x.id === undefined && !x.dg));
   hot.forEach((x) => (x.id !== undefined ? fromRow(x) : x.open ? add(`file|${x.open}`, x.t, x.why, ['파일 열기', () => openFile(x.open)]) : add('unread', x.t, x.why, rescan)));
+  const kt = kpTask();
+  if (kt) out.push(kt);
   if (S.plan.version !== S.version) add(`ver|${S.version}`, '새 버전으로 다시 검사할까요?', '지금 결과는 예전 버전에서 만든 것입니다.', rescan);
   if (!dgNow()) add(`diag|${S.plan.now}`, S.diag ? '진단서를 다시 만들까요?' : '진단서를 마저 만들까요?', '지난번에 만들지 못했습니다. 있어야 안 쓰는 플러그인과 끈 효과까지 알 수 있습니다.', [S.diag ? '진단서 다시 만들기' : '진단서 만들기', () => diagRun('base'), true]);
   const kept = keepNames('homeKeep');
@@ -318,7 +321,7 @@ function renderNow() {
   const p = S.plan;
   const v = p ? verdictNow() : null;
   $('#h-hi').hidden = !!p;
-  $('#h-hi-t').textContent = S.oldPlan ? '다시 검사가 필요합니다' : 'Claude Code 설정을 점검해 드립니다';
+  $('#h-hi-t').textContent = S.oldPlan ? '다시 검사가 필요합니다' : '한 번 말한 것이 지켜지게 합니다';
   $('#h-hi-s').textContent = S.oldPlan ? OLD_MSG : '보통 1분 안팎 걸립니다(기록이 아주 많으면 몇 분)';
   $('#h-steps').hidden = !!S.oldPlan;
   const did = (v && S.change && S.change.fixed) || [];
@@ -353,6 +356,7 @@ $('#home').addEventListener('click', (e) => {
   if (!b) return;
   const x = b.dataset;
   if ('win' in x) go('time');
+  else if ('kpgo' in x) go('repeats');
   else if ('ck' in x) go('check');
   else if ('unlater' in x) { keepSet('homeLater', {}); renderHome(); }
   else if (homeOne && 'later' in x) { keepSet('homeLater', { ...homeLater(), [homeOne.k]: Date.now() }); renderHome(); }
@@ -773,7 +777,7 @@ async function scanSteps() {
   gather.lastElementChild.textContent = '진행 중';
   $('#s-msg').textContent = '설정 검사를 마쳤습니다. 한 일과 잃은 시간을 모으는 중…';
   let stopped = false;
-  for (const f of [() => window.api.work(), () => window.api.gains('refresh'), () => window.api.repeats('refresh', 'scan')]) {   // 못 해도 검사 결과는 그대로
+  for (const f of [() => window.api.work(), () => window.api.gains('refresh'), () => window.api.repeats('refresh', 'scan'), () => window.api.keep('refresh')]) {   // 못 해도 검사 결과는 그대로
     const x = await f().catch(() => null);
     if (scanStop || (x && x.cancelled)) { stopped = true; break; }
   }

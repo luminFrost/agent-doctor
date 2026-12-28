@@ -57,6 +57,14 @@
       {
         "from": "../worklog.py",
         "to": "engine/worklog.py"
+      },
+      {
+        "from": "../keep.py",
+        "to": "engine/keep.py"
+      },
+      {
+        "from": "../guard.py",
+        "to": "engine/guard.py"
       }
     ],
     "mac": {

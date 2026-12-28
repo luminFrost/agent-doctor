@@ -1,6 +1,6 @@
 // AI 설정 진단 앱 — 창, 점검 엔진(파이썬) 실행, 숨김 항목·기록·설정 파일을 다룬다.
 // 엔진은 파일을 바꾸지 않는다. 앱도 사용자의 프로젝트 파일은 바꾸지 않는다(열기·복사만).
-const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, net, session, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn, spawnSync } = require('child_process');
@@ -23,6 +23,10 @@ const DIAG_REPORT = path.join(path.dirname(ENGINE), 'report.py');
 const GN_ENGINE = path.join(path.dirname(ENGINE), 'gains.py');
 const GN_STORE = path.join(DATA, 'gains.json');         // 잃은 시간: 날짜별 초와 횟수(대화 내용 없음, 이 PC에만)
 const GN_VIEW = path.join(DATA, 'gains-view.json');
+const KP_ENGINE = path.join(path.dirname(ENGINE), 'keep.py');
+const KP_STORE = path.join(DATA, 'keep.json');          // 규칙 지킴: 시간별 지킴·어김 횟수와 최근 어긴 자리(이 PC에만)
+const KP_VIEW = path.join(DATA, 'keep-view.json');
+const KP_GUARD = path.join(DATA, 'guard');              // 막는 장치. Claude Code 설정에는 사람이 건다
 const WK_ENGINE = path.join(path.dirname(ENGINE), 'worklog.py');
 const WK_VIEW = path.join(DATA, 'work-view.json');     // 이번 주 한 일: PR·커밋·대화 제목(이 PC에만, 모을 때마다 덮어씀)
 const RP_ENGINE = path.join(path.dirname(ENGINE), 'repeats.py');
@@ -446,6 +450,78 @@ ipcMain.handle('gains', withLock(async (_e, op, arg) => {
   try { fs.chmodSync(GN_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
   return { ok: true, view: v };
 }));
+// ---------- 규칙 지킴: refresh(세기) · quick(걸렸는지 확인) · on/off(막기·알려 주기). 밖으로 보내는 것 없음, Claude 설정은 고치지 않음
+const keepArgs = () => [KP_ENGINE, '--watch-stdin', '--store', KP_STORE, '--guard', KP_GUARD, '--repeats', RP_STORE, '--gains', GN_STORE, ...untilArgs()];
+function keepSave(r) {
+  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  let v;
+  try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  writeJSON(KP_VIEW, v);
+  [KP_VIEW, KP_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
+  return { ok: true, view: v };
+}
+ipcMain.handle('keep-view', () => readJSON(KP_VIEW, null));
+ipcMain.handle('keep', withLock(async (_e, op, arg) => {
+  if (!['refresh', 'quick', 'on', 'off'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
+  diagCancelled = false;
+  fs.mkdirSync(DATA, { recursive: true });
+  const env = await engineEnv();
+  if (diagCancelled) return { ok: false, cancelled: true };
+  const r = await runPy([...keepArgs(), ...(op === 'refresh' ? [] : ['--quick']), ...(op === 'on' || op === 'off' ? [`--${op}=${String(arg)}`] : [])], env);
+  return diagCancelled ? { ok: false, cancelled: true } : keepSave(r);
+}));
+// 자동 확인: macOS가 하루 한 번 앱을 창 없이 열어 세고 닫는다. 사람이 설정에서 켤 때만 등록한다
+const AUTO_ID = 'local.agent-doctor.keep';
+const AUTO_HOUR = 10;
+const AUTO_FILE = path.join(process.env.CA_AGENTS_DIR || path.join(require('os').homedir(), 'Library', 'LaunchAgents'), `${AUTO_ID}.plist`);
+const xmlEsc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const launchctl = (...a) => (process.env.CA_AGENTS_DIR ? true : spawnSync('/bin/launchctl', a, { timeout: 10000 }).status === 0);
+function autoOn() {
+  if (!app.isPackaged && !process.env.CA_AGENTS_DIR) return { ok: false, error: '개발 중인 앱에서는 켤 수 없습니다' };
+  if (process.execPath.includes('/AppTranslocation/') || process.execPath.startsWith('/Volumes/')) return { ok: false, error: '앱을 응용 프로그램 폴더로 옮긴 뒤 켜세요' };
+  fs.mkdirSync(path.dirname(AUTO_FILE), { recursive: true });
+  fs.writeFileSync(AUTO_FILE, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>${AUTO_ID}</string>
+<key>ProgramArguments</key><array><string>${xmlEsc(process.execPath)}</string><string>--keep-check</string></array>
+<key>StartCalendarInterval</key><dict><key>Hour</key><integer>${AUTO_HOUR}</integer><key>Minute</key><integer>0</integer></dict>
+<key>ProcessType</key><string>Background</string>
+</dict></plist>
+`);
+  launchctl('bootout', `gui/${process.getuid()}/${AUTO_ID}`);   // 이미 등록돼 있으면 새 내용으로
+  if (launchctl('bootstrap', `gui/${process.getuid()}`, AUTO_FILE)) return { ok: true };
+  fs.rmSync(AUTO_FILE, { force: true });
+  return { ok: false, error: 'macOS가 등록을 받아 주지 않았습니다' };
+}
+function notify(title, body) {
+  if (IS_TEST || !Notification.isSupported()) return null;
+  const n = new Notification({ title, body });
+  n.show();
+  return n;
+}
+ipcMain.handle('auto', (_e, op) => {
+  let r = { ok: true };
+  if (op === 'on') {
+    r = autoOn();
+    if (r.ok) notify('자동 확인을 켰습니다', '지켜지던 규칙을 다시 자주 어길 때만 이렇게 알려 드립니다.');   // 이때 macOS가 알림을 허락할지 묻는다
+  } else if (op === 'off') {
+    launchctl('bootout', `gui/${process.getuid()}/${AUTO_ID}`);
+    fs.rmSync(AUTO_FILE, { force: true });
+  }
+  return { ...r, on: fs.existsSync(AUTO_FILE) };
+});
+const KEEP_CHECK = process.argv.includes('--keep-check');
+async function keepCheck() {
+  if (app.dock) app.dock.hide();
+  if (!fs.existsSync(KP_STORE)) return app.exit(0);   // 아직 검사한 적이 없다
+  const r = keepSave(await runPy([...keepArgs(), '--no-files'], await engineEnv()));   // 규칙 파일은 다시 읽지 않는다: 폴더 접근을 묻는 창이 혼자 뜨지 않게
+  const bad = r.ok ? r.view.rules.filter((x) => (r.view.relapsed || []).includes(x.key)) : [];
+  if (process.env.CA_NOTIFY_FILE) fs.writeFileSync(process.env.CA_NOTIFY_FILE, JSON.stringify(bad.map((x) => x.key)));   // 앱 시험
+  else if (bad.length) { notify('지켜지던 규칙을 다시 어기고 있습니다', `${bad[0].text} · 이번 주 ${bad[0].week[1]}번${bad.length > 1 ? ` · 그 밖에 ${bad.length - 1}가지` : ''}`); await new Promise((k) => setTimeout(k, 3000)); }
+  app.exit(0);
+}
 // ---------- 이번 주 한 일: 대화 기록과 git 저장소를 읽기만 한다. 밖으로 보내는 것 없음
 ipcMain.handle('work-view', () => readJSON(WK_VIEW, null));
 ipcMain.handle('work', withLock(async () => {
@@ -1924,10 +2000,10 @@ async function shots0(dir) {
 }
 
 // 앱은 하나만: 둘째가 뜨면 첫째 창을 앞으로 내고 닫는다(두 앱이 같은 진단서 폴더를 지우거나 claude를 함께 돌리지 않게)
-const firstInstance = app.requestSingleInstanceLock();
+const firstInstance = KEEP_CHECK || app.requestSingleInstanceLock();   // 자동 확인은 열어 둔 앱과 따로 잠깐 돌고 끝난다
 if (!firstInstance) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.whenReady().then(() => { if (!firstInstance) return; cleanPartialDiags(); readStopped(); createWindow(); dropCache(); });
+app.whenReady().then(() => { if (KEEP_CHECK) return void keepCheck().catch(() => app.exit(1)); if (!firstInstance) return; cleanPartialDiags(); readStopped(); createWindow(); dropCache(); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { quitting = true; });
 // 앱을 끄면 돌던 진단(claude -p까지)을 끄고 반쯤 만든 진단서를 지운다(사용량이 계속 들지 않게)

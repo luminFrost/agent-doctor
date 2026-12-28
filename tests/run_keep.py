@@ -133,9 +133,10 @@ def main():
     ok('K21', '켜기 전에는 막는 장치 폴더를 만들지 않는다', not os.path.exists(gd))
 
     ok('K30', '막을 수 없는 규칙은 켜지지 않는다', run('--on', 'test|')[0] != 0)
-    run('--on', 'nocmd|npm publish')
+    run('--quick', '--on', 'nocmd|npm publish')
     run('--on', 'bg|')
-    c, v = run('--on', 'ko|')
+    c, v = run('--quick', '--on', 'ko|')
+    ok('K44', '빨리 켜기는 다시 세지 않고 센 값도 그대로', {x['kind']: x['week'] for x in v['rules']} == {k: x['week'] for k, x in r.items()})
     ok('K31', '켜면 장치와 규칙이 놓이고, 아직 안 걸렸다고 한다', sorted(os.listdir(gd)) == ['guard.py', 'rules.json'] and v['wired'] == [] and sum(x['on'] for x in v['rules']) == 3, (os.listdir(gd), v['wired']))
 
     def fire(**k):
@@ -154,9 +155,16 @@ def main():
     c, v = run('--off', 'ko|')
     ok('K37', '막은 횟수를 센다(내용은 적지 않음)', {x['kind']: x['blocked'] for x in v['rules']}['nocmd'] == 1 and 'publish --' not in open(gd + '/log.jsonl').read() and 'I checked' not in open(gd + '/log.jsonl').read())
     ok('K38', '끄면 바로 막지 않는다', stop(EN) is None and pre('npm publish')[1] is not None)
-    cmd = "[ -f '%s' ] && python3 '%s' --hook || true" % (v['guard'], v['guard'])
-    put(cfg + '/settings.json', json.dumps(dict(hooks=dict(PreToolUse=[dict(matcher='Bash', hooks=[dict(type='command', command=cmd)])]))))
-    ok('K39', '설정에 걸린 것을 알아본다(빈칸 든 경로)', run()[1]['wired'] == ['PreToolUse'])
+    put(cfg + '/settings.json', json.dumps(dict(hooks=v['hooks'])))
+    ok('K39', '설정에 걸린 것을 알아본다(빈칸 든 경로)', run('--quick')[1]['wired'] == ['PostToolUse', 'PreToolUse', 'Stop'])
+    cmd = v['hooks']['PreToolUse'][0]['hooks'][0]['command']
+    sh = lambda: subprocess.run(['/bin/sh', '-c', cmd], input=json.dumps(dict(hook_event_name='PreToolUse', tool_name='Bash', cwd=shop, tool_input=dict(command='npm publish'))), capture_output=True, text=True)
+    p = sh()
+    ok('K45', '설정에 넣는 명령 그대로 돌려도 막는다', p.returncode == 0 and '"deny"' in p.stdout, p)
+    os.rename(gd, gd + '-x')
+    p = sh()
+    ok('K46', '장치를 지워도 일을 막지 않는다', (p.returncode, p.stdout, p.stderr) == (0, '', ''), p)
+    os.rename(gd + '-x', gd)
 
     was = {x['key']: x['before'] for x in v['rules']}
     os.remove(a.f)

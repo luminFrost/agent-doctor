@@ -1,0 +1,126 @@
+// 규칙 지킴 화면: 지킴 현황 · 규칙 정리 · 막기 켜기 · 자동 확인. app.js보다 먼저 읽히고, app.js의 도구($·esc·nf·clOpen 등)는 부를 때 쓴다.
+let KP = null;            // keep.py가 준 것
+let kpSent = false;       // 막는 장치를 걸어 달라고 Claude Code를 열었나: 돌아오면 걸렸는지 본다
+const KP_FEW = 3;         // 규칙마다 바로 보일 어긴 자리
+const KP_WORD = { good: '지켜짐', some: '가끔 어김', bad: '자주 어김', wait: '아직 모름' };
+const KP_NEED = { bg: 'PostToolUse', ko: 'Stop' };      // 그 밖은 PreToolUse
+const kpOk = (v) => !!v && Array.isArray(v.rules) && Array.isArray(v.tidy) && Array.isArray(v.wired);
+const kpPct = (n) => { const all = n[0] + n[1]; return all ? Math.round((n[1] / all) * 100) : 0; };
+const kpWired = (r) => KP.wired.includes(KP_NEED[r.kind] || 'PreToolUse');
+const kpSeen = () => (KP ? KP.rules.filter((r) => r.state !== 'wait') : []);
+const kpBad = () => kpSeen().filter((r) => r.state === 'bad' || r.state === 'some');
+const kpDo = (r) => (r.can === 'tell' ? '알려 주기' : '막기');
+const kpWhere = (r) => (r.dirs ? r.dirs.map((d) => d.split('/').pop()).join(', ') : '모든 프로젝트');
+const kpFoul = (r) => (r.only ? `${nf(r.week[1])}번 어김` : `${nf(r.week[0] + r.week[1])}번 중 ${nf(r.week[1])}번 어김`);
+const kpSpan = (r) => (r.added && Date.now() - new Date(r.added) < 7 * 864e5 ? '넣은 뒤' : '이번 주');
+function kpHead() {      // 한 줄 결론. 홈과 규칙 관리가 같은 글을 쓴다
+  const all = kpSeen();
+  const good = all.filter((r) => r.state === 'good').length;
+  if (!KP) return null;
+  if (!KP.rules.length) return { t: '지켜지는지 셀 수 있는 규칙이 아직 없습니다', why: KP.lines ? `규칙 ${nf(KP.lines)}줄을 읽었지만, 대화 기록만으로 셀 수 있는 것은 없었습니다.` : '규칙 파일(CLAUDE.md)에 적은 규칙을 찾지 못했습니다.', good: null };
+  if (!all.length) return { t: `규칙 ${nf(KP.rules.length)}개를 지켜보고 있습니다`, why: '지켜졌는지 말하기에는 기록이 아직 적습니다.', good: null };
+  const wait = KP.rules.length - all.length;
+  return { t: good === all.length ? `이번 주 규칙 ${nf(all.length)}개가 모두 지켜졌습니다` : `이번 주 규칙 ${nf(all.length)}개 중 ${nf(good)}개가 지켜졌습니다`,
+    why: `규칙 ${nf(KP.lines)}줄 가운데 대화 기록으로 셀 수 있는 것만 셉니다.${wait ? ` ${nf(wait)}개는 아직 기록이 적습니다.` : ''}`, good: good === all.length };
+}
+// 막는 장치를 Claude Code 설정에 거는 말. 거는 것은 한 번이고, 그 뒤 켜고 끄는 것은 앱에서 한다
+const kpAsk = () => `내 규칙을 지키게 하는 장치를 ${KP.settings} 파일의 hooks에 더해 줘. 이미 있는 훅은 그대로 두고, 같은 명령이 이미 있으면 또 넣지 마. 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n${JSON.stringify({ hooks: KP.hooks }, null, 2)}`;
+const kpOpenHook = () => clOpen({ text: kpAsk(), cwd: S.home, went: () => { kpSent = true; } });
+const kpSpot = (x) => `${tilde(x.file)} ${nf(x.line)}번째 줄`;
+const KP_TIDY = {
+  same: ['겹침', () => '두 곳에 같은 규칙이 있습니다. 하나만 있어도 똑같이 읽힙니다.', (x) => `${x.a.file} ${x.a.line}번째 줄과 ${x.b.file} ${x.b.line}번째 줄에 같은 뜻의 규칙이 있어. 한쪽만 남기고 다른 쪽을 빼 줘.`],
+  clash: ['부딪힘', (x) => `한쪽은 ${x.what}을(를) 쓰지 말라고 하고, 한쪽은 쓰라고 합니다.`, (x) => `${x.a.file} ${x.a.line}번째 줄은 ${x.what}을(를) 쓰지 말라고 하고, ${x.b.file} ${x.b.line}번째 줄은 쓰라고 해. 어느 쪽이 맞는지 나에게 물은 뒤 맞게 고쳐 줘.`],
+  idle: ['쓰인 적 없음', () => '최근 한 달 동안 이 규칙을 지킬 일이 한 번도 없었습니다. 앞으로 쓸 것이면 그대로 두세요.', (x) => `${x.a.file} ${x.a.line}번째 줄의 규칙이 최근 한 달 동안 쓰인 적이 없어. 빼도 되는지 까닭과 함께 알려 주고, 내가 좋다고 하면 빼 줘.`],
+};
+const kpTidyAsk = (x) => `규칙 파일을 정리하려고 해. ${KP_TIDY[x.kind][2](x)} 바꾸기 전에 바뀔 내용을 먼저 보여 줘.\n\n${[x.a, x.b].filter(Boolean).map((s) => `- ${s.text}`).join('\n')}`;
+function kpBar(label, n, cls, only, max) {
+  const w = only ? (max ? Math.round((n[1] / max) * 100) : 0) : kpPct(n);
+  const t = only ? `${nf(n[1])}번` : n[0] + n[1] ? `${w}% (${nf(n[0] + n[1])}번 중 ${nf(n[1])}번)` : '기록 없음';
+  return `<div class="kb ${cls}"><span>${esc(label)}</span><i><u style="width:${w}%"></u></i><span>${esc(t)}</span></div>`;
+}
+function kpCard(r) {
+  const two = r.before && (r.only || r.before[0] + r.before[1]);
+  const max = two ? Math.max(r.before[1], r.after[1], 1) : Math.max(...r.weeks.map((w) => w[1]), 1);
+  const bars = two ? kpBar('넣기 전', r.before, 'was', r.only, max) + kpBar('넣은 뒤', r.after, 'now', r.only, max)
+    : r.weeks.slice(-4).map((w, i, a) => kpBar(i === a.length - 1 ? '이번 주' : `${a.length - 1 - i}주 전`, w, i === a.length - 1 ? 'now' : 'was', r.only, max)).join('');
+  const on = r.on && kpWired(r);
+  const act = !r.can ? '<p class="muted small">글과 명령만 보고는 미리 알 수 없어, 세기만 합니다.</p>'
+    : on ? `<p class="kon">${kpDo(r)} 켜짐${r.blocked ? ` · 지금까지 ${nf(r.blocked)}번 ${r.can === 'tell' ? '알려 줌' : '막음'}` : ''}</p>`
+      : r.on ? '<p class="small bad">켰지만 아직 Claude Code 설정에 걸리지 않아 동작하지 않습니다.</p>'
+        : `<p class="muted small">${r.can === 'tell' ? '오래 걸릴지는 미리 알 수 없어, 어긴 바로 뒤에 Claude에게 알려 줍니다.' : r.kind === 'ko' ? '다른 말로 답하면 한국어로 다시 쓰게 합니다. 그만큼 사용량이 조금 더 듭니다.' : '어기는 순간 막고, 까닭을 Claude에게 알려 줍니다.'} 지난 30일에 켜져 있었다면 ${nf(r.caught)}번 ${r.can === 'tell' ? '알려 줬을' : '막았을'} 것입니다.</p>`;
+  const btn = !r.can ? '' : on ? `<button class="btn g" data-kp="off">${kpDo(r)} 끄기</button>` : r.on ? '<button class="btn" data-kp="hook">Claude Code로 마저 걸기</button><button class="btn g" data-kp="off">취소</button>' : `<button class="btn${r.state === 'good' || r.state === 'wait' ? ' g' : ''}" data-kp="on">${kpDo(r)} 켜기</button>`;
+  return `<article class="rp kp" data-key="${esc(r.key)}"><h3>${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}<span class="tagk ${r.state}">${KP_WORD[r.state]}</span></h3><p>${esc(r.text)}</p><div class="kbs">${bars}</div>${act}`
+    + `<div class="row">${btn}${r.ex.length ? `<details><summary>어긴 곳 보기</summary>${r.ex.slice(0, KP_FEW).map((x) => `<blockquote>${esc(x.text)} <span class="muted small">${esc(fmtNow(localStamp(x.at)))} · ${esc(x.project)}</span></blockquote>`).join('')}</details>` : ''}<button class="btn g" data-kp="file">규칙 파일 열기</button></div><p class="muted small">${esc(kpWhere(r))}에 적용 · ${esc(kpSpot(r))}</p></article>`;
+}
+function renderKeep() {
+  const h = kpHead();
+  $('#kp-top').innerHTML = !h ? '<div class="note">아직 센 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 셉니다. 사용량은 들지 않습니다.</div>' : `<div class="kh ${h.good === null ? '' : h.good ? 'good' : 'warn'}"><b>${esc(h.t)}</b><span>${esc(h.why)}</span></div>`;
+  const rules = KP ? KP.rules : [];
+  const hot = rules.filter((r) => r.state !== 'good' && r.state !== 'wait'), rest = rules.filter((r) => !hot.includes(r));
+  $('#kp-list').innerHTML = hot.map(kpCard).join('') + (rest.length ? `<details class="krest"${hot.length ? '' : ' open'}><summary>지켜지거나 아직 모르는 규칙 ${nf(rest.length)}개</summary>${rest.map(kpCard).join('')}</details>` : '');
+  const td = KP ? KP.tidy : [];
+  $('#kp-tidy-box').hidden = !KP;
+  $('#kp-tidy').innerHTML = td.length ? td.map((x, i) => `<article class="rp" data-i="${i}"><h3>${KP_TIDY[x.kind][0]}</h3><p>${esc(KP_TIDY[x.kind][1](x))}</p>${[x.a, x.b].filter(Boolean).map((s) => `<blockquote>${esc(s.text)} <span class="muted small">${esc(kpSpot(s))}</span></blockquote>`).join('')}<div class="row"><button class="btn g" data-tidy>Claude Code로 정리</button></div></article>`).join('')
+    : '<p class="mm">겹치거나 부딪히거나 쓰인 적 없는 규칙이 없습니다.</p>';
+}
+function renderHomeKeep() {      // 홈 첫 줄: 규칙이 지켜졌는지
+  const h = S && S.plan ? kpHead() : null;
+  const box = $('#h-kp');
+  box.hidden = !h;
+  if (!h) return;
+  box.className = `kh ${h.good === null ? '' : h.good ? 'good' : 'warn'}`;
+  const bad = kpBad().slice(0, 2);
+  box.innerHTML = `<b>${esc(h.t)}</b><span>${bad.length ? bad.map((r) => `${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}: ${esc(kpFoul(r))}`).join(' · ') : esc(h.why)}</span><button class="btn g" data-kpgo>규칙 관리 보기</button>`;
+}
+function kpTask() {      // 홈의 추천 작업에 넣을 것 하나
+  if (!KP) return null;
+  const half = KP.rules.find((r) => r.on && !kpWired(r));
+  if (half) return { k: `kphook|${half.key}`, t: `“${half.name}” ${kpDo(half)}를 마저 켤까요?`, why: '켜기는 했지만 Claude Code 설정에 아직 걸리지 않아 동작하지 않습니다.', act: ['Claude Code로 마저 걸기', kpOpenHook], more: [['자세히', () => go('repeats')]] };
+  const r = kpBad().find((x) => x.can && !x.on);
+  return r ? { k: `kp|${r.key}`, t: `“${r.name}” 규칙을 ${kpSpan(r)} ${nf(r.week[1])}번 어겼습니다`, why: r.can === 'tell' ? '어길 때마다 Claude에게 바로 알려 주게 할 수 있습니다.' : '어기는 순간 막게 할 수 있습니다.', act: ['보러 가기', () => go('repeats')], more: [] } : null;
+}
+async function kpCall(op, arg, msg) {
+  lockBtns(true);
+  if (msg) $('#kp-msg').textContent = msg;
+  let r;
+  try { r = await window.api.keep(op, arg); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; } finally { lockBtns(false); }
+  if (r && r.ok && kpOk(r.view)) { KP = r.view; renderKeep(); renderHome(); drawNav(); }
+  return r || { ok: false };
+}
+const kpFail = (r) => (r.busy ? '검사나 진단이 실행 중입니다. 끝난 뒤 다시 누르세요.' : r.cancelled ? '멈췄습니다.' : `하지 못했습니다: ${r.error || '알 수 없는 오류'}`);
+async function kpClick(e) {
+  const b = e.target.closest('[data-kp]');
+  if (!b) return;
+  const key = b.closest('.kp').dataset.key;
+  const r = KP.rules.find((x) => x.key === key);
+  const op = b.dataset.kp;
+  if (op === 'file') { const x = await window.api.openPath(r.file); if (!x.ok) $('#kp-msg').textContent = `파일을 열지 못했습니다: ${x.error || ''}`; return; }
+  if (op === 'hook') { await kpOpenHook(); return; }
+  const x = await kpCall(op, key, '');
+  if (!x.ok) { $('#kp-msg').textContent = kpFail(x); return; }
+  const now = KP.rules.find((y) => y.key === key);
+  if (op === 'off') { $('#kp-msg').textContent = `“${r.name}” ${kpDo(r)}를 껐습니다.`; return; }
+  if (now && kpWired(now)) { $('#kp-msg').textContent = `“${r.name}” ${kpDo(r)}를 켰습니다. 지금부터 동작합니다.`; return; }
+  $('#kp-msg').textContent = '처음 한 번은 Claude Code 설정에 장치를 걸어야 합니다. 그다음부터는 앱에서 바로 켜고 끕니다.';
+  await kpOpenHook();
+}
+async function kpBack() {      // Claude Code에서 돌아오면 걸렸는지 본다(파일을 읽기만 함)
+  if (!kpSent || locked) return;
+  const r = await kpCall('quick');
+  if (!r.ok) return;
+  const left = KP.rules.filter((x) => x.on && !kpWired(x));
+  $('#kp-msg').textContent = left.length ? '아직 Claude Code 설정에서 찾지 못했습니다. 끝내고 돌아오면 다시 확인합니다.' : '장치가 걸린 것을 확인했습니다. 이제 켜 둔 규칙이 동작합니다.';
+  if (!left.length) kpSent = false;
+}
+async function renderAuto(op) {      // 설정: 자동 확인
+  const r = await window.api.auto(op || 'get').catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+  const on = !!(r && r.on);
+  $('#au-btn').textContent = on ? '끄기' : '켜기';
+  $('#au-btn').dataset.op = on ? 'off' : 'on';
+  $('#au-st').textContent = on ? '켜짐' : '꺼짐';
+  $('#au-msg').textContent = r && r.ok === false ? `켜지 못했습니다: ${r.error || ''}` : op === 'on' ? '켰습니다. macOS가 알림을 허용할지 물으면 "허용"을 누르세요.' : op === 'off' ? '껐습니다.' : '';
+}
+document.querySelector('#kp-list').addEventListener('click', kpClick);
+document.querySelector('#kp-tidy').addEventListener('click', (e) => { if (e.target.closest('[data-tidy]')) clOpen({ text: kpTidyAsk(KP.tidy[+e.target.closest('[data-i]').dataset.i]), cwd: S.home }); });
+document.querySelector('#au-btn').addEventListener('click', (e) => renderAuto(e.target.dataset.op));
+window.addEventListener('focus', kpBack);

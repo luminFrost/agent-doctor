@@ -172,7 +172,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     ok('U34', '공유하기 창에 만든 때가 있고, 오래된 진단서면 다시 만들라고 알림', /만든 때/.test(s1) && /오래된/.test(s1) && /만든 때/.test(tx('#share-at')) && !/오래된/.test(tx('#share-at')), s1);
     // ---- 0.9.0(새 홈)
     await show(null, {}, { diag: null });
-    ok('U35', '처음: 할 일은 "지금 검사" 하나, 세 걸음 안내, 진단서·보고 단추와 숫자·메뉴 건수는 없음', /점검해 드립니다/.test(tx('#h-hi-t')) && document.querySelectorAll('#h-steps li').length === 3 && vis('#h-hi') && vis('#h-steps') && !vis('#h-now') && !vis('#h-ck') && tx('#scan-btn') === '지금 검사' && !vis('#dg-open') && !vis('#h-rep') && !vis('#h-nums') && !vis('#nav-n') && !vis('#nav-ig'), tx('#home').slice(0, 200));
+    ok('U35', '처음: 할 일은 "지금 검사" 하나, 세 걸음 안내, 진단서·보고 단추와 숫자·메뉴 건수는 없음', /지켜지게 합니다/.test(tx('#h-hi-t')) && !vis('#h-kp') && document.querySelectorAll('#h-steps li').length === 3 && vis('#h-hi') && vis('#h-steps') && !vis('#h-now') && !vis('#h-ck') && tx('#scan-btn') === '지금 검사' && !vis('#dg-open') && !vis('#h-rep') && !vis('#h-nums') && !vis('#nav-n') && !vis('#nav-ig'), tx('#home').slice(0, 200));
     await show(P([R(1, 0), R(2, 0), R(3, 2), R(4, 2), R(5, 3)]), { start: 20000, start_word: '가벼움', blocks: 64 });
     const li36 = [...document.querySelectorAll('#dg-todo li')], more36 = tx('#h-rest');
     ok('U36', '할 일은 셋까지, 첫째 단추만 파랑, 나머지는 "나머지 1건 보기"(결론의 건수와 맞음), 숫자 셋, 다시 검사', li36.length === 3 && document.querySelectorAll('#dg-todo .btn:not(.g)').length === 1 && /나머지 1건 보기/.test(more36) && /개선 항목 4건, 그중 2건/.test(tx('#h-title')) && /2\.0만/.test(tx('#h-nums')) && /64번/.test(tx('#h-nums')) && /0개/.test(tx('#h-nums')) && tx('#scan-btn') === '다시 검사' && !vis('#h-hi') && !vis('#h-checks'), [li36.length, more36, tx('#h-nums')]);
@@ -496,7 +496,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     await clOpen({ text: 'x', cwd: '/h' }); await press('#cl-go'); keepSet('homeLater', { since: Date.now() }); window.dispatchEvent(new Event('focus')); await tick(); const b130 = [vis('#note2'), tx('#note2')]; document.querySelector('#note2').click(); const c130 = [h2(), tx('#h-one')]; go('work'); window.dispatchEvent(new Event('focus')); await tick(); const d130 = vis('#note2');
     ok('U130', 'Claude Code를 열고 돌아오면 바뀐 것을 저절로 알아보고 다시 검사를 권함(열지 않았으면 보지 않고, 같은 것을 두 번 알리지 않음)', !a130[0] && !a130[1] && b130[0] && /바뀐 것이 있습니다/.test(b130[1]) && /나아졌는지/.test(c130[0]) && /mega 플러그인을 끔/.test(c130[1]) && !d130, [a130, b130, c130, d130]); over.since = async () => []; clAway = false; localStorage.removeItem('homeLater');
     const nav = [...document.querySelectorAll('.side a')].filter((a) => !a.hidden).map((a) => a.querySelector('span').textContent); const tabs = [...document.querySelectorAll('#ctabs a')].map((a) => a.dataset.s); const tb = tabs.map((t) => { document.querySelector(`#ctabs a[data-s=${t}]`).click(); return document.querySelector(`#${t}`).classList.contains('on') && vis('#ctabs') && document.querySelector('.side a.on').dataset.s === 'check' && document.querySelectorAll('#ctabs a.on').length === 1; }); go('home');
-    ok('U131', '메뉴는 여섯, 검사 결과 아래에 요약·개선 항목·플러그인·검사 기록·숨김 항목이 모두 있고 다른 화면에서는 탭이 없음', nav.join() === '홈,작업 기록,시간 분석,규칙 관리,검사 결과,설정' && tabs.join() === 'check,result,plugs,history,ignore' && tb.every(Boolean) && !vis('#ctabs'), [nav, tabs, tb]);
+    ok('U131', '메뉴는 여섯, 검사 결과 아래에 요약·개선 항목·플러그인·검사 기록·숨김 항목이 모두 있고 다른 화면에서는 탭이 없음', nav.join() === '홈,규칙 관리,시간 분석,작업 기록,검사 결과,설정' && tabs.join() === 'check,result,plugs,history,ignore' && tb.every(Boolean) && !vis('#ctabs'), [nav, tabs, tb]);
     // 이름의 기준(0.18.2): 메뉴·탭·제목·접은 칸·표의 이름은 명사. 풀어 쓴 말(~기, ~것, ~한 일, ~나?)을 쓰지 않는다
     { const nm = [...document.querySelectorAll('.side a, .ctabs a, main h2:not(#h-one h2), main h3:not(article h3), h1.lab, summary, main th, .sheet h3, .steps li')].map((x) => { const y = x.cloneNode(true); y.querySelectorAll('.muted, .c').forEach((z) => z.remove()); return y.textContent.trim(); }).filter(Boolean);
       const odd = nm.filter((x) => /(기|것|일|나|까|요|다|음)[?.]?$/.test(x) && !/(필요|추가일|붙여 넣기)$/.test(x));
@@ -544,6 +544,42 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     await show(P([R(1, 1)]), {}, { change: { ...FX, fixed: [], text: '변화 없음', better: false } });
     ok('U104', '고친 것을 이름으로 셋까지와 나머지 수, 이름 속 태그는 글자로. 고친 것이 없으면 한 줄', /4가지를 고쳤습니다/.test(t104) && /그 밖에 1가지/.test(t104) && n104 === 4 && !b104 && /변화 없음/.test(tx('#h-change')) && !/고쳤습니다/.test(tx('#h-change')), [t104, tx('#h-change')]);
     }
+    { // 규칙 지킴
+      const PL = { format: PLAN_FORMAT, version: '0.0.0', now: '2026-12-28T09:00', ntr: 5, rows: [], targets: [], days: 30 };
+      const st0 = base.state; const s1 = await st0(); base.state = async () => ({ ...s1, version: '0.0.0', plan: { ...PL } });
+      const R0 = { key: 'cut|', kind: 'cut', what: '', name: '자른 출력 뒤 커밋 금지', text: '출력을 자른 채 <b>커밋</b>하지 않는다', file: '/h/CLAUDE.md', line: 3, dirs: null, only: false, ex: [{ at: '2026-12-27T01:00:00+00:00', project: 'shop', text: 'npm test | tail && git commit' }], week: [115, 16], state: 'some', added: null, before: null, after: null, weeks: [[0, 0], [0, 0], [0, 0], [0, 0], [9, 1], [30, 4], [22, 12], [115, 16]], can: 'stop', caught: 33, on: false, blocked: 0 };
+      const R1 = { ...R0, key: 'ko|', kind: 'ko', name: '한국어로 답하기', text: '답은 한국어로', ex: [], week: [25, 0], state: 'good', added: '2026-12-15T00:00:00+00:00', before: [825, 422], after: [25, 0], caught: 422 };
+      const R2 = { ...R0, key: 'pr|', kind: 'pr', name: 'PR 뒤 병합 확인', week: [1, 0], state: 'wait', can: '', ex: [] };
+      let kv2 = { made: '2026-12-28T00:00:00+00:00', lines: 124, rules: [R0, R1, R2], tidy: [{ kind: 'clash', what: 'npm publish', a: { file: '/h/CLAUDE.md', line: 1, text: '쓰지 않는다' }, b: { file: '/h/b.md', line: 4, text: '쓴다' } }], wired: [], guard: '/g/guard.py', settings: '/h/.claude/settings.json', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } };
+      over.keepView = async () => kv2;
+      await load(); go('home');
+      const h = tx('#h-kp');
+      ok('U170', '홈 첫 줄: 셀 수 있는 규칙 중 지켜진 수(아직 모르는 것은 빼고 말함)와 어긴 규칙', /이번 주 규칙 2개 중 1개가 지켜졌습니다/.test(h) && /자른 출력 뒤 커밋 금지: 131번 중 16번 어김/.test(h), h);
+      ok('U171', '추천 작업에 막을 수 있는 규칙이 오르고, 규칙 관리로 간다', homeOne && homeOne.k === 'kp|cut|' && /16번 어겼습니다/.test(tx('#h-one')), homeOne);
+      document.querySelector('#h-kp button').click(); await tick();
+      const cards = [...document.querySelectorAll('#kp-list .kp')];
+      ok('U172', '지킴 현황: 어긴 규칙이 먼저 펼쳐지고 나머지는 접힘, 규칙 글 속 태그는 글자로', document.querySelector('#repeats').classList.contains('on') && cards.length === 3 && cards[0].dataset.key === 'cut|' && !cards[0].closest('details') && !!cards[1].closest('details') && !document.querySelector('#kp-list p b'), tx('#kp-list').slice(0, 300));
+      ok('U173', '넣기 전과 넣은 뒤를 나란히, 넣은 날을 모르면 주마다', /넣기 전.*34%.*넣은 뒤.*0%/.test(cards[1].textContent) && /이번 주.*12%/.test(cards[0].textContent), cards.map((c) => c.textContent.slice(0, 200)));
+      ok('U174', '미리 알 수 없는 규칙에는 막기 단추가 없음', !cards[2].querySelector('[data-kp=on]') && /세기만/.test(cards[2].textContent) && /33번 막았을/.test(cards[0].textContent), cards[2].textContent);
+      over.keep = async (op, k) => { kv2 = { ...kv2, rules: kv2.rules.map((r) => (r.key === k ? { ...r, on: op === 'on' } : r)) }; return { ok: true, view: kv2 }; };
+      cards[0].querySelector('[data-kp=on]').click(); await tick(20);
+      const t = tx('#cl-text');
+      ok('U175', '처음 켜면 설정에 걸 내용을 채운 Claude Code 확인 창이 뜨고, 걸리기 전에는 켜졌다고 하지 않음', vis('#cl-sheet') && t.includes('/h/.claude/settings.json') && t.includes('"Stop"') && /먼저 보여 줘/.test(t) && /아직 Claude Code 설정에 걸리지 않아/.test(tx('#kp-list')) && !/막기 켜짐/.test(tx('#kp-list')), t);
+      ok('U176', '앱이 만든 글은 사람이 한 말로 세지 않음', new RegExp(APP_SAID_SRC, 's').test(t) && new RegExp(APP_SAID_SRC, 's').test(kpTidyAsk(KP.tidy[0])), kpTidyAsk(KP.tidy[0]));
+      document.querySelector('#cl-go').click(); await tick(20);
+      kv2 = { ...kv2, wired: ['PreToolUse', 'PostToolUse', 'Stop'] }; window.dispatchEvent(new Event('focus')); await tick(20);
+      ok('U177', '돌아왔을 때 걸렸으면 켜짐이라고 하고, 할 일에서 빠짐', /걸린 것을 확인했습니다/.test(tx('#kp-msg')) && /막기 켜짐/.test(tx('#kp-list')) && !kpTask(), [tx('#kp-msg'), kpTask()]);
+      const c2 = [...document.querySelectorAll('#kp-list .kp')].find((x) => x.dataset.key === 'ko|'); calls.length = 0; c2.querySelector('[data-kp=on]').click(); await tick(20);
+      ok('U178', '한 번 건 뒤에는 앱에서 바로 켜짐(Claude Code를 다시 열지 않음)', !vis('#cl-sheet') && /지금부터 동작합니다/.test(tx('#kp-msg')), tx('#kp-msg'));
+      ok('U179', '규칙 정리: 부딪히는 두 줄과 정리 단추', /부딪힘/.test(tx('#kp-tidy')) && document.querySelectorAll('#kp-tidy [data-tidy]').length === 1);
+      kv2 = { ...kv2, rules: [], tidy: [] }; await load();
+      ok('U180', '셀 수 있는 규칙이 없으면 없다고 말함', /셀 수 있는 규칙이 아직 없습니다/.test(tx('#h-kp')) && /겹치거나 부딪히거나/.test(tx('#kp-tidy')), tx('#h-kp'));
+      let on = false; over.auto = async (op) => { if (op === 'on') on = true; if (op === 'off') on = false; return { ok: true, on }; };
+      await renderAuto(); const a0 = tx('#au-st'); document.querySelector('#au-btn').click(); await tick(); const a1 = tx('#au-st');
+      over.auto = async () => ({ ok: false, on: false, error: '까닭' }); await renderAuto('on');
+      ok('U181', '자동 확인: 처음은 꺼짐, 켜면 켜짐, 못 켜면 까닭', a0 === '꺼짐' && a1 === '켜짐' && tx('#au-st') === '꺼짐' && /까닭/.test(tx('#au-msg')), [a0, a1, tx('#au-msg')]);
+      base.state = st0; delete over.keepView; delete over.keep; delete over.auto; await load();
+    }
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
 })();
@@ -556,8 +592,8 @@ def main():
         return 1
     page = open(os.path.join(UI, 'index.html'), encoding='utf8').read()
     page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', page)
-    app = open(os.path.join(UI, 'verdict.js'), encoding='utf8').read() + open(os.path.join(UI, 'week.js'), encoding='utf8').read() + open(os.path.join(UI, 'app.js'), encoding='utf8').read()
-    page = page.replace('<script src="verdict.js"></script>', '').replace('<script src="week.js"></script>', '')
+    app = open(os.path.join(UI, 'verdict.js'), encoding='utf8').read() + open(os.path.join(UI, 'week.js'), encoding='utf8').read() + open(os.path.join(UI, 'keep.js'), encoding='utf8').read() + open(os.path.join(UI, 'app.js'), encoding='utf8').read()
+    page = page.replace('<script src="verdict.js"></script>', '').replace('<script src="week.js"></script>', '').replace('<script src="keep.js"></script>', '')
     page = page.replace('<script src="app.js"></script>', '<script>%s</script><script>%s</script><script>%s</script>' % (STUB, app, 'const APP_SAID_SRC = %s;' % json.dumps(repeats.APP_SAID.pattern) + TEST))
     with tempfile.TemporaryDirectory(prefix='ad-ui-') as d:
         f = os.path.join(d, 'ui.html')
