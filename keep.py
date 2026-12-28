@@ -34,8 +34,8 @@ EX_MAX = 5             # 규칙마다 보여 줄 어긴 자리
 QUIET = 14             # 이만큼 지켜봤는데 지킬 일이 없었으면 안 쓰는 규칙(일)
 QUIET_CHATS = 10       # 그동안 대화는 이만큼 있었어야 한다
 LINE_MAX = 600
-COUNT_ONLY = ('nocmd', 'nofile')          # 하면 안 되는 일: 지킨 횟수는 없고 어긴 횟수만 있다
-CAN_GUARD = ('nocmd', 'nofile', 'cut', 'bg', 'ko')
+COUNT_ONLY = ('nocmd', 'nofile', 'old', 'ask')          # 하면 안 되는 일: 어긴 횟수로 말한다. 지킨 쪽에는 어길 수 있던 일(명령·편집) 수를 넣어, 한 일이 없으면 모른다고 한다
+CAN_GUARD = ('nocmd', 'nofile', 'cut', 'bg', 'ko', 'old', 'ask')
 NOT = r'(?:하지|쓰지|사용하지|실행하지|돌리지|부르지)\s*(?:않|말|마)|쓰면 안|금지|\b(?:never|do not|don\'t|must not)\s+(?:use|run|call|execute)\b'
 NOT_EDIT = r'(?:고치|수정하|편집하|건드리|바꾸|손대)지\s*(?:않|말|마)|(?:수정|편집) 금지|\b(?:never|do not|don\'t|must not)\s+(?:edit|modify|touch|change)\b'
 # 조건이 붙으면(…없이, …전에) 글자만 보고 어겼다고 할 수 없다 → 세지 않는다
@@ -43,9 +43,17 @@ IF = re.compile(r'없이|전에|때|동안|까지|면\s|경우|만\s|빼고|말�
 TICK = re.compile(r'`([^`\n]{2,80})`')
 CLI = set('git gh npm npx yarn pnpm bun node deno pip pip3 pipx uv poetry python python3 docker podman kubectl helm terraform aws gcloud az rm sudo curl wget ssh scp rsync brew make cargo go mvn gradle php composer ruby gem '
           'bundle rails psql mysql redis-cli mongosh open osascript screencapture kill killall pkill chmod chown launchctl crontab vercel netlify firebase heroku tsc eslint jest vitest pytest'.split())
-TESTS = re.compile(r'\b(?:test|tests|pytest|vitest|jest|check|lint|spec|e2e|verify|tsc|typecheck)\b|/(?:test|check|run)_\w+|_test\b', re.I)
+OLD = r'마이그레이션|\bmigrations?\b'
+ASK = (r'(?:묻고|물은 (?:뒤|다음)|물어 ?보고|물어본 (?:뒤|다음)|(?:허락|승인|확인)을? ?(?:받고|받은 (?:뒤|다음)))|(?:허락|승인) 없이.{0,60}(?:않|말|마라|금지)'
+       r'|\bask\b.{0,30}\b(?:before|first)\b|\bbefore\b.{0,40}\bask\b|\b(?:never|don\'t|do not)\b.{0,60}\bwithout (?:asking|permission|approval)\b')
+AFTER = (r'(?:바꾼|고친|수정한|변경한) ?(?:뒤|다음|후)(?:에는|에|엔)?\s.{0,30}(?:테스트|시험|\btest)|(?:바꿀|고칠|수정할) ?때마다.{0,30}(?:테스트|시험|\btest)|(?:바꾸면|고치면|수정하면)\s.{0,20}(?:테스트|시험|\btest)'
+         r'|\brun\b.{0,20}\btests?\b.{0,20}\bafter\b.{0,20}\b(?:chang|edit)|\bafter\b.{0,20}\b(?:chang|edit)\w*.{0,30}\brun\b.{0,20}\btests?\b')
+MADE = r'^\s*(?:(?:이|가|로|으로|에서|의)\s*(?:만든|만들|만드|생성|뽑|산출|출력|결과)|산출물|출력물|결과물)'      # `gen.py`가 만든 파일: 고치지 말라는 것은 gen.py가 아니다
+MAKER = r'\b(?:generated|created|produced|built|made|written)\s+(?:by|from|with|using)\s*$|\boutput\s+(?:of|from)\s*$'
+DOCS = ('.md', '.txt', '.mdx', '.rst')      # 고쳐도 시험할 것이 없는 파일
+TESTS = U.TESTS
 MERGE = re.compile(r'mergeable|mergeState|merge-tree|merge-base|\bgit merge\b|\bgit rebase\b|\bgh pr merge\b')      # CI만 보거나 목록을 본 것은 병합 확인이 아니다
-NAMES = dict(bg='오래 걸리는 명령은 뒤에서', ko='한국어로 답하기', pr='PR 뒤 병합 확인', test='커밋 전 시험', mix='편집과 커밋 따로', cut='자른 출력 뒤 커밋 금지', nocmd='쓰지 않을 명령', nofile='고치지 않을 파일')
+NAMES = dict(bg='오래 걸리는 명령은 뒤에서', ko='한국어로 답하기', pr='PR 뒤 병합 확인', test='커밋 전 시험', mix='편집과 커밋 따로', cut='자른 출력 뒤 커밋 금지', nocmd='쓰지 않을 명령', nofile='고치지 않을 파일', old='적용된 마이그레이션', ask='먼저 묻기', after='바꾼 뒤 시험')
 
 
 # ---------- 어떤 규칙을 셀 수 있나
@@ -68,13 +76,23 @@ def kinds(text):
     out = []
     for s in re.split(r'(?<=[.!?。])\s+|\s—\s|;\s', t):
         said = re.sub(TICK, ' ', s)
+        if re.search(ASK, said, re.I):
+            out += [('ask', w.strip()) for w in TICK.findall(s) if w.split() and w.split()[0] in CLI and re.match(r'^[\w./:=@ -]+$', w.strip())]
+            continue
+        if re.search(AFTER, s.replace('`', ' '), re.I) and not re.search(NOT, said, re.I):
+            return [('after', '')]
         if IF.search(said):
+            continue
+        if re.search(OLD, s, re.I) and re.search(NOT_EDIT, said, re.I):
+            out.append(('old', next((w for w in TICK.findall(s) if re.search(r'/|\.\w+$', w) and re.match(r'^[\w.@*/-]+$', w)), '')))
             continue
         for kind, rx in (('nofile', NOT_EDIT), ('nocmd', NOT)):
             if not re.search(rx, said, re.I):
                 continue
-            for w in TICK.findall(s):
-                w = w.strip()
+            for m in TICK.finditer(s):
+                w = m.group(1).strip()
+                if kind == 'nofile' and not w.endswith('/') and (re.match(MADE, s[m.end():]) or re.search(MAKER, s[:m.start()], re.I)):
+                    continue
                 if kind == 'nofile' and re.match(r'^[\w.@*/-]+$', w) and re.search(r'/|^\.\w|\.\w{1,6}$', w):
                     out.append((kind, w))
                 if kind == 'nocmd' and (re.match(r'^--[a-z][\w-]+$', w) or (w.split()[0] in CLI and re.match(r'^[\w./:=@ -]+$', w))):
@@ -105,8 +123,16 @@ def find_rules(config, cwds):
 def walk(rows):
     """한 대화 → 일어난 일들: (종류, 때, 폴더, 값). 규칙과 무관하게 한 번만 읽는다"""
     out, run, cwd, dirty, tested, pr, msg = [], {}, '', False, False, None, {}
+    edit, last = None, ('', 0)         # 이번 부탁에서 고친 것 [시험했나, 폴더, 파일], Claude가 마지막에 한 것과 그때
+
+    def close():
+        if edit and last[0] == 'text':    # 답까지 하고 끝낸 것만 본다(사람이 멈춘 것은 모른다)
+            out.append(('turn', last[1], edit[1], (edit[0], edit[2])))
     for t, e in rows:
         cwd = str(e.get('cwd') or cwd)
+        if R.human(e) and not (isinstance(e.get('message'), dict) and isinstance(e['message'].get('content'), list) and any(isinstance(b, dict) and b.get('type') == 'tool_result' for b in e['message']['content'])):
+            close()
+            edit, last = None, ('', 0)
         m = e.get('message')
         c = m.get('content') if isinstance(m, dict) else None
         if not isinstance(c, list):
@@ -114,6 +140,8 @@ def walk(rows):
         for b in c:
             if not isinstance(b, dict):
                 continue
+            if b.get('type') in ('text', 'tool_use') and e.get('type') == 'assistant':
+                last = (b['type'], t)
             if b.get('type') == 'text' and e.get('type') == 'assistant':
                 bad = U.not_korean(str(b.get('text') or ''))
                 if bad is not None:
@@ -128,6 +156,9 @@ def walk(rows):
                     if fail:
                         continue
                     dirty, tested = True, False
+                    f = str(inp.get('file_path') or inp.get('notebook_path') or '')
+                    if not f.lower().endswith(DOCS):
+                        edit = [False, at, f]
                     msg.setdefault(mid, set()).add('edit')
                     out.append(('file', t0, at, (inp, str(inp.get('file_path') or inp.get('notebook_path') or ''))))
                 elif name == 'Bash':
@@ -144,12 +175,15 @@ def walk(rows):
                     if pr and MERGE.search(cmd):
                         out.append(('pr', pr[0], pr[1], (True, pr[2])))
                         pr = None
-                    did = any(TESTS.search(h) for h in heads if not h.startswith('git '))
+                    did = any(U.is_test(w) for _, w in ps)
+                    if did and edit:
+                        edit[0] = True
                     if any(U.is_commit(w) for _, w in ps):
                         out.append(('commit', t0, at, (cmd, dirty, tested or did, mid)))
                         dirty = tested = False
                     elif did:
                         tested = True
+    close()
     if pr:
         out.append(('pr', pr[0], pr[1], (False, pr[2])))
     for i, x in enumerate(out):        # 편집과 커밋을 한 답에서 함께 보냈나
@@ -175,9 +209,10 @@ def judge(r, x):
             return not v[3], v[0]
         if k == 'cut':
             return not U.cut_commit(v[0]), v[0]
-    if (k == 'nocmd' and kind == 'cmd') or (k == 'nofile' and kind == 'file'):
-        if U.broke(r, 'Bash' if kind == 'cmd' else 'Edit', v[0]):
-            return False, v[1]
+    if k == 'after' and kind == 'turn':
+        return v[0], v[1]
+    if (k in ('nocmd', 'ask') and kind == 'cmd') or (k in ('nofile', 'old') and kind == 'file'):
+        return not U.broke(r, 'Bash' if kind == 'cmd' else 'Edit', v[0], x[1]), v[1]
     return None
 
 
@@ -209,9 +244,11 @@ def total(hours, a='', b='~'):
 
 
 def state(r, ok, bad):
-    """good 지켜짐 · some 가끔 어김 · bad 자주 어김 · wait 아직 모름"""
+    """good 지켜짐 · some 가끔 어김 · bad 자주 어김 · wait 아직 모름 · use 쓴 횟수만 앎(물었는지는 기록으로 알 수 없다)"""
+    if r['kind'] == 'ask':
+        return 'use'
     if r['kind'] in COUNT_ONLY:
-        return 'good' if not bad else 'bad' if bad >= OFTEN else 'some'
+        return ('good' if ok >= FEW else 'wait') if not bad else 'bad' if bad >= OFTEN else 'some'
     if ok + bad < FEW:
         return 'wait'
     part = bad / (ok + bad)
@@ -332,8 +369,8 @@ def view(store, repeats, gains, folder, config, now):
         rules.append(dict({k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs', 'ex')}, name=NAMES[r['kind']], only=r['kind'] in COUNT_ONLY, week=week, state=st, added=a,
                           before=total(r['hours'], '', h) if h else None, after=total(r['hours'], h + '~') if h else None,
                           weeks=[total(r['hours'], hour(now - (i + 1) * WEEK * 86400), hour(now - i * WEEK * 86400)) for i in range(WEEKS)][::-1],
-                          can='' if r['kind'] not in CAN_GUARD else 'tell' if r['kind'] == 'bg' else 'stop', caught=total(r['hours'], hour(now - DAYS * 86400))[1], on=r['key'] in on, blocked=blocked.get(r['key'], 0)))
-    rules.sort(key=lambda r: ({'bad': 0, 'some': 1, 'wait': 2, 'good': 3}[r['state']], -r['week'][1], r['key']))
+                          can='' if r['kind'] not in CAN_GUARD else {'bg': 'tell', 'ask': 'ask'}.get(r['kind'], 'stop'), caught=total(r['hours'], max(h + '~' if h else '', hour(now - DAYS * 86400)))[1], on=r['key'] in on, blocked=blocked.get(r['key'], 0)))
+    rules.sort(key=lambda r: ({'bad': 0, 'some': 1, 'use': 2, 'wait': 3, 'good': 4}[r['state']], -r['week'][1], r['key']))
     return dict(made=iso(now), lines=store['lines'], rules=rules, tidy=store['tidy'], wired=wired(config, folder), guard=os.path.join(folder, 'guard.py'), settings=os.path.join(config, 'settings.json'), hooks=hook_conf(folder))
 
 

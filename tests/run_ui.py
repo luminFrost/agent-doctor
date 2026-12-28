@@ -561,8 +561,21 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
       ok('U172', '지킴 현황: 어긴 규칙이 먼저 펼쳐지고 나머지는 접힘, 규칙 글 속 태그는 글자로', document.querySelector('#repeats').classList.contains('on') && cards.length === 3 && cards[0].dataset.key === 'cut|' && !cards[0].closest('details') && !!cards[1].closest('details') && !document.querySelector('#kp-list p b'), tx('#kp-list').slice(0, 300));
       ok('U173', '넣기 전과 넣은 뒤를 나란히, 넣은 날을 모르면 주마다', /넣기 전.*34%.*넣은 뒤.*0%/.test(cards[1].textContent) && /이번 주.*12%/.test(cards[0].textContent), cards.map((c) => c.textContent.slice(0, 200)));
       ok('U174', '미리 알 수 없는 규칙에는 막기 단추가 없음', !cards[2].querySelector('[data-kp=on]') && /세기만/.test(cards[2].textContent) && /33번 막았을/.test(cards[0].textContent), cards[2].textContent);
+      ok('U182', '지켜지는 규칙에는 막기를 권하지 않고, 넣기 전의 횟수로 겁주지 않음', /막지 않아도 됩니다/.test(cards[1].textContent) && !/422번/.test(cards[1].textContent.replace(/1,247번 중 422번/, '')) && cards[1].querySelector('[data-kp=on]').classList.contains('g'), cards[1].textContent);
+      ok('U183', '홈에 규칙을 넣어 줄어든 것 하나', /한국어로 답하기: 34% → 0% 어김/.test(h) && /25번 중 0번/.test(h), h);
+      { const was = kv2, Z = [[0, 0], [0, 0], [0, 0], [0, 0]], z8 = Z.concat(Z);
+        const N = { ...R0, week: [0, 0], weeks: z8, ex: [], caught: 0 };
+        kv2 = { ...kv2, rules: [{ ...N, key: 'test|', kind: 'test', name: '커밋 전 시험', state: 'wait', can: '' }, { ...N, key: 'nofile|a', kind: 'nofile', what: 'a', name: '고치지 않을 파일', only: true, state: 'good', week: [40, 0], weeks: Z.concat([[9, 0], [9, 0], [9, 0], [40, 0]]) },
+          { ...N, key: 'ask|screencapture', kind: 'ask', what: 'screencapture', name: '먼저 묻기', only: true, state: 'use', can: 'ask', week: [90, 2], weeks: Z.concat([[9, 1], [9, 0], [9, 0], [90, 2]]), caught: 3, ex: R0.ex }] };
+        await load(); const c = (k) => [...document.querySelectorAll('#kp-list .kp')].find((x) => x.dataset.key.startsWith(k)), a = c('test'), f = c('nofile'), q = c('ask');
+        ok('U184', '그릴 것이 없으면 빈 막대 대신 한 줄', !a.querySelector('.kb') && /아직 모릅니다/.test(a.textContent) && !f.querySelector('.kb') && /한 번도 어기지 않았습니다/.test(f.textContent), [a.textContent, f.textContent]);
+        ok('U185', '먼저 묻기: 쓴 횟수만 말하고 지켜졌다고 세지 않음, 묻기를 켤 수 있음', /횟수만 셈/.test(q.textContent) && /이번 주.*2번/.test(q.textContent) && /묻기 켜기/.test(q.textContent) && /3번 물었을/.test(q.textContent) && /쓴 곳 보기/.test(q.textContent) && !q.closest('details') && /이번 주 규칙 1개가 모두 지켜졌습니다/.test(tx('#h-kp')), [q.textContent, tx('#h-kp')]);
+        kv2 = { ...kv2, rules: [{ ...R1, after: [3, 0], week: [30, 0] }] }; await load(); const g1 = kpGain(); kv2 = { ...kv2, rules: [{ ...R1, before: [90, 10], after: [95, 5] }] }; await load();
+        ok('U186', '넣은 뒤 기록이 적거나 조금만 줄었으면 효과라고 하지 않음', !g1 && !kpGain() && !document.querySelector('#h-kp .kwin'));
+        kv2 = was; await load(); }
+      const cards2 = [...document.querySelectorAll('#kp-list .kp')];
       over.keep = async (op, k) => { kv2 = { ...kv2, rules: kv2.rules.map((r) => (r.key === k ? { ...r, on: op === 'on' } : r)) }; return { ok: true, view: kv2 }; };
-      cards[0].querySelector('[data-kp=on]').click(); await tick(20);
+      cards2[0].querySelector('[data-kp=on]').click(); await tick(20);
       const t = tx('#cl-text');
       ok('U175', '처음 켜면 설정에 걸 내용을 채운 Claude Code 확인 창이 뜨고, 걸리기 전에는 켜졌다고 하지 않음', vis('#cl-sheet') && t.includes('/h/.claude/settings.json') && t.includes('"Stop"') && /먼저 보여 줘/.test(t) && /아직 Claude Code 설정에 걸리지 않아/.test(tx('#kp-list')) && !/막기 켜짐/.test(tx('#kp-list')), t);
       ok('U176', '앱이 만든 글은 사람이 한 말로 세지 않음', new RegExp(APP_SAID_SRC, 's').test(t) && new RegExp(APP_SAID_SRC, 's').test(kpTidyAsk(KP.tidy[0])), kpTidyAsk(KP.tidy[0]));
