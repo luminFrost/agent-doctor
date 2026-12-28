@@ -2,14 +2,23 @@
 let KP = null;            // keep.py가 준 것
 let kpSent = false;       // 막는 장치를 걸어 달라고 Claude Code를 열었나: 돌아오면 걸렸는지 본다
 const KP_FEW = 3;         // 규칙마다 바로 보일 어긴 자리
-const KP_WORD = { good: '지켜짐', some: '가끔 어김', bad: '자주 어김', wait: '아직 모름' };
+const KP_WORD = { good: '지켜짐', some: '가끔 어김', bad: '자주 어김', wait: '아직 모름', use: '횟수만 셈' };
+const KP_VERB = { tell: ['알려 주기', '알려 줌', '알려 줬을'], ask: ['묻기', '물음', '물었을'], stop: ['막기', '막음', '막았을'] };
+const KP_CUTDOWN = 10;     // 규칙을 넣은 뒤 이만큼(% 포인트) 넘게 줄어야 효과로 보인다
+const KP_LEAST = 5;       // 앞뒤에 이만큼은 지킬 일이 있어야 견준다
 const KP_NEED = { bg: 'PostToolUse', ko: 'Stop' };      // 그 밖은 PreToolUse
 const kpOk = (v) => !!v && Array.isArray(v.rules) && Array.isArray(v.tidy) && Array.isArray(v.wired);
 const kpPct = (n) => { const all = n[0] + n[1]; return all ? Math.round((n[1] / all) * 100) : 0; };
 const kpWired = (r) => KP.wired.includes(KP_NEED[r.kind] || 'PreToolUse');
-const kpSeen = () => (KP ? KP.rules.filter((r) => r.state !== 'wait') : []);
+const kpSeen = () => (KP ? KP.rules.filter((r) => r.state !== 'wait' && r.state !== 'use') : []);
 const kpBad = () => kpSeen().filter((r) => r.state === 'bad' || r.state === 'some');
-const kpDo = (r) => (r.can === 'tell' ? '알려 주기' : '막기');
+const kpVerb = (r, i) => (KP_VERB[r.can] || KP_VERB.stop)[i];
+const kpDo = (r) => kpVerb(r, 0);
+function kpGain() {       // 규칙을 넣은 뒤 가장 크게 줄어든 것. 지금 지켜지는 규칙을 먼저 고른다
+  const drop = (r) => kpPct(r.before) - kpPct(r.after);
+  return kpSeen().filter((r) => r.before && r.after && !r.only && r.before[0] + r.before[1] >= KP_LEAST && r.after[0] + r.after[1] >= KP_LEAST && drop(r) >= KP_CUTDOWN)
+    .sort((a, b) => (b.state === 'good') - (a.state === 'good') || drop(b) - drop(a))[0] || null;
+}
 const kpWhere = (r) => (r.dirs ? r.dirs.map((d) => d.split('/').pop()).join(', ') : '모든 프로젝트');
 const kpFoul = (r) => (r.only ? `${nf(r.week[1])}번 어김` : `${nf(r.week[0] + r.week[1])}번 중 ${nf(r.week[1])}번 어김`);
 const kpSpan = (r) => (r.added && Date.now() - new Date(r.added) < 7 * 864e5 ? '넣은 뒤' : '이번 주');
@@ -19,7 +28,7 @@ function kpHead() {      // 한 줄 결론. 홈과 규칙 관리가 같은 글�
   if (!KP) return null;
   if (!KP.rules.length) return { t: '지켜지는지 셀 수 있는 규칙이 아직 없습니다', why: KP.lines ? `규칙 ${nf(KP.lines)}줄을 읽었지만, 대화 기록만으로 셀 수 있는 것은 없었습니다.` : '규칙 파일(CLAUDE.md)에 적은 규칙을 찾지 못했습니다.', good: null };
   if (!all.length) return { t: `규칙 ${nf(KP.rules.length)}개를 지켜보고 있습니다`, why: '지켜졌는지 말하기에는 기록이 아직 적습니다.', good: null };
-  const wait = KP.rules.length - all.length;
+  const wait = KP.rules.filter((r) => r.state === 'wait').length;
   return { t: good === all.length ? `이번 주 규칙 ${nf(all.length)}개가 모두 지켜졌습니다` : `이번 주 규칙 ${nf(all.length)}개 중 ${nf(good)}개가 지켜졌습니다`,
     why: `규칙 ${nf(KP.lines)}줄 가운데 대화 기록으로 셀 수 있는 것만 셉니다.${wait ? ` ${nf(wait)}개는 아직 기록이 적습니다.` : ''}`, good: good === all.length };
 }
@@ -44,24 +53,33 @@ function kpCard(r) {
   const bars = two ? kpBar('넣기 전', r.before, 'was', r.only, max) + kpBar('넣은 뒤', r.after, 'now', r.only, max)
     : r.weeks.slice(-4).map((w, i, a) => kpBar(i === a.length - 1 ? '이번 주' : `${a.length - 1 - i}주 전`, w, i === a.length - 1 ? 'now' : 'was', r.only, max)).join('');
   const on = r.on && kpWired(r);
-  const act = !r.can ? '<p class="muted small">글과 명령만 보고는 미리 알 수 없어, 세기만 합니다.</p>'
-    : on ? `<p class="kon">${kpDo(r)} 켜짐${r.blocked ? ` · 지금까지 ${nf(r.blocked)}번 ${r.can === 'tell' ? '알려 줌' : '막음'}` : ''}</p>`
+  const none = !two && !r.weeks.slice(-4).some((w) => w[1] || (!r.only && w[0]));      // 그릴 것이 없으면 빈 막대 대신 한 줄
+  const calm = r.state === 'wait' && none;
+  const line = r.kind === 'ask' ? '최근 4주 동안 쓴 적이 없습니다.' : r.state === 'good' ? '최근 4주 동안 한 번도 어기지 않았습니다.' : '최근 4주 동안 지킬 일이 거의 없어, 지켜지는지 아직 모릅니다.';
+  const did = r.caught ? ` ${r.added ? '규칙을 넣은 뒤로' : '지난 30일에'} 켜져 있었다면 ${nf(r.caught)}번 ${kpVerb(r, 2)} 것입니다.` : '';
+  const act = calm && !r.on ? '' : !r.can ? '<p class="muted small">글과 명령만 보고는 미리 알 수 없어, 세기만 합니다.</p>'
+    : on ? `<p class="kon">${kpDo(r)} 켜짐${r.blocked ? ` · 지금까지 ${nf(r.blocked)}번 ${kpVerb(r, 1)}` : ''}</p>`
       : r.on ? '<p class="small bad">켰지만 아직 Claude Code 설정에 걸리지 않아 동작하지 않습니다.</p>'
-        : `<p class="muted small">${r.can === 'tell' ? '오래 걸릴지는 미리 알 수 없어, 어긴 바로 뒤에 Claude에게 알려 줍니다.' : r.kind === 'ko' ? '다른 말로 답하면 한국어로 다시 쓰게 합니다. 그만큼 사용량이 조금 더 듭니다.' : '어기는 순간 막고, 까닭을 Claude에게 알려 줍니다.'} 지난 30일에 켜져 있었다면 ${nf(r.caught)}번 ${r.can === 'tell' ? '알려 줬을' : '막았을'} 것입니다.</p>`;
+        : r.state === 'good' ? `<p class="muted small">잘 지켜지고 있어 지금은 ${r.can === 'tell' ? '알려 주지' : '막지'} 않아도 됩니다.</p>`
+        : `<p class="muted small">${r.can === 'ask' ? '물었는지는 기록만으로 알 수 없어 쓴 횟수만 셉니다. 켜면 쓰기 전에 Claude Code가 먼저 묻습니다. 권한 확인을 모두 끈 창에서는 묻지 않을 수 있습니다.' : r.can === 'tell' ? '오래 걸릴지는 미리 알 수 없어, 어긴 바로 뒤에 Claude에게 알려 줍니다.' : r.kind === 'ko' ? '다른 말로 답하면 한국어로 다시 쓰게 합니다. 그만큼 사용량이 조금 더 듭니다.' : '어기는 순간 막고, 까닭을 Claude에게 알려 줍니다.'}${did}</p>`;
   const btn = !r.can ? '' : on ? `<button class="btn g" data-kp="off">${kpDo(r)} 끄기</button>` : r.on ? '<button class="btn" data-kp="hook">Claude Code로 마저 걸기</button><button class="btn g" data-kp="off">취소</button>' : `<button class="btn${r.state === 'good' || r.state === 'wait' ? ' g' : ''}" data-kp="on">${kpDo(r)} 켜기</button>`;
-  return `<article class="rp kp" data-key="${esc(r.key)}"><h3>${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}<span class="tagk ${r.state}">${KP_WORD[r.state]}</span></h3><p>${esc(r.text)}</p><div class="kbs">${bars}</div>${act}`
-    + `<div class="row">${btn}${r.ex.length ? `<details><summary>어긴 곳 보기</summary>${r.ex.slice(0, KP_FEW).map((x) => `<blockquote>${esc(x.text)} <span class="muted small">${esc(fmtNow(localStamp(x.at)))} · ${esc(x.project)}</span></blockquote>`).join('')}</details>` : ''}<button class="btn g" data-kp="file">규칙 파일 열기</button></div><p class="muted small">${esc(kpWhere(r))}에 적용 · ${esc(kpSpot(r))}</p></article>`;
+  return `<article class="rp kp" data-key="${esc(r.key)}"><h3>${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}<span class="tagk ${r.state}">${KP_WORD[r.state]}</span></h3><p>${esc(r.text)}</p>${none ? `<p class="muted small">${line}</p>` : `<div class="kbs">${bars}</div>`}${act}`
+    + `<div class="row">${btn}${r.ex.length ? `<details><summary>${r.kind === 'ask' ? '쓴 곳' : '어긴 곳'} 보기</summary>${r.ex.slice(0, KP_FEW).map((x) => `<blockquote>${esc(x.text)} <span class="muted small">${esc(fmtNow(localStamp(x.at)))} · ${esc(x.project)}</span></blockquote>`).join('')}</details>` : ''}<button class="btn g" data-kp="file">규칙 파일 열기</button></div><p class="muted small">${esc(kpWhere(r))}에 적용 · ${esc(kpSpot(r))}</p></article>`;
 }
 function renderKeep() {
   const h = kpHead();
   $('#kp-top').innerHTML = !h ? '<div class="note">아직 센 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 셉니다. 사용량은 들지 않습니다.</div>' : `<div class="kh ${h.good === null ? '' : h.good ? 'good' : 'warn'}"><b>${esc(h.t)}</b><span>${esc(h.why)}</span></div>`;
   const rules = KP ? KP.rules : [];
-  const hot = rules.filter((r) => r.state !== 'good' && r.state !== 'wait'), rest = rules.filter((r) => !hot.includes(r));
+  const hot = rules.filter((r) => r.state !== 'good' && r.state !== 'wait' && !(r.state === 'use' && !r.caught)), rest = rules.filter((r) => !hot.includes(r));
   $('#kp-list').innerHTML = hot.map(kpCard).join('') + (rest.length ? `<details class="krest"${hot.length ? '' : ' open'}><summary>지켜지거나 아직 모르는 규칙 ${nf(rest.length)}개</summary>${rest.map(kpCard).join('')}</details>` : '');
   const td = KP ? KP.tidy : [];
   $('#kp-tidy-box').hidden = !KP;
   $('#kp-tidy').innerHTML = td.length ? td.map((x, i) => `<article class="rp" data-i="${i}"><h3>${KP_TIDY[x.kind][0]}</h3><p>${esc(KP_TIDY[x.kind][1](x))}</p>${[x.a, x.b].filter(Boolean).map((s) => `<blockquote>${esc(s.text)} <span class="muted small">${esc(kpSpot(s))}</span></blockquote>`).join('')}<div class="row"><button class="btn g" data-tidy>Claude Code로 정리</button></div></article>`).join('')
     : '<p class="mm">겹치거나 부딪히거나 쓰인 적 없는 규칙이 없습니다.</p>';
+}
+function kpWin() {        // 홈: 규칙을 넣어 줄어든 것 하나
+  const g = kpGain();
+  return g ? `<p class="kwin"><strong>${esc(g.name)}: ${kpPct(g.before)}% → ${kpPct(g.after)}% 어김</strong> 규칙을 넣은 뒤 줄었습니다(${nf(g.after[0] + g.after[1])}번 중 ${nf(g.after[1])}번)</p>` : '';
 }
 function renderHomeKeep() {      // 홈 첫 줄: 규칙이 지켜졌는지
   const h = S && S.plan ? kpHead() : null;
@@ -70,7 +88,7 @@ function renderHomeKeep() {      // 홈 첫 줄: 규칙이 지켜졌는지
   if (!h) return;
   box.className = `kh ${h.good === null ? '' : h.good ? 'good' : 'warn'}`;
   const bad = kpBad().slice(0, 2);
-  box.innerHTML = `<b>${esc(h.t)}</b><span>${bad.length ? bad.map((r) => `${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}: ${esc(kpFoul(r))}`).join(' · ') : esc(h.why)}</span><button class="btn g" data-kpgo>규칙 관리 보기</button>`;
+  box.innerHTML = `<b>${esc(h.t)}</b><span>${bad.length ? bad.map((r) => `${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}: ${esc(kpFoul(r))}`).join(' · ') : esc(h.why)}</span>${kpWin()}<button class="btn g" data-kpgo>규칙 관리 보기</button>`;
 }
 function kpTask() {      // 홈의 추천 작업에 넣을 것 하나
   if (!KP) return null;

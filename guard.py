@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import time
 
@@ -18,6 +19,12 @@ EDITS = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
 WRAP = {'sudo', 'time', 'nohup', 'env', 'command', 'exec', 'nice', 'caffeinate'}
 CUTTERS = {'tail', 'head', 'grep', 'sed', 'awk', 'cut'}
 QUOTERS = {'echo', 'printf', 'grep', 'rg'}      # 뒤에 오는 것이 글자일 뿐인 명령
+TESTS = re.compile(r'\b(?:test|tests|pytest|vitest|jest|check|lint|spec|e2e|verify|tsc|typecheck)\b|/(?:test|check|run)_\w+|_test\b', re.I)
+BUILDS = re.compile(r'\b(?:build|compile|make|cmake|mypy|ruff|eslint|gradlew?|mvn|xcodebuild)\b', re.I)
+# 이름에 test가 들어 있어도 시험을 돌린 것이 아닌 명령(ls tests, cat a.test.js)
+LOOKS = CUTTERS | QUOTERS | {'git', 'gh', 'ls', 'cat', 'find', 'wc', 'diff', 'jq', 'sort', 'uniq', 'cd', 'mkdir', 'cp', 'mv', 'rm', 'touch', 'chmod', 'open', 'code', 'vim', 'nano', 'less', 'more', 'stat', 'file', 'tree', 'du', 'pwd', 'date', 'sleep', 'true', 'export', 'source', 'test'}
+OLD = re.compile(r'(?:^|/)V\d[\w.]*__[^/]*\.(?:sql|java)$|(?:^|/)migrations?/(?:.*/)?[^/]+\.(?:sql|py|rb|ts|js|php)$')      # 마이그레이션 파일
+GIT_WAIT = 3           # 언제 커밋했는지 git에 묻는 데 기다리는 시간(초)
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:.*?\n)?[ \t]*\2(?=\s|$)", re.S)
 
 
@@ -81,6 +88,26 @@ def touches(path, what):
     return any(fnmatch.fnmatchcase(p, x) for x in pats)
 
 
+def is_test(ws):
+    return ws[0] not in LOOKS and bool(TESTS.search(' '.join(ws[:4])))
+
+
+def is_check(ws):
+    """확인하는 명령인가(시험·빌드). 보기만 하는 명령(git status, ls)은 아니다"""
+    return is_test(ws) or ws[0] not in LOOKS and bool(BUILDS.search(' '.join(ws[:4])))
+
+
+def born(path, seen={}):
+    """이 파일을 처음 커밋한 때(초). 커밋한 적이 없거나 모르면 None"""
+    if path not in seen:
+        try:
+            p = subprocess.run(['git', '-C', os.path.dirname(path) or '.', 'log', '--diff-filter=A', '--format=%ct', '--', os.path.basename(path)], capture_output=True, text=True, timeout=GIT_WAIT)
+            seen[path] = min((int(x) for x in p.stdout.split()), default=None)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            seen[path] = None
+    return seen[path]
+
+
 def cut_commit(cmd):
     """확인 출력을 파이프로 자른 채 && 로 커밋을 이었나"""
     ps = parts(cmd)
@@ -89,7 +116,11 @@ def cut_commit(cmd):
             continue
         for j in range(i - 1, -1, -1):
             if ps[j][0] == '|' and ps[j][1][0] in CUTTERS:
-                return True
+                h = j
+                while h and ps[h][0] == '|':
+                    h -= 1
+                if is_check(ps[h][1]):
+                    return True
             if ps[j][0] not in ('&&', '|'):
                 break
     return False
@@ -112,17 +143,23 @@ def inside(cwd, dirs):
     return dirs is None or any(cwd == d or cwd.startswith(d.rstrip('/') + '/') for d in dirs)
 
 
-def broke(rule, tool, inp):
-    """이 도구 부르기가 규칙을 어기나(부르기 전에 알 수 있는 것만)"""
+def broke(rule, tool, inp, at=None):
+    """이 도구 부르기가 규칙을 어기나(부르기 전에 알 수 있는 것만). at: 부른 때(지난 기록을 셀 때)"""
     k, what, cmd = rule['kind'], rule.get('what') or '', str(inp.get('command') or '')
     if tool in EDITS:
-        return k == 'nofile' and touches(str(inp.get('file_path') or inp.get('notebook_path') or ''), what)
+        path = str(inp.get('file_path') or inp.get('notebook_path') or '')
+        if k == 'old' and (touches(path, what) if what else OLD.search(path)):
+            t = born(path)
+            return t is not None and t <= (time.time() if at is None else at)      # 새로 만드는 것은 어긴 것이 아니다
+        return k == 'nofile' and touches(path, what)
     if tool != 'Bash':
         return False
-    return (k == 'nocmd' and uses(cmd, what)) or (k == 'cut' and cut_commit(cmd))
+    return (k in ('nocmd', 'ask') and uses(cmd, what)) or (k == 'cut' and cut_commit(cmd))
 
 
 def why(rule):
+    if rule['kind'] == 'ask':      # 이 글은 사용자가 본다
+        return '먼저 묻기로 한 명령입니다. 내 규칙: "%s"' % rule['text']
     tail = {'bg': '방금 명령은 1분 넘게 걸렸습니다. 다시 돌리지는 말고, 다음부터 이런 명령은 run_in_background로 부르세요.',
             'ko': '방금 답을 같은 내용의 한국어로 다시 쓰세요.',
             'cut': '확인 명령과 커밋을 나눠, 종료 코드를 본 뒤 커밋하세요.'}.get(rule['kind'], '막힌 일을 다른 길로 돌아가지 말고, 꼭 필요하면 사용자에게 먼저 물으세요.')
@@ -136,7 +173,7 @@ def hook(data, conf):
         if not inside(cwd, r.get('dirs')):
             continue
         if ev == 'PreToolUse' and broke(r, data.get('tool_name'), data.get('tool_input') or {}):
-            return dict(hookSpecificOutput=dict(hookEventName='PreToolUse', permissionDecision='deny', permissionDecisionReason=why(r))), r
+            return dict(hookSpecificOutput=dict(hookEventName='PreToolUse', permissionDecision='ask' if r['kind'] == 'ask' else 'deny', permissionDecisionReason=why(r))), r
         if ev == 'PostToolUse' and r['kind'] == 'bg' and data.get('tool_name') == 'Bash' and not (data.get('tool_input') or {}).get('run_in_background') and (data.get('duration_ms') or 0) > LONG * 1000:
             return dict(hookSpecificOutput=dict(hookEventName='PostToolUse', additionalContext=why(r))), r      # 미리는 알 수 없어, 어긴 바로 뒤에 알려 준다
         if ev == 'Stop' and r['kind'] == 'ko' and not data.get('stop_hook_active') and not_korean(str(data.get('last_assistant_message') or '')):
