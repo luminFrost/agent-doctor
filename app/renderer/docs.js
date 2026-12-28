@@ -9,7 +9,7 @@ const DC_ROLE = {         // 역할: [이름, 있어야 할 것]
   skill: ['skill', '한 가지 작업의 절차'],
   agent: ['agent', '그 agent의 역할과 지킬 것'],
   command: ['명령', '그 명령이 할 일'],
-  hook: ['hook', '실행할 코드'],
+  hook: ['훅', '실행할 코드'],
   loose: ['읽히지 않음', 'Claude가 저절로 읽지 않는 문서'],
   note: ['안내·이력', '설명, 날짜, 까닭'],
 };
