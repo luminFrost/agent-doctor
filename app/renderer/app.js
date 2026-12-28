@@ -268,15 +268,16 @@ function gnGone() {
 const goneWhat = (x) => [x.block >= GN_NONE ? `막힘 ${gnMin(x.block)}` : '', x.wait >= GN_NONE ? `기다림 ${gnMin(x.wait)}` : '', x.other >= GN_NONE ? `다시 쓰기 ${gnMin(x.other)}` : ''].filter(Boolean).join(', ');
 const gnWaits = (c) => !!c && c.state === 'wait' && !c.edit;
 const GN_WAIT = (c) => `효과 확인 중(남은 시간 ${gnMin(c.left)})`;   // 까닭과 할 일은 변경 내역 맨 위에 한 번만
-const goneState = (c) => (!c ? '끈 날을 알 수 없어 앞뒤를 견주지는 못합니다.' : c.state === 'wait' ? `정말 줄었는지는 Claude와 ${gnMin(c.left)}쯤 더 일하고 다시 검사하면 알려 드립니다.${gnOld(c)}` : c.state === 'ok' ? '바꾼 날의 앞뒤를 견줄 수 있습니다.' : '앞뒤를 견줄 기록은 모자랍니다.');
+const goneState = (c) => (!c ? '끈 날을 알 수 없어 앞뒤를 견주지는 못합니다.' : c.state === 'wait' ? `${c.old >= GN_NONE ? '새로 연 Claude Code 창에서' : 'Claude와'} ${gnMin(c.left)} 더 일하고 다시 검사하면 결과가 나옵니다.` : c.state === 'ok' ? '바꾼 날의 앞뒤를 견줄 수 있습니다.' : '앞뒤를 견줄 기록은 모자랍니다.');
 function homeWin() {
   const b = gnBetter()[0];
   if (b) return { better: true, name: b.name, t: `고친 뒤 좋아졌습니다: ${gnChange(b)}`, why: b.key ? `10시간 일할 때 이 원인으로 잃는 시간이 ${gnRate(b.before.cause)}에서 ${gnRate(b.after.cause)}${josaRo(gnRate(b.after.cause))} 줄었습니다.` : `세션을 열 때 읽는 양이 ${gnTok(b.before.start)}에서 ${gnTok(b.after.start)}${josaRo(gnTok(b.after.start))} 줄었습니다.` };
   const x = gnGone()[0];
   if (!x || x.s < GN_HOME) return null;
   const wait = gnWaits(x.change);
+  if (wait) return { wait, name: x.name, t: `효과 확인 중: ${x.name} 끔`, why: goneState(x.change) };      // 까닭과 숫자는 시간 분석에
   const most = !GN.causes.some((c) => !c.off && c.s > x.s);
-  return { wait, name: x.name, t: wait ? `효과 확인 중: ${x.name} 끔` : `${most ? '가장 큰 원인을' : '시간을 잃게 하던 것을'} 이미 끄셨습니다: ${x.name}`, why: `${wait && most ? '시간을 잃게 하던 것 가운데 가장 크던 원인입니다. ' : ''}최근 ${nf(GN.days)}일에 ${goneWhat(x)}${/분$|시간$/.test(goneWhat(x)) ? '을' : '를'} 만들던 플러그인입니다. ${goneState(x.change)}` };
+  return { wait, name: x.name, t: `${most ? '가장 큰 원인을' : '시간을 잃게 하던 것을'} 이미 끄셨습니다: ${x.name}`, why: `최근 ${nf(GN.days)}일에 ${goneWhat(x)}${/분$|시간$/.test(goneWhat(x)) ? '을' : '를'} 만들던 플러그인입니다. ${goneState(x.change)}` };
 }
 const rowAsk = (r) => { const t = document.createElement('template'); t.innerHTML = r.guide_html || ''; const b = t.content.querySelector('.gask .gcopy'); return b ? b.getAttribute('data-copy') : ''; };
 const placeOf = (name) => { const t = ((S.plan || {}).targets || []).find((x) => x.included && x.name === name && x.top); return t ? t.top : ''; };   // 프로젝트 이름 → 폴더
@@ -1217,7 +1218,8 @@ let rpBusy = false;
 let rpExclude = keepNames('rpExclude');    // 사람이 뺀 프로젝트: 창을 닫거나 앱을 다시 열어도 뺀 채(모르고 보내지 않게)
 let rpNoRules = keepGet('rpNoRules', false) === true;   // 규칙은 빼고 보내기: 이것도 다음에 열어도 그대로
 const rpShown = () => (RP ? RP.groups.filter((g) => !g.hidden) : []);
-const rpOpen = () => rpShown().filter((g) => !g.added || g.after);   // 아직 할 일이 남은 묶음
+const rpHave = (g) => (!g.added && KP ? KP.rules.find((r) => (r.same || []).includes(g.key) && kpFine(r)) || null : null);      // 넣은 적은 없지만 같은 규칙이 이미 있고 지켜진다
+const rpOpen = () => rpShown().filter((g) => (!g.added && !rpHave(g)) || g.after);   // 아직 할 일이 남은 묶음
 const rpWhere = (g) => (g.scope === 'project' ? '그 프로젝트의 CLAUDE.md' : '~/.claude/CLAUDE.md');
 const rpLike = (g) => (g.like && !g.like.gone && !g.added ? g.like : null);   // 이미 있는 비슷한 규칙(지금도 그 줄에 있는 것만)
 const rpBase = (f) => f.split('/').pop();
@@ -1228,7 +1230,7 @@ const rpAsk = (g) => rpLike(g) ? rpSwap(g) : `${rpWhere(g)}에 다음 규칙 한
 let rpPick = (() => { const v = keepGet('rpPick', {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; })();
 let rpSent = null;     // 넣어 달라고 연 묶음의 key들: 돌아오면 몇 개가 들어갔는지 본다
 let rpSentN = -1;      // 마지막으로 알린 수(같은 말을 되풀이해 알리지 않게)
-const rpOn = (g) => !g.added && (typeof rpPick[g.key] === 'boolean' ? rpPick[g.key] : !rpLike(g));
+const rpOn = (g) => !g.added && (typeof rpPick[g.key] === 'boolean' ? rpPick[g.key] : !rpLike(g) && !rpHave(g));
 const rpChosen = () => rpShown().filter(rpOn);
 const rpFrom = (g) => (g.scope === 'project' ? ((g.said || [])[0] || {}).project || '' : '');
 const rpInto = (g) => (g.scope !== 'project' ? '~/.claude/CLAUDE.md' : placeOf(rpFrom(g)) ? `${placeOf(rpFrom(g))}/CLAUDE.md` : `${rpFrom(g)} 프로젝트의 CLAUDE.md`);
@@ -1245,7 +1247,8 @@ const rpNoLike = (g) => (g.like && g.like.gone ? '비슷하던 규칙 줄이 바
     : g.compared ? '이미 있는 규칙과 견줘 보았지만 비슷한 규칙을 찾지 못했습니다.'
       : '이 문장은 규칙 파일에서 찾지 못했습니다. 뜻이 비슷한 규칙이 이미 있는지는 앱이 알지 못해, 맡길 말에 먼저 확인해 달라고 적어 두었습니다.');
 const rpKept = (g) => (g.added && KP ? kpTold(KP.rules.find((r) => (r.said || []).includes(g.key))) : null);      // 이 규칙을 이미 셌으면 규칙 관리와 같은 결과
-const rpState = (g) => (rpLike(g) ? ['', '또 넣기보다 지금 줄을 이 문장으로 바꾸는 편이 낫습니다. 규칙을 넣기 전에 한 말뿐이라면 그대로 두셔도 됩니다.']
+const rpGood = (r) => `이미 있는 규칙이고 지켜지고 있습니다${r.state === 'mend' ? `(${kpRun(r)})` : ''}.${r.dirs ? ` 지금은 ${kpWhere(r)}에만 적용됩니다. 모든 프로젝트에 적용하려면 체크해서 넣으세요.` : ' 또 넣지 않아도 됩니다.'}`;
+const rpState = (g) => (rpHave(g) ? ['good', rpGood(rpHave(g))] : rpLike(g) ? ['', '또 넣기보다 지금 줄을 이 문장으로 바꾸는 편이 낫습니다. 규칙을 넣기 전에 한 말뿐이라면 그대로 두셔도 됩니다.']
   : !g.added ? ['', `${rpNoLike(g)} 넣을 곳: ${rpWhere(g)}`]
   : g.after ? ['bad', `규칙을 넣은 뒤에도 ${nf(g.after)}번 다시 말했습니다. 규칙을 더 분명하게 고치거나 훅으로 막는 것을 생각해 보세요.${rpKept(g) ? ` ${rpKept(g)[1]}` : ''}`]
     : rpKept(g) ? rpKept(g)
@@ -1264,7 +1267,7 @@ function renderRepeats() {
     top.innerHTML = `<div class="note"><b>최근 친 말 ${nf(RP.asks)}개 가운데 다시 시킨 말처럼 보이는 것이 ${nf(h.length)}개입니다.</b><br>낱말로 찾은 어림이라 빠지거나 잘못 든 것이 있습니다. 뜻이 같은 것끼리 정확히 묶고 규칙으로 만들려면 친 말을 Claude에게 한 번 보내야 합니다.</div>`
       + h.slice(0, 3).map(rpQuote).join('') + (h.length > 3 ? `<details><summary>나머지 ${nf(h.length - 3)}개 보기</summary>${h.slice(3).map(rpQuote).join('')}</details>` : '');
   } else {
-    top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지${gs.length > rpOpen().length ? `, 그중 ${nf(gs.length - rpOpen().length)}가지는 규칙으로 넣음` : ''}</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 분석함${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
+    top.innerHTML = `<div class="note">${gs.length ? `<b>되풀이해 말한 것 ${nf(gs.length)}가지${gs.some((g) => g.added && !g.after) ? `, 그중 ${nf(gs.filter((g) => g.added && !g.after).length)}가지는 규칙으로 넣음` : ''}</b>` : '<b>되풀이해 말한 것을 찾지 못했습니다.</b>'} · ${esc(fmtNow(localStamp(RP.at)))}에 분석함${RP.new ? ` · 아직 보내지 않은 말 ${nf(RP.new)}개` : ''}</div>`;
   }
   top.innerHTML = oldNote(RP && RP.made) + top.innerHTML;
   const todo = gs.filter((g) => !g.added || g.after), fresh = gs.filter((g) => !g.added), kept = gs.filter((g) => g.added && !g.after), sel = rpChosen();

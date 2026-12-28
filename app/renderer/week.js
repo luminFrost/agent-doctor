@@ -6,7 +6,7 @@
   const KIND = /^(?:feat|fix|docs|chore|refactor|test|style|perf|build|ci|revert)(?:\([^)]*\))?!?:\s+/i;
   const VER = /^v?(\d+(?:\.\d+)+)\s*[—–:-]\s+(?=\S)/;
   function plain(t) {
-    const s = t.replace(KIND, '');
+    const s = t.replace(KIND, '').replace(/(?:\s*\(#\d+\))+$/, '');
     const v = VER.exec(s);
     return v ? `${s.slice(v[0].length)} (${v[1]})` : s;
   }

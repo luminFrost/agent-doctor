@@ -371,16 +371,16 @@ def added_at(repeats, gains=None):
 
 
 def said_in(repeats):
-    """규칙으로 넣은 '다시 말한 것'의 이름: 규칙 → [이름]. 화면마다 같은 규칙에 같은 결과를 보이려고"""
-    out = defaultdict(list)
+    """'다시 말한 것'의 이름: 규칙 → [넣은 것의 이름], 규칙 → [아직 안 넣은 것의 이름]. 화면마다 같은 규칙에 같은 결과를 보이고, 이미 있는 규칙을 또 권하지 않으려고"""
+    out, same = defaultdict(list), defaultdict(list)
     for g in (D.load_json(repeats) or {}).get('groups') or [] if repeats else []:
-        for k, w in kinds(str(g.get('rule') or '')) if isinstance(g, dict) and g.get('added') and g.get('key') else ():
-            out['%s|%s' % (k, w)].append(g['key'])
-    return out
+        for k, w in kinds(str(g.get('rule') or '')) if isinstance(g, dict) and g.get('key') else ():
+            (out if g.get('added') else same)['%s|%s' % (k, w)].append(g['key'])
+    return out, same
 
 
 def view(store, repeats, gains, folder, config, now):
-    added, said, blocked, on, rules = added_at(repeats, gains), said_in(repeats), guard_log(folder), set(store['on']), []
+    added, (said, same), blocked, on, rules = added_at(repeats, gains), said_in(repeats), guard_log(folder), set(store['on']), []
     for r in store['rules']:
         a = added.get(r['key'])
         h = a and hour(D.parse_ts(a).timestamp())
@@ -391,7 +391,7 @@ def view(store, repeats, gains, folder, config, now):
         last, run = streak({k: v for k, v in r['hours'].items() if not h or k >= h})
         if mending(st, week, last, run, now):
             st = 'mend'
-        rules.append(dict({k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs', 'ex')}, name=NAMES[r['kind']], only=r['kind'] in COUNT_ONLY, week=week, state=st, last=last and last + ':00:00+00:00', run=run, said=said.get(r['key'], []), added=a,
+        rules.append(dict({k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs', 'ex')}, name=NAMES[r['kind']], only=r['kind'] in COUNT_ONLY, week=week, state=st, last=last and last + ':00:00+00:00', run=run, said=said.get(r['key'], []), same=same.get(r['key'], []), added=a,
                           before=total(r['hours'], '', h) if h else None, after=total(r['hours'], h + '~') if h else None,
                           weeks=[total(r['hours'], hour(now - (i + 1) * WEEK * 86400), hour(now - i * WEEK * 86400)) for i in range(WEEKS)][::-1],
                           can='' if r['kind'] not in CAN_GUARD else {'bg': 'tell', 'ask': 'ask'}.get(r['kind'], 'stop'), caught=total(r['hours'], max(h + '~' if h else '', hour(now - DAYS * 86400)))[1], on=r['key'] in on, blocked=blocked.get(r['key'], 0)))
