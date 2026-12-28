@@ -953,7 +953,7 @@ async function selftest(outFile) {
   try {
     const first = await js('document.querySelector("#h-more-diag").hidden && document.querySelector("#h-now").hidden && document.querySelector("#h-win").hidden');   // 결과를 읽기 전의 첫 화면
     await wait('!!document.querySelector("#home.on") && !!S', 10000);
-    ok('A01', '홈: 처음엔 "Claude Code 설정을 점검해 드립니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("점검해 드립니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
+    ok('A01', '홈: 처음엔 "한 번 말한 것이 지켜지게 합니다"와 "지금 검사" 버튼, python 안내 없음', await js('document.querySelector("#home").innerText.includes("지켜지게 합니다") && !!document.querySelector("#scan-btn") && document.querySelector("#nopy").hidden'));
     const pre13 = await js(`(() => { const vis = (x) => { const e = document.querySelector(x); return !!e && e.offsetParent !== null; };
       return { more: document.querySelector('#h-more').open, diag: vis('#dg-open'), rep: vis('#h-rep'), nums: vis('#h-nums'), scan: vis('#scan-btn'), steps: document.querySelectorAll('#h-steps li').length, menu: vis('.side a[data-s=scan]'), priv: !!document.querySelector('#h-more #h-privacy'), extra: !document.querySelector('#h-more-diag').hidden }; })()`);
     ok('B13', '검사 전 홈: "지금 검사"와 세 걸음 안내만, 진단서·보고·숫자 칸과 "검사 중" 메뉴는 숨김, 긴 개인정보 글은 접힌 칸 안',
@@ -1116,8 +1116,8 @@ async function selftest(outFile) {
       var top=[...s.querySelectorAll(":scope > table th")].map(t=>t.textContent.trim());
       return JSON.stringify({open:adv.open,top:top,inAdv:!!adv.querySelector("#set-vague")&&!!adv.querySelector("#inc-add")&&!!adv.querySelector("#exc-add"),ta:s.querySelectorAll("textarea").length,save:!!s.querySelector("#set-save"),vis:adv.querySelector("#inc-add").checkVisibility()})})()`);
     const lay = setLay.startsWith('{') ? JSON.parse(setLay) : {};
-    ok('A38', '설정 첫 화면은 버전·업데이트, 앱 공유, 용량, 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
-      lay.open === false && lay.top.join('|') === '버전|앱 공유|저장 공간|의견' && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
+    ok('A38', '설정 첫 화면은 버전·업데이트, 앱 공유, 자동 확인, 용량, 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
+      lay.open === false && lay.top.join('|') === '버전|앱 공유|자동 확인|저장 공간|의견' && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
     await js('document.querySelector("#set-adv").open = true; document.querySelector("#set-vague").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '고급의 "모호한 표현 검사"을 켜면 저장 버튼 없이 바로 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
@@ -1829,12 +1829,12 @@ async function selftest(outFile) {
     const sentE = await js('document.querySelector("#rp-text").textContent');
     ok('E02', '계획을 보지 않고 보내라는 요청은 거절, 계획 창에는 보낼 글이 그대로 보이고 홈 경로가 없으며 아직 claude를 부르지 않음', noAsk.ok === false && !noAsk.busy && shE && sentE.includes('\n말:\n') && !/\/Users\/\w/.test(sentE) && calls().length === cE, JSON.stringify(noAsk));
     await js('document.querySelector("#rp-yes").click()');
-    const doneE = await wait('document.querySelectorAll(".rp").length === 1', 60000);
+    const doneE = await wait('document.querySelectorAll("#rp-list .rp").length === 1', 60000);
     const again2 = await js('window.api.repeats("run")');
-    ok('E03', '동의하면 claude를 한 번 부르고 묶음과 규칙이 보임, 같은 동의로 다시 보내지 못함', doneE && calls().length === cE + 1 && (await js('document.querySelector(".rp .rule").textContent')) === '가짜 규칙 한 줄을 지킨다' && again2.ok === false && !again2.busy, `${calls().length - cE} ${await js('document.querySelector("#rp-msg").textContent')}`);
-    const likeE = await js('[document.querySelector(".rp .like").textContent, (document.querySelector(".rp [data-pick]").checked ? "골라 둠" : "골라 두지 않음"), (document.querySelector(".rp [data-pick]").click(), document.querySelector("#rp-put").textContent)].join("|")').catch((e) => String(e));
-    await js('document.querySelector(".rp [data-op=unlike]").click()').catch(() => 0);
-    const unE = await wait('!!document.querySelector(".rp [data-op=like]") && !document.querySelector(".rp .like")', 60000);
+    ok('E03', '동의하면 claude를 한 번 부르고 묶음과 규칙이 보임, 같은 동의로 다시 보내지 못함', doneE && calls().length === cE + 1 && (await js('document.querySelector("#rp-list .rp .rule").textContent')) === '가짜 규칙 한 줄을 지킨다' && again2.ok === false && !again2.busy, `${calls().length - cE} ${await js('document.querySelector("#rp-msg").textContent')}`);
+    const likeE = await js('[document.querySelector("#rp-list .rp .like").textContent, (document.querySelector("#rp-list .rp [data-pick]").checked ? "골라 둠" : "골라 두지 않음"), (document.querySelector("#rp-list .rp [data-pick]").click(), document.querySelector("#rp-put").textContent)].join("|")').catch((e) => String(e));
+    await js('document.querySelector("#rp-list .rp [data-op=unlike]").click()').catch(() => 0);
+    const unE = await wait('!!document.querySelector("#rp-list .rp [data-op=like]") && !document.querySelector("#rp-list .rp .like")', 60000);
     fs.writeFileSync(mdE, `${mdWas || ''}\n- 가짜 규칙 한 줄을 지킨다.\n`);
     const rf2 = await js('window.api.repeats("refresh")');
     if (mdWas === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdWas);
