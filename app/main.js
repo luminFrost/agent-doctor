@@ -495,17 +495,23 @@ function autoOn() {
   fs.rmSync(AUTO_FILE, { force: true });
   return { ok: false, error: 'macOS가 등록을 받아 주지 않았습니다' };
 }
+const NOTIFY_WAIT = 3000;
 function notify(title, body) {
-  if (IS_TEST || !Notification.isSupported()) return null;
-  const n = new Notification({ title, body });
-  n.show();
-  return n;
+  if (IS_TEST) return Promise.resolve(true);
+  if (!Notification.isSupported()) return Promise.resolve(false);
+  return new Promise((done) => {                       // macOS가 막으면(허용 안 함·서명 문제) 다른 길로 띄우지 않고 앱에서 알린다
+    const n = new Notification({ title, body });
+    n.on('failed', () => done(false));
+    n.on('show', () => done(true));
+    setTimeout(() => done(true), NOTIFY_WAIT);         // 허락을 묻는 창이 떠 있는 동안에는 아무 소식이 없다
+    n.show();
+  });
 }
-ipcMain.handle('auto', (_e, op) => {
+ipcMain.handle('auto', async (_e, op) => {
   let r = { ok: true };
   if (op === 'on') {
     r = autoOn();
-    if (r.ok) notify('자동 확인을 켰습니다', '지켜지던 규칙을 다시 자주 어길 때만 이렇게 알려 드립니다.');   // 이때 macOS가 알림을 허락할지 묻는다
+    if (r.ok) r.quiet = !(await notify('자동 확인을 켰습니다', '지켜지던 규칙을 다시 자주 어길 때만 이렇게 알려 드립니다.'));   // 이때 macOS가 알림을 허락할지 묻는다
   } else if (op === 'off') {
     launchctl('bootout', `gui/${process.getuid()}/${AUTO_ID}`);
     fs.rmSync(AUTO_FILE, { force: true });
@@ -519,7 +525,7 @@ async function keepCheck() {
   const r = keepSave(await runPy([...keepArgs(), '--no-files'], await engineEnv()));   // 규칙 파일은 다시 읽지 않는다: 폴더 접근을 묻는 창이 혼자 뜨지 않게
   const bad = r.ok ? r.view.rules.filter((x) => (r.view.relapsed || []).includes(x.key)) : [];
   if (process.env.CA_NOTIFY_FILE) fs.writeFileSync(process.env.CA_NOTIFY_FILE, JSON.stringify(bad.map((x) => x.key)));   // 앱 시험
-  else if (bad.length) { notify('지켜지던 규칙을 다시 어기고 있습니다', `${bad[0].text} · 이번 주 ${bad[0].week[1]}번${bad.length > 1 ? ` · 그 밖에 ${bad.length - 1}가지` : ''}`); await new Promise((k) => setTimeout(k, 3000)); }
+  else if (bad.length) { await notify('지켜지던 규칙을 다시 어기고 있습니다', `${bad[0].text} · 이번 주 ${bad[0].week[1]}번${bad.length > 1 ? ` · 그 밖에 ${bad.length - 1}가지` : ''}`); }
   app.exit(0);
 }
 // ---------- 이번 주 한 일: 대화 기록과 git 저장소를 읽기만 한다. 밖으로 보내는 것 없음
@@ -1833,6 +1839,35 @@ async function selftest(outFile) {
     const rf2 = await js('window.api.repeats("refresh")');
     if (mdWas === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdWas);
     fs.rmSync(path.dirname(logE), { recursive: true, force: true });
+    // 규칙 지킴: 검사가 센 것 → 막기 켜기(걸 내용만 만들고 Claude 설정은 바꾸지 않음) → 끄기, 자동 확인 등록과 해제
+    const cK = calls().length;
+    const logK = path.join(homeRP, '.claude', 'projects', '-keep-test', 'k.jsonl');
+    fs.mkdirSync(path.dirname(logK), { recursive: true });
+    const lineK = (s, type, content) => JSON.stringify({ type, uuid: `k${s}`, timestamp: new Date(atE + s * 1000).toISOString(), cwd: homeRP, message: { role: type, content } });
+    fs.writeFileSync(logK, [lineK(0, 'user', '커밋해 줘'), lineK(5, 'assistant', [{ type: 'tool_use', id: 'k1', name: 'Bash', input: { command: 'npm test | tail -3 && git commit -m a' } }]), lineK(9, 'user', [{ type: 'tool_result', tool_use_id: 'k1', content: 'ok' }])].join('\n') + '\n');
+    const mdK = fs.existsSync(mdE) ? fs.readFileSync(mdE, 'utf8') : null;
+    fs.writeFileSync(mdE, `${mdK || ''}\n- 확인 명령 출력을 파이프로 자른 채 \`&& git commit\`을 잇지 않는다.\n`);
+    const setK = path.join(homeRP, '.claude', 'settings.json'), setK0 = fs.existsSync(setK) ? fs.readFileSync(setK, 'utf8') : null;
+    const rk = await js('window.api.keep("refresh")');
+    await js('load().then(() => go("repeats"))');
+    const ruleK = ((rk.view || {}).rules || []).find((x) => x.kind === 'cut') || {};
+    const cardK = await js(`(document.querySelector('#kp-list .kp[data-key="${ruleK.key}"]') || {}).textContent || ''`);
+    ok('E20', '지킴 현황: claude를 부르지 않고 규칙과 어긴 수를 세어 보이며, 저장 파일은 나만 읽음', rk.ok && ruleK.week && ruleK.week[1] === 1 && cardK.includes('파이프로 자른') && calls().length === cK && [KP_STORE, KP_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600), JSON.stringify([rk.error, ruleK, cardK]).slice(0, 600));
+    const onK = await js(`window.api.keep("on", ${JSON.stringify(ruleK.key || '')})`);
+    const cmdK = JSON.stringify(((onK.view || {}).hooks || {}).PreToolUse || '');
+    const payK = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm test | tail -3 && git commit -m a' }, cwd: homeRP });
+    const hookK = (((((onK.view || {}).hooks || {}).PreToolUse || [])[0] || {}).hooks || [])[0] || {};
+    const outK = hookK.command ? spawnSync('/bin/sh', ['-c', hookK.command], { input: payK, encoding: 'utf8', timeout: 20000 }) : {};
+    ok('E21', '막기를 켜면 설정에 걸 명령이 나오고, 그 명령을 그대로 돌리면 실제로 막음. Claude 설정 파일은 앱이 바꾸지 않음', onK.ok && cmdK.includes('guard.py') && outK.status === 0 && String(outK.stdout).includes('"deny"') && (fs.existsSync(setK) ? fs.readFileSync(setK, 'utf8') : null) === setK0, [onK.error, cmdK, outK.status, outK.stdout, outK.stderr].join(' | ').slice(0, 600));
+    const offK = await js(`window.api.keep("off", ${JSON.stringify(ruleK.key || '')})`);
+    const outK2 = hookK.command ? spawnSync('/bin/sh', ['-c', hookK.command], { input: payK, encoding: 'utf8', timeout: 20000 }) : {};
+    ok('E22', '끄면 걸린 채로도 막지 않고, 모르는 요청은 거절', offK.ok && outK2.status === 0 && !String(outK2.stdout).includes('deny') && (await js('window.api.keep("rm")')).ok === false, String(outK2.stdout));
+    const au0 = await js('window.api.auto("get")'), au1 = await js('window.api.auto("on")');
+    const plK = fs.existsSync(AUTO_FILE) ? spawnSync('/usr/bin/plutil', ['-extract', 'ProgramArguments', 'json', '-o', '-', AUTO_FILE], { encoding: 'utf8' }).stdout : '';
+    const au2 = await js('window.api.auto("off")');
+    ok('E23', '자동 확인: 처음은 꺼짐, 켜면 이 앱을 창 없이 여는 등록 파일이 생기고 끄면 없어짐', !!process.env.CA_AGENTS_DIR && au0.on === false && au1.on === true && plK.includes('--keep-check') && plK.replace(/\\\//g, '/').includes(process.execPath) && au2.on === false && !fs.existsSync(AUTO_FILE), JSON.stringify([au0, au1, plK, au2]));
+    if (mdK === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdK);
+    fs.rmSync(path.dirname(logK), { recursive: true, force: true });
     // 잃은 시간: 막힌 기록 하나 → 재기 → 바꿨다고 표시 → 지난 검사에서 끈 플러그인
     const cG = calls().length;
     const logG = path.join(homeRP, '.claude', 'projects', '-gains-test', 'g.jsonl');

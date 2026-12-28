@@ -118,7 +118,7 @@ async function renderAuto(op) {      // 설정: 자동 확인
   $('#au-btn').textContent = on ? '끄기' : '켜기';
   $('#au-btn').dataset.op = on ? 'off' : 'on';
   $('#au-st').textContent = on ? '켜짐' : '꺼짐';
-  $('#au-msg').textContent = r && r.ok === false ? `켜지 못했습니다: ${r.error || ''}` : op === 'on' ? '켰습니다. macOS가 알림을 허용할지 물으면 "허용"을 누르세요.' : op === 'off' ? '껐습니다.' : '';
+  $('#au-msg').textContent = r && r.ok === false ? `켜지 못했습니다: ${r.error || ''}` : op === 'on' && r.quiet ? '켰지만 macOS가 알림을 막았습니다. 시스템 설정 → 알림 → Agent Doctor에서 허용하세요. 허용하지 않아도 앱을 열면 홈에서 볼 수 있습니다.' : op === 'on' ? '켰습니다. macOS가 알림을 허용할지 물으면 "허용"을 누르세요.' : op === 'off' ? '껐습니다.' : '';
 }
 document.querySelector('#kp-list').addEventListener('click', kpClick);
 document.querySelector('#kp-tidy').addEventListener('click', (e) => { if (e.target.closest('[data-tidy]')) clOpen({ text: kpTidyAsk(KP.tidy[+e.target.closest('[data-i]').dataset.i]), cwd: S.home }); });

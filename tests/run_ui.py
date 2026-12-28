@@ -576,8 +576,9 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
       ok('U180', '셀 수 있는 규칙이 없으면 없다고 말함', /셀 수 있는 규칙이 아직 없습니다/.test(tx('#h-kp')) && /겹치거나 부딪히거나/.test(tx('#kp-tidy')), tx('#h-kp'));
       let on = false; over.auto = async (op) => { if (op === 'on') on = true; if (op === 'off') on = false; return { ok: true, on }; };
       await renderAuto(); const a0 = tx('#au-st'); document.querySelector('#au-btn').click(); await tick(); const a1 = tx('#au-st');
+      over.auto = async () => ({ ok: true, on: true, quiet: true }); await renderAuto('on'); const a2 = tx('#au-msg');
       over.auto = async () => ({ ok: false, on: false, error: '까닭' }); await renderAuto('on');
-      ok('U181', '자동 확인: 처음은 꺼짐, 켜면 켜짐, 못 켜면 까닭', a0 === '꺼짐' && a1 === '켜짐' && tx('#au-st') === '꺼짐' && /까닭/.test(tx('#au-msg')), [a0, a1, tx('#au-msg')]);
+      ok('U181', '자동 확인: 처음은 꺼짐, 켜면 켜짐, 알림이 막히면 허용할 곳, 못 켜면 까닭', /시스템 설정 → 알림/.test(a2) && a0 === '꺼짐' && a1 === '켜짐' && tx('#au-st') === '꺼짐' && /까닭/.test(tx('#au-msg')), [a0, a1, tx('#au-msg')]);
       base.state = st0; delete over.keepView; delete over.keep; delete over.auto; await load();
     }
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
