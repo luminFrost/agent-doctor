@@ -24,6 +24,10 @@ BUILDS = re.compile(r'\b(?:build|compile|make|cmake|mypy|ruff|eslint|gradlew?|mv
 # 이름에 test가 들어 있어도 시험을 돌린 것이 아닌 명령(ls tests, cat a.test.js)
 LOOKS = CUTTERS | QUOTERS | {'git', 'gh', 'ls', 'cat', 'find', 'wc', 'diff', 'jq', 'sort', 'uniq', 'cd', 'mkdir', 'cp', 'mv', 'rm', 'touch', 'chmod', 'open', 'code', 'vim', 'nano', 'less', 'more', 'stat', 'file', 'tree', 'du', 'pwd', 'date', 'sleep', 'true', 'export', 'source', 'test'}
 OLD = re.compile(r'(?:^|/)V\d[\w.]*__[^/]*\.(?:sql|java)$|(?:^|/)migrations?/(?:.*/)?[^/]+\.(?:sql|py|rb|ts|js|php)$')      # 마이그레이션 파일
+LIMIT = 1000           # 규칙 문서 하나의 글자 상한(사용자가 바꿀 수 있음)
+SAVE = re.compile(r'기억해|기억하|적용해 ?(?:줘|주|둬)|앞으로는?\s|규칙(?:으로|에)\s*(?:넣|추가|저장|적)|잊지 ?(?:마|말)|\bremember (?:this|that|to)\b|\bfrom now on\b', re.I)      # 오래 남기라는 말
+# 지난 일: 날짜, 작업 번호, 줄 끝 괄호 속 지난 일
+PAST = re.compile(r'(?<!\d)20\d\d-\d\d-\d\d(?!\d)(?!\s*(?:까지|부터|이후|전까지))|\b20\d{6}-[a-z]|\([^()]*(?:했다|했음|됐다|됐음|였다|였음|었다|었음|았다|났다|났음|적이 있|지적|받았다)[^()]*\)\s*\.?$')
 GIT_WAIT = 3           # 언제 커밋했는지 git에 묻는 데 기다리는 시간(초)
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1([^\n]*)\n(?:.*?\n)?[ \t]*\2(?=\s|$)", re.S)
 
@@ -157,6 +161,62 @@ def broke(rule, tool, inp, at=None):
     return (k in ('nocmd', 'ask') and uses(cmd, what)) or (k == 'cut' and cut_commit(cmd))
 
 
+def is_history(text):
+    """규칙이 아니라 지난 일을 적은 줄인가"""
+    return bool(PAST.search(re.sub(r'`[^`\n]*`', ' ', text)))
+
+
+def doc_role(path, docs=()):
+    """고치는 파일이 Claude가 읽는 문서인가: rule 규칙 문서 · part skill·agent·명령 · None"""
+    p = (path or '').replace(os.sep, '/')
+    if not p.endswith('.md'):
+        return None
+    if os.path.basename(p) in ('CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md') or '/.claude/rules/' in p or p in docs:
+        return 'rule'
+    return 'part' if re.search(r'/\.claude/(?:skills|agents|commands)/', p) else None
+
+
+def after_edit(tool, inp):
+    """고친 뒤의 글 (앞, 뒤). 모르면 None"""
+    try:
+        with open(str(inp.get('file_path')), encoding='utf8', errors='replace') as fh:
+            old = fh.read()
+    except OSError:
+        old = ''
+    if tool == 'Write':
+        return old, str(inp.get('content') or '')
+    new = old
+    for e in inp.get('edits') or [inp]:
+        a, b = str(e.get('old_string') or ''), str(e.get('new_string') or '')
+        if a not in new:
+            return None
+        new = new.replace(a, b) if e.get('replace_all') else new.replace(a, b, 1)
+    return old, new
+
+
+PLACE = ('저장하기 전에 자리를 먼저 정하세요. 1) 정말 오래 지킬 규칙인가? 이번 작업에만 필요하면 저장하지 않는다. '
+         '2) 어디까지 적용되나? 모든 프로젝트면 전역 규칙(~/.claude/CLAUDE.md), 이 프로젝트면 프로젝트 규칙, 특정 폴더나 작업이면 .claude/rules의 paths나 skill. 확실하지 않으면 사용자에게 묻는다. '
+         '3) 무엇을 적나? 규칙 문서에는 지킬 것과 하지 말 것만 한 줄로 적고, 날짜·까닭·작업 내역·긴 설명은 별도 문서에 둔다. '
+         '4) 같은 뜻의 규칙이 이미 있으면 새로 더하지 말고 그 줄을 고친다. 어디에 왜 적었는지 한 줄로 알려 준다.')
+
+
+def misplaced(rule, tool, inp):
+    """규칙 문서에 이력을 더하거나 상한을 넘겨 늘리나 → 막는 까닭 또는 None"""
+    kind = doc_role(str(inp.get('file_path') or ''), rule.get('docs') or ()) if tool in ('Edit', 'Write', 'MultiEdit') else None
+    got = after_edit(tool, inp) if kind else None
+    if not got:
+        return None
+    old, new = (re.sub(r'<!--.*?(?:-->|\Z)', '', x, flags=re.S) for x in got)
+    had = set(old.split('\n'))
+    past = [x.strip() for x in new.split('\n') if x not in had and is_history(x)]
+    if past and sum(map(is_history, new.split('\n'))) > sum(map(is_history, old.split('\n'))):
+        return '이 문서에는 지킬 규칙만 둡니다. 날짜·작업 내역·까닭이 든 줄은 별도의 이력 문서에 적고, 여기에는 규칙만 남기세요: "%s"' % past[0][:120]
+    top = rule.get('limit') or LIMIT
+    if kind == 'rule' and len(new) > top and len(new) > len(old):
+        return '이 규칙 문서는 %d자로 상한 %d자를 넘습니다. 이 내용이 이 문서에 맞는지 먼저 보고, 맞지 않는 내용은 맞는 문서로 옮기거나 있는 줄과 합치세요. 꼭 늘려야 하면 사용자에게 물으세요.' % (len(new), top)
+    return None
+
+
 def why(rule):
     if rule['kind'] == 'ask':      # 이 글은 사용자가 본다
         return '먼저 묻기로 한 명령입니다. 내 규칙: "%s"' % rule['text']
@@ -171,6 +231,13 @@ def hook(data, conf):
     ev, cwd = data.get('hook_event_name'), str(data.get('cwd') or '')
     for r in conf.get('rules') or []:
         if not inside(cwd, r.get('dirs')):
+            continue
+        if r['kind'] == 'place':
+            if ev == 'UserPromptSubmit' and SAVE.search(str(data.get('prompt') or '')):
+                return dict(hookSpecificOutput=dict(hookEventName=ev, additionalContext=PLACE)), dict(key='say|')
+            no = misplaced(r, data.get('tool_name'), data.get('tool_input') or {}) if ev == 'PreToolUse' else None
+            if no:
+                return dict(hookSpecificOutput=dict(hookEventName=ev, permissionDecision='deny', permissionDecisionReason=no)), r
             continue
         if ev == 'PreToolUse' and broke(r, data.get('tool_name'), data.get('tool_input') or {}):
             return dict(hookSpecificOutput=dict(hookEventName='PreToolUse', permissionDecision='ask' if r['kind'] == 'ask' else 'deny', permissionDecisionReason=why(r))), r

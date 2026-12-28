@@ -39,7 +39,7 @@ let scanStop = false;   // 모으는 일과 일 사이에 누른 멈추기도 �
 const CHECKS = ['check', 'result', 'plugs', 'history', 'ignore'];   // 메뉴 "점검" 아래에 모은 화면
 function go(s) {
   hideTip();
-  if (!locked) ['#pl-msg', '#gn-msg', '#rp-msg', '#kp-msg', '#au-msg', '#wk-msg', '#inv-msg'].forEach((q) => { $(q).textContent = ''; });   // 지난 화면의 "복사했습니다"가 남지 않게
+  if (!locked) ['#pl-msg', '#gn-msg', '#rp-msg', '#kp-msg', '#dc-msg', '#au-msg', '#wk-msg', '#inv-msg'].forEach((q) => { $(q).textContent = ''; });   // 지난 화면의 "복사했습니다"가 남지 않게
   $$('.scr').forEach((e) => e.classList.toggle('on', e.id === s));
   if (s === 'home') $('#note2').hidden = true;
   const chk = CHECKS.includes(s);
@@ -62,6 +62,9 @@ function drawNav() {
   const rp = rpOpen().length + kpBad().filter((r) => r.can && !(r.on && kpWired(r))).length;
   $('#nav-rp').hidden = !rp;
   $('#nav-rp').textContent = nf(rp);
+  const dc = dcTodo().length;
+  $('#nav-dc').hidden = !dc;
+  $('#nav-dc').textContent = nf(dc);
   const h = ignoredIds().length;
   $('#nav-ig').hidden = !h;
   $('#nav-ig').textContent = nf(h);
@@ -93,18 +96,19 @@ function toast(msg) {
 }
 
 async function load() {
-  [S, RP, GN, WK, SN, SP, KP] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since', 'stopped', 'keepView'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
+  [S, RP, GN, WK, SN, SP, KP, DC] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since', 'stopped', 'keepView', 'docsView'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
   if (!RP || !Array.isArray(RP.groups)) RP = null;
   if (!GN || !Array.isArray(GN.causes) || !Array.isArray(GN.changes)) GN = null;
   if (!WK || !Array.isArray(WK.weeks) || !WK.weeks.every((w) => Array.isArray(w.projects) && Array.isArray(w.talks) && Array.isArray(w.no_me))) WK = null;
   if (!kpOk(KP)) KP = null;
+  if (!dcOk(DC)) DC = null;
   if (!Array.isArray(SN)) SN = [];
   if (!SP || !STOP_NAME[SP.kind]) SP = null;
   if (S.plan && S.plan.format !== PLAN_FORMAT) { S.oldPlan = true; S.plan = null; }  // 예전 버전 결과는 읽지 않는다(칸이 달라 화면이 깨짐)
   $('#nopy').hidden = !!S.python;
   drawLock();
   $('#set-py').textContent = S.python || '찾지 못함 — 터미널에서 xcode-select --install';
-  renderHome(); renderRows(); renderHistory(); renderTrend(); renderPlugs(); renderIgnore(); renderSettings(); renderAuto(); renderRepeats(); renderKeep(); renderGains(); renderWork(); drawNav();
+  renderHome(); renderRows(); renderHistory(); renderTrend(); renderPlugs(); renderIgnore(); renderSettings(); renderAuto(); renderRepeats(); renderKeep(); renderDocs(); renderGains(); renderWork(); drawNav();
 }
 
 // ---------- 용어 설명: 홈 "더 보기"의 목록 하나가 원본이고, 점선 낱말을 누르면 그 자리에서 보인다
@@ -303,6 +307,8 @@ function homeTasks() {
   hot.forEach((x) => (x.id !== undefined ? fromRow(x) : x.open ? add(`file|${x.open}`, x.t, x.why, ['파일 열기', () => openFile(x.open)]) : add('unread', x.t, x.why, rescan)));
   const kt = kpTask();
   if (kt) out.push(kt);
+  const dt = dcTask();
+  if (dt) out.push(dt);
   if (S.plan.version !== S.version) add(`ver|${S.version}`, '새 버전으로 다시 검사할까요?', '지금 결과는 예전 버전에서 만든 것입니다.', rescan);
   if (!dgNow()) add(`diag|${S.plan.now}`, S.diag ? '진단서를 다시 만들까요?' : '진단서를 마저 만들까요?', '지난번에 만들지 못했습니다. 있어야 안 쓰는 플러그인과 끈 효과까지 알 수 있습니다.', [S.diag ? '진단서 다시 만들기' : '진단서 만들기', () => diagRun('base'), true]);
   const kept = keepNames('homeKeep');
@@ -778,7 +784,7 @@ async function scanSteps() {
   gather.lastElementChild.textContent = '진행 중';
   $('#s-msg').textContent = '설정 검사를 마쳤습니다. 한 일과 잃은 시간을 모으는 중…';
   let stopped = false;
-  for (const f of [() => window.api.work(), () => window.api.gains('refresh'), () => window.api.repeats('refresh', 'scan'), () => window.api.keep('refresh')]) {   // 못 해도 검사 결과는 그대로
+  for (const f of [() => window.api.work(), () => window.api.gains('refresh'), () => window.api.repeats('refresh', 'scan'), () => window.api.keep('refresh'), () => window.api.docs('refresh')]) {   // 못 해도 검사 결과는 그대로
     const x = await f().catch(() => null);
     if (scanStop || (x && x.cancelled)) { stopped = true; break; }
   }
