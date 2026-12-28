@@ -30,6 +30,8 @@ WEEKS = 8              # 흐름에 보이는 주
 FEW = 5                # 이만큼은 지킬 일이 있어야 지켰는지 말한다
 GOOD, POOR = 0.1, 0.34  # 어긴 비율이 이 아래면 지켜짐, 이 위면 자주 어김
 OFTEN = 3              # 하면 안 되는 일은 한 주에 이만큼이면 자주 어김
+MEND_RUN, MEND_DAYS = 10, 2     # 마지막으로 어긴 뒤 이만큼(번·일) 지켰으면 나아진 것으로 본다
+MEND_ODDS = 2          # 단, 전처럼 어겼다면 이만큼은 어겼을 동안 지켰어야 한다(드물게 어기던 것은 더 오래 본다)
 EX_MAX = 5             # 규칙마다 보여 줄 어긴 자리
 QUIET = 14             # 이만큼 지켜봤는데 지킬 일이 없었으면 안 쓰는 규칙(일)
 QUIET_CHATS = 10       # 그동안 대화는 이만큼 있었어야 한다
@@ -244,7 +246,7 @@ def total(hours, a='', b='~'):
 
 
 def state(r, ok, bad):
-    """good 지켜짐 · some 가끔 어김 · bad 자주 어김 · wait 아직 모름 · use 쓴 횟수만 앎(물었는지는 기록으로 알 수 없다)"""
+    """good 지켜짐 · some 가끔 어김 · mend 나아짐(view가 붙임) · bad 자주 어김 · wait 아직 모름 · use 쓴 횟수만 앎(물었는지는 기록으로 알 수 없다)"""
     if r['kind'] == 'ask':
         return 'use'
     if r['kind'] in COUNT_ONLY:
@@ -253,6 +255,17 @@ def state(r, ok, bad):
         return 'wait'
     part = bad / (ok + bad)
     return 'good' if part <= GOOD else 'bad' if part >= POOR else 'some'
+
+
+def streak(hours):
+    """(마지막으로 어긴 시간 또는 None, 그 뒤 지킨 횟수)"""
+    last = max((h for h, n in hours.items() if n[1]), default=None)
+    return last, sum(n[0] for h, n in hours.items() if last is None or h > last)
+
+
+def mending(st, week, last, run, now):
+    """이번 주에 어기기는 했지만 그 뒤로는 지켜지고 있나"""
+    return st in ('some', 'bad') and run >= MEND_RUN and last <= hour(now - MEND_DAYS * 86400) and run * week[1] / sum(week) >= MEND_ODDS
 
 
 # ---------- 규칙 정리
@@ -357,8 +370,17 @@ def added_at(repeats, gains=None):
     return out
 
 
+def said_in(repeats):
+    """규칙으로 넣은 '다시 말한 것'의 이름: 규칙 → [이름]. 화면마다 같은 규칙에 같은 결과를 보이려고"""
+    out = defaultdict(list)
+    for g in (D.load_json(repeats) or {}).get('groups') or [] if repeats else []:
+        for k, w in kinds(str(g.get('rule') or '')) if isinstance(g, dict) and g.get('added') and g.get('key') else ():
+            out['%s|%s' % (k, w)].append(g['key'])
+    return out
+
+
 def view(store, repeats, gains, folder, config, now):
-    added, blocked, on, rules = added_at(repeats, gains), guard_log(folder), set(store['on']), []
+    added, said, blocked, on, rules = added_at(repeats, gains), said_in(repeats), guard_log(folder), set(store['on']), []
     for r in store['rules']:
         a = added.get(r['key'])
         h = a and hour(D.parse_ts(a).timestamp())
@@ -366,11 +388,14 @@ def view(store, repeats, gains, folder, config, now):
         if h and h > hour(now - WEEK * 86400):         # 넣은 지 한 주가 안 됐으면 넣은 뒤만 본다
             week = total(r['hours'], h + '~')
         st = state(r, *week)
-        rules.append(dict({k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs', 'ex')}, name=NAMES[r['kind']], only=r['kind'] in COUNT_ONLY, week=week, state=st, added=a,
+        last, run = streak({k: v for k, v in r['hours'].items() if not h or k >= h})
+        if mending(st, week, last, run, now):
+            st = 'mend'
+        rules.append(dict({k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs', 'ex')}, name=NAMES[r['kind']], only=r['kind'] in COUNT_ONLY, week=week, state=st, last=last and last + ':00:00+00:00', run=run, said=said.get(r['key'], []), added=a,
                           before=total(r['hours'], '', h) if h else None, after=total(r['hours'], h + '~') if h else None,
                           weeks=[total(r['hours'], hour(now - (i + 1) * WEEK * 86400), hour(now - i * WEEK * 86400)) for i in range(WEEKS)][::-1],
                           can='' if r['kind'] not in CAN_GUARD else {'bg': 'tell', 'ask': 'ask'}.get(r['kind'], 'stop'), caught=total(r['hours'], max(h + '~' if h else '', hour(now - DAYS * 86400)))[1], on=r['key'] in on, blocked=blocked.get(r['key'], 0)))
-    rules.sort(key=lambda r: ({'bad': 0, 'some': 1, 'use': 2, 'wait': 3, 'good': 4}[r['state']], -r['week'][1], r['key']))
+    rules.sort(key=lambda r: ({'bad': 0, 'some': 1, 'use': 2, 'wait': 3, 'mend': 4, 'good': 5}[r['state']], -r['week'][1], r['key']))
     return dict(made=iso(now), lines=store['lines'], rules=rules, tidy=store['tidy'], wired=wired(config, folder), guard=os.path.join(folder, 'guard.py'), settings=os.path.join(config, 'settings.json'), hooks=hook_conf(folder))
 
 

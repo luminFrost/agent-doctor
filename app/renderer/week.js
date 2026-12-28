@@ -2,13 +2,21 @@
 (function (root) {
   const ETC = '기타 작업';
   const REL = '- 내보낸 버전: ';
+  // 커밋 제목의 개발자용 표시("fix:")를 빼고, 앞에 붙은 버전은 뒤로 보낸다. 남는 말이 없으면 그대로 둔다
+  const KIND = /^(?:feat|fix|docs|chore|refactor|test|style|perf|build|ci|revert)(?:\([^)]*\))?!?:\s+/i;
+  const VER = /^v?(\d+(?:\.\d+)+)\s*[—–:-]\s+(?=\S)/;
+  function plain(t) {
+    const s = t.replace(KIND, '');
+    const v = VER.exec(s);
+    return v ? `${s.slice(v[0].length)} (${v[1]})` : s;
+  }
   // 한 주의 일을 글의 차례(먼저 한 것부터)로. id는 다시 모아도 같다
   function items(w) {
     const out = [];
     const seen = {};
     const add = (x) => { const k = x.id; seen[k] = (seen[k] || 0) + 1; out.push(seen[k] > 1 ? { ...x, id: `${k}#${seen[k]}` } : x); };   // 제목이 같은 일이 둘이어도 따로 센다
     for (const p of w.projects) {
-      p.done.slice().reverse().forEach((x) => add({ id: `${p.key}|${x.n || x.t}`, key: p.key, sec: p.name, line: `- ${x.t}${x.n ? ` (#${x.n})` : ''}`, day: x.day }));
+      p.done.slice().reverse().forEach((x) => add({ id: `${p.key}|${x.n || x.t}`, key: p.key, sec: p.name, line: `- ${plain(x.t)}`, was: `- ${x.t}${x.n ? ` (#${x.n})` : ''}`, n: x.n || null, day: x.day }));
       p.rel.slice().reverse().forEach((v) => add({ id: `${p.key}|버전|${v}`, key: p.key, sec: p.name, line: `${REL}${v}`, rel: v }));
     }
     w.talks.forEach((x) => add({ id: `talks|${x.t}`, key: 'talks', sec: ETC, line: `- ${x.t}`, act: x.act, opt: true, ask: !!x.ask, repo: x.repo || '' }));   // opt: 끝났는지 모르는 일
@@ -43,7 +51,7 @@
       const left = ls[r].slice(REL.length).split(', ').filter((v) => v !== x.rel);
       if (left.length) ls[r] = REL + left.join(', '); else { ls.splice(r, 1); end -= 1; }
     } else {
-      const r = ls.findIndex((l, i) => inside(l, i) && l === x.line);
+      const r = ls.findIndex((l, i) => inside(l, i) && (l === x.line || l === x.was));
       if (r < 0) return { text, ok: false };
       ls.splice(r, 1); end -= 1;
     }

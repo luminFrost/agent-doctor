@@ -62,5 +62,6 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 "${CMD[@]}"
+git fetch -q --tags origin || echo "주의: 태그를 받아 오지 못했다. git fetch --tags 를 하면 주간 보고에 이 버전이 나온다"
 echo "올림: $TAG"
 echo "잘못 냈으면: gh release delete $TAG --yes --cleanup-tag  (사용자는 그 전 Release를 최신으로 받는다)"

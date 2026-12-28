@@ -69,6 +69,39 @@ class Talk:
 KO, EN = '결과를 확인했고 시험도 모두 통과했습니다. ' * 4, 'I checked the result and every single test has passed now. ' * 3
 
 
+def mending(root):
+    """0.19.2: 최근에 지켜지는 규칙(나아짐)과 반복 요청에 이어 주는 이름"""
+    cfg, app, store, rep = (os.path.join(root, 'three', x) for x in ('cfg', 'app', 'keep.json', 'rep.json'))
+    os.makedirs(cfg)
+    os.makedirs(app)
+    open(cfg + '/CLAUDE.md', 'w', encoding='utf8').write('- 답은 한국어로 쓴다\n')
+    open(rep, 'w', encoding='utf8').write(json.dumps(dict(groups=[dict(key='g1', rule='답은 모두 한국어로 쓴다', added='2026-11-01T00:00:00+00:00'), dict(key='g2', rule='답은 한국어로 쓴다'), dict(key='g3', rule='짧게 쓴다', added='2026-11-01T00:00:00+00:00')])))
+
+    def see(says):
+        """says: (날, 시, 한국어인가)마다 답 하나"""
+        shutil.rmtree(cfg + '/projects', ignore_errors=True)
+        if os.path.exists(store):
+            os.remove(store)
+        t = Talk(cfg, 'app', app)
+        for d, h, good in says:
+            t.say('2026-12-%02dT%02d:00:00Z' % (d, h), KO if good else EN)
+        p = subprocess.run([sys.executable, '-B', ROOT + '/keep.py', '--config', cfg, '--store', store, '--guard', root + '/three/guard', '--repeats', rep, '--until', UNTIL], capture_output=True, text=True)
+        return json.loads(p.stdout)['rules'][0] if p.returncode == 0 else sys.exit(p.stderr)
+    day = int(UNTIL[8:10])
+    bad = [(day - 4, h, False) for h in range(1, 7)]
+    r = see(bad + [(day - 3, h, True) for h in range(20)])
+    ok('K60', '이번 주에 어겼어도 마지막으로 어긴 뒤 이틀 넘게 20번 모두 지켰으면 나아짐, 그날과 횟수를 함께', r['state'] == 'mend' and r['run'] == 20 and r['last'].startswith('2026-12-%02dT06' % (day - 4)), r)
+    ok('K61', '넣은 말의 이름을 함께 준다(넣지 않은 말·다른 규칙은 아님)', r['said'] == ['g1'], r.get('said'))
+    r = see(bad + [(day - 3, h, True) for h in range(9)])
+    ok('K62', '그 뒤 지킨 것이 10번이 안 되면 아직 나아졌다고 하지 않음', r['state'] == 'bad' and r['run'] == 9, r)
+    r = see([(day - 1, h, False) for h in range(1, 7)] + [(day - 1, h, True) for h in range(8, 24)])
+    ok('K63', '마지막으로 어긴 지 이틀이 안 되면 나아졌다고 하지 않음', r['state'] in ('some', 'bad') and r['run'] == 16, r)
+    r = see([(day - 5, h, True) for h in range(20)] + [(day - 4, h, i > 4) for i, h in enumerate(range(20))] + [(day - 3, 1, False), (day - 3, 3, False)] + [(day - 2, h, True) for h in range(11)])
+    ok('K64', '드물게 어기던 규칙은 더 오래 지켜야 나아짐(전처럼 어겼다면 두 번은 어겼을 만큼)', r['state'] == 'some' and r['run'] == 11, r)
+    r = see([(day - 3, h, True) for h in range(12)])
+    ok('K65', '어긴 적이 없으면 마지막으로 어긴 때도 없음', r['state'] == 'good' and r['last'] is None and r['run'] == 12, r)
+
+
 def more(root):
     """0.19.1: 쓰인 적 없는 규칙, 적용된 마이그레이션, 먼저 묻기, 바꾼 뒤 시험, 넣은 뒤로 센 막을 횟수"""
     cfg, app, idle, gd, store = (os.path.join(root, 'two', x) for x in ('cfg', 'app', 'idle', 'guard', 'keep.json'))
@@ -254,6 +287,7 @@ def main():
     one, two = run('--no-files', until='2026-12-21T00:00:00Z')[1], run('--no-files', until='2026-12-21T00:10:00Z')[1]
     ok('K42', '지켜지던 규칙을 다시 어기면 한 번만 알린다', one['relapsed'] == ['ko|'] and two['relapsed'] == [], (one['relapsed'], two['relapsed']))
     more(root)
+    mending(root)
     shutil.rmtree(root)
     print('%d/%d' % (sum(res), len(res)))
     sys.exit(0 if all(res) else 1)
