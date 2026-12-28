@@ -79,11 +79,11 @@ function setFilter(f) {
 }
 
 // 다른 화면을 보고 있을 때 뜨는 짧은 알림(누르면 홈의 결론으로)
-function toast2(msg) {
+function toast2(msg, to) {      // to: 누르면 갈 화면(없으면 홈)
   const b = $('#note2');
-  b.textContent = `${msg} — 결과 보기 ›`;
+  b.textContent = `${msg} — ${to ? '자세히' : '결과 보기'} ›`;
   b.hidden = false;
-  b.onclick = () => { b.hidden = true; go('home'); };
+  b.onclick = () => { b.hidden = true; go(to || 'home'); };
 }
 const COPY_FAIL = '복사하지 못했습니다 — 글을 직접 골라 복사하세요.';
 function toast(msg) {
@@ -1028,10 +1028,11 @@ function gnCard(c) {
     row('잃은 시간 모두(10시간 일할 때)', gnRate(c.before.lost), gnRate(c.after.lost), c.words.lost);
     if (c.kind !== 'mark' && c.before.start && c.after.start) row('열 때 읽는 양', gnTok(c.before.start), gnTok(c.after.start), c.words.start);
   }
-  const say = c.state === 'wait' ? GN_WAIT(c)
+  const kept = c.auto ? kpTold(kpOf('bg|')) : null;      // 규칙이 지켜지는지는 이미 셌다: 기다릴 것은 아낀 시간뿐
+  const say = c.state === 'wait' ? (kept ? `아낀 시간은 ${GN_WAIT(c)}` : GN_WAIT(c))
     : c.state === 'no_before' ? '바꾸기 전 2주의 기록이 모자라 견줄 수 없습니다.' : c.state === 'no_after' ? '바꾼 뒤 2주 동안 일한 시간이 모자라 견줄 수 없습니다.'
       : `바꾼 날의 앞뒤 2주를 견줬습니다(일한 시간 ${gnMin(c.before.act)}, ${gnMin(c.after.act)}). 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.`;
-  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}<div class="st">${esc(say + (c.state === 'wait' ? '' : gnOld(c)))}${c.others && c.state !== 'wait' ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto ? '<div class="row"><button class="btn g" data-op="unmark">표시 삭제</button></div>' : ''}</article>`;
+  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${kept ? `<div class="st ${kept[0]}">${esc(kept[1])}</div>` : ''}<div class="st">${esc(say + (c.state === 'wait' ? '' : gnOld(c)))}${c.others && c.state !== 'wait' ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto ? '<div class="row"><button class="btn g" data-op="unmark">표시 삭제</button></div>' : ''}</article>`;
 }
 function renderGains() {
   const cs = gnOpen();
@@ -1170,7 +1171,7 @@ function renderWork() {
   const etc = w.act - w.projects.reduce((a, p) => a + p.act, 0) - w.talks.reduce((a, x) => a + x.act - (x.dup || 0), 0);   // 어느 칸에도 안 들어간 시간
   $('#wk-top').innerHTML = `<div class="note"><b>${esc(wkSpan(w))}: ${none ? '모을 것이 없습니다.' : esc(wkHead(w) || '아직 끝낸 PR·커밋이 없습니다')}</b>${w.act >= GN_NONE ? `<br>Claude와 일한 시간 ${gnMin(w.act)}${etc >= GN_NONE && etc < w.act ? `(그중 ${gnMin(etc)}은 5분이 안 되는 대화이거나 끝낸 일이 없는 곳이라 아래에 나오지 않습니다)` : ''}` : ''} · ${esc(fmtNow(localStamp(WK.at)))}에 모음${wkFresh() ? '' : '<br><b>지난주 이전에 모은 것입니다.</b> “새로고침”을 누르세요.'}${w.no_me.length ? `<br>git 이메일 설정이 없어 내 커밋을 가리지 못한 저장소: ${esc(w.no_me.join(', '))}` : ''}</div>`;
   $('#wk-list').innerHTML = w.projects.map((p) => `<article class="rp wk"><h3>${esc(p.name)}<span class="muted">${p.done.length ? `끝낸 일 ${nf(p.done.length)}건` : '끝낸 일 없음'}${p.act >= GN_NONE ? ` · ${gnMin(p.act)}` : ''}</span></h3>`
-    + (p.done.length ? wkPicks(all.filter((x) => x.key === p.key && x.rel === undefined), st, (x) => ` · ${gnDay(x.day)}`) : '')
+    + (p.done.length ? wkPicks(all.filter((x) => x.key === p.key && x.rel === undefined), st, (x) => ` · ${x.n ? `#${x.n} · ` : ''}${gnDay(x.day)}`) : '')
     + (p.rel.length ? `<div class="st">내보낸 버전: ${esc(p.rel.slice().reverse().join(', '))}</div>` : '')
     + (p.doing.length ? `<details><summary>기본 브랜치에 없는 커밋 ${nf(p.doing.length)}개</summary><p class="muted">하는 중이거나, 다른 커밋으로 합쳤거나, 쓰지 않기로 한 것입니다. 보고 글에는 넣지 않습니다.</p>${wkUl(p.doing.map((x) => x.t), '커밋')}</details>` : '')
     + (p.done.length || p.rel.length ? wkBox(p.key, all.filter((x) => x.key === p.key), st) : '') + '</article>').join('')
@@ -1243,9 +1244,11 @@ const rpNoLike = (g) => (g.like && g.like.gone ? '비슷하던 규칙 줄이 바
   : g.unliked ? '비슷한 규칙이 아니라고 하신 것입니다.'
     : g.compared ? '이미 있는 규칙과 견줘 보았지만 비슷한 규칙을 찾지 못했습니다.'
       : '이 문장은 규칙 파일에서 찾지 못했습니다. 뜻이 비슷한 규칙이 이미 있는지는 앱이 알지 못해, 맡길 말에 먼저 확인해 달라고 적어 두었습니다.');
+const rpKept = (g) => (g.added && KP ? kpTold(KP.rules.find((r) => (r.said || []).includes(g.key))) : null);      // 이 규칙을 이미 셌으면 규칙 관리와 같은 결과
 const rpState = (g) => (rpLike(g) ? ['', '또 넣기보다 지금 줄을 이 문장으로 바꾸는 편이 낫습니다. 규칙을 넣기 전에 한 말뿐이라면 그대로 두셔도 됩니다.']
   : !g.added ? ['', `${rpNoLike(g)} 넣을 곳: ${rpWhere(g)}`]
-  : g.after ? ['bad', `규칙을 넣은 뒤에도 ${nf(g.after)}번 다시 말했습니다. 규칙을 더 분명하게 고치거나 훅으로 막는 것을 생각해 보세요.`]
+  : g.after ? ['bad', `규칙을 넣은 뒤에도 ${nf(g.after)}번 다시 말했습니다. 규칙을 더 분명하게 고치거나 훅으로 막는 것을 생각해 보세요.${rpKept(g) ? ` ${rpKept(g)[1]}` : ''}`]
+    : rpKept(g) ? rpKept(g)
     : g.near && !g.checked ? ['', '확인 전 · 문장을 조금 다듬어 넣은 것으로 봤습니다.']
     : g.checked ? ['good', `규칙을 넣은 뒤 친 말 ${nf(g.checked)}개에서는 다시 나오지 않았습니다.`]
       : ['', '확인 전']);
@@ -1282,7 +1285,7 @@ function renderRepeats() {
   };
   $('#rp-list').innerHTML = todo.map(card).join('')
     + (fresh.length ? `<div id="rp-bar"><span>${sel.length ? `<b>${nf(sel.length)}개 고름.</b> 넣기 전에 바뀔 내용을 Claude Code가 먼저 보여 줍니다.` : '넣을 규칙을 위에서 체크하세요.'}</span><button class="btn g" data-all="${sel.length < fresh.length ? 1 : 0}">${sel.length < fresh.length ? '모두 고르기' : '모두 풀기'}</button><button class="btn" id="rp-put"${sel.length ? '' : ' disabled'}>${sel.length === 1 && rpLike(sel[0]) ? 'Claude Code로 바꾸기' : sel.length ? `고른 규칙 ${nf(sel.length)}개 Claude Code로 넣기` : 'Claude Code로 넣기'}</button></div>` : '')
-    + (kept.length ? `<h3>적용한 규칙 ${nf(kept.length)}개</h3>${kept.some((g) => !g.checked) ? '<p class="mm">며칠 쓴 뒤 새 요청을 분석하면 규칙이 지켜지는지 알 수 있습니다.</p>' : ''}${kept.map(card).join('')}` : '');
+    + (kept.length ? `<h3>적용한 규칙 ${nf(kept.length)}개</h3>${kept.some((g) => !g.checked && !rpKept(g)) ? '<p class="mm">며칠 쓴 뒤 새 요청을 분석하면 규칙이 지켜지는지 알 수 있습니다.</p>' : ''}${kept.map(card).join('')}` : '');
   const hid = RP ? RP.groups.filter((g) => g.hidden) : [];
   $('#rp-hidden').hidden = !hid.length;
   $('#rp-hidden-list').innerHTML = hid.map((g) => `<li>${esc(g.title)} <button class="btn g" data-key="${esc(g.key)}">되돌리기</button></li>`).join('');

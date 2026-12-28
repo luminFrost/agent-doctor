@@ -347,7 +347,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     const WL = { id: 'last', first: ago(off + 7), last: ago(off + 1), act: 0, no_me: [], projects: [PJ({ done: [D1('지난주 일', 1)] })], talks: [] };
     const KV = { at: new Date().toISOString(), weeks: [WT, WL] }; kv = KV; await load(); go('work');
     const txt = () => document.querySelector('#wk-text').value;
-    ok('U73', '끝낸 일·내보낸 버전·시간을 보이고, 글은 먼저 한 것부터, 일한 시간·기본 브랜치에 없는 커밋은 글에 넣지 않으며 태그는 글자로', /끝낸 일 3건, 내보낸 버전 2개/.test($t('#wk-top')) && /2시간 30분/.test($t('#wk-top')) && /nomail/.test($t('#wk-top')) && txt().includes('[shop]\n- 먼저 한 일\n- 나중 <b>일</b> (#12)\n- 내보낸 버전: v1, v2') && !/시간|남은 커밋|기획서/.test(txt()) && !document.querySelector('#wk-list li b') && /남은 커밋/.test($t('#wk-list')), txt());
+    ok('U73', '끝낸 일·내보낸 버전·시간을 보이고, 글은 먼저 한 것부터, 일한 시간·기본 브랜치에 없는 커밋은 글에 넣지 않으며 태그는 글자로', /끝낸 일 3건, 내보낸 버전 2개/.test($t('#wk-top')) && /2시간 30분/.test($t('#wk-top')) && /nomail/.test($t('#wk-top')) && txt().includes('[shop]\n- 먼저 한 일\n- 나중 <b>일</b>\n- 내보낸 버전: v1, v2') && !/시간|남은 커밋|기획서/.test(txt()) && !document.querySelector('#wk-list li b') && /남은 커밋/.test($t('#wk-list')), txt());
     // 커밋 없는 작업(0.16.0): 고른 것만 글에
     const KT = { ...WT, first: ago(off), talks: [{ t: '기획서 정리', act: 1800 }, { t: '<b>한 장</b>으로 줄여 줘', ask: true, act: 900 }, { t: '방식 비교', repo: 'shop', act: 780, dup: 780 }] };
     const keep118 = localStorage.getItem('wkReport'); delete wkAll[ago(off)]; kv = { ...KV, weeks: [KT, WL] }; await load(); go('work');
@@ -443,7 +443,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     type(txt().replace('- 먼저 한 일', '- 먼저 한 일(고침)')); pick('비밀 일', false); const t101 = txt(); await load(); const l101 = txt(); pick('먼저 한 일', false);
     ok('U101', '고친 줄은 다른 일을 빼거나 다시 그려도 그대로이고, 고친 줄의 체크를 끄면 지우지 않고 알림', /\(고침\)/.test(t101) && !/비밀/.test(t101) && l101 === t101 && txt() === t101 && /고치신 줄/.test(tx('#wk-msg')), [t101, tx('#wk-msg')]);
     const st102 = JSON.parse(localStorage.getItem('wkReport')); kv = { ...KV, weeks: [{ ...WT, projects: [PJ({ done: [D1('새 일', 13), ...WT.projects[0].done], rel: ['v3', 'v2', 'v1'] })] }, WL] }; await load(); const n102 = tx('#wk-kept'), b102 = txt(); document.querySelector('#wk-add').click();
-    ok('U102', '다시 모아 새 일이 나오면 몇 건인지 알리고, 누르면 고친 글에 그것만 더함', !!st102[WT.first].text && /새로 나온 일이 2건/.test(n102) && b102 === t101 && /\(고침\)[\s\S]*- 새 일 \(#13\)\n- 내보낸 버전: v1, v2, v3/.test(txt()) && !vis('#wk-add'), [n102, txt()]);
+    ok('U102', '다시 모아 새 일이 나오면 몇 건인지 알리고, 누르면 고친 글에 그것만 더함', !!st102[WT.first].text && /새로 나온 일이 2건/.test(n102) && b102 === t101 && /\(고침\)[\s\S]*- 새 일\n- 내보낸 버전: v1, v2, v3/.test(txt()) && !vis('#wk-add'), [n102, txt()]);
     document.querySelector('#wk-reset').click();
     ok('U103', '고친 것을 지우면 글을 새로 만듦(뺀 것은 뺀 채)', !/고침/.test(txt()) && /새 일/.test(txt()) && !vis('#wk-kept'), txt());
     kv = null; await load();
@@ -553,9 +553,40 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
       let kv2 = { made: '2026-12-28T00:00:00+00:00', lines: 124, rules: [R0, R1, R2], tidy: [{ kind: 'clash', what: 'npm publish', a: { file: '/h/CLAUDE.md', line: 1, text: '쓰지 않는다' }, b: { file: '/h/b.md', line: 4, text: '쓴다' } }], wired: [], guard: '/g/guard.py', settings: '/h/.claude/settings.json', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } };
       over.keepView = async () => kv2;
       await load(); go('home');
-      const h = tx('#h-kp');
-      ok('U170', '홈 첫 줄: 셀 수 있는 규칙 중 지켜진 수(아직 모르는 것은 빼고 말함)와 어긴 규칙', /이번 주 규칙 2개 중 1개가 지켜졌습니다/.test(h) && /자른 출력 뒤 커밋 금지: 131번 중 16번 어김/.test(h), h);
-      ok('U171', '추천 작업에 막을 수 있는 규칙이 오르고, 규칙 관리로 간다', homeOne && homeOne.k === 'kp|cut|' && /16번 어겼습니다/.test(tx('#h-one')), homeOne);
+      const h = tx('#h-kp'), times = (t, q) => t.split(q).length - 1;
+      ok('U170', '홈 첫 줄: 셀 수 있는 규칙 중 지켜진 수(아직 모르는 것은 빼고 말함)와 어긴 규칙', /이번 주 규칙 2개 중 1개가 지켜지고 있습니다/.test(h) && /자른 출력 뒤 커밋 금지: 131번 중 16번 어김/.test(h), h);
+      ok('U171', '추천 작업에서 바로 켤 수 있고, 위에서 말한 횟수는 되풀이하지 않음', homeOne && homeOne.k === 'kp|cut|' && /어기는 순간 막을까요/.test(tx('#h-one')) && /막기 켜기/.test(tx('#h-one')) && /켜져 있었다면 33번/.test(tx('#h-one')) && !/16번/.test(tx('#h-one')) && times(tx('#home'), '16번 어김') === 1, [homeOne, tx('#h-one')]);
+      { const was = kv2, sent = []; over.keep = async (op, k) => { sent.push([op, k]); kv2 = { ...kv2, rules: kv2.rules.map((r) => (r.key === k ? { ...r, on: true } : r)) }; return { ok: true, view: kv2 }; };
+        kv2 = { ...was, wired: ['PreToolUse'] }; await load(); go('home'); document.querySelector('#h-one [data-act="-1"]').click(); await tick(20);
+        const w1 = [sent.join(), vis('#cl-sheet'), vis('#note2') && tx('#note2'), !!kpTask(), document.querySelector('#home').classList.contains('on')];
+        ok('U187', '홈의 켜기: 장치가 걸려 있으면 그 자리에서 켜지고, 홈에 머문 채 켰다고 알리며, 할 일에서 빠짐', w1[0] === 'on,cut|' && !w1[1] && /켰습니다/.test(w1[2]) && !w1[3] && w1[4], w1);
+        document.querySelector('#note2').hidden = true; kv2 = was; await load(); go('home'); document.querySelector('#h-one [data-act="-1"]').click(); await tick(20);
+        const w2 = [vis('#cl-sheet'), tx('#cl-text').includes('/h/.claude/settings.json'), tx('#h-one')]; document.querySelector('#cl-x').click(); await tick();
+        ok('U188', '홈의 켜기: 처음이면 장치를 거는 확인 창이 뜨고, 걸리기 전에는 마저 켜라고 함', w2[0] && w2[1] && /마저 켤까요/.test(w2[2]) && !vis('#note2'), w2);
+        over.keep = async () => ({ ok: false, busy: true }); kv2 = was; await load(); go('home'); document.querySelector('#h-one [data-act="-1"]').click(); await tick(20);
+        ok('U189', '홈의 켜기가 안 되면 까닭을 홈에서 말함', vis('#note2') && /실행 중/.test(tx('#note2')), tx('#note2'));
+        document.querySelector('#note2').hidden = true; delete over.keep;
+        // 최근에 지켜지는 규칙
+        const M = { ...R0, state: 'mend', last: '2026-12-24T03:00:00+00:00', run: 29 };
+        kv2 = { ...was, rules: [M, R1, R2] }; await load(); go('home'); const hm = tx('#h-kp');
+        ok('U190', '최근에 지켜지는 규칙: 지켜지는 것으로 세고, 언제부터 몇 번인지 말하고, 막으라고 권하지 않음', /규칙 2개가 모두 지켜지고 있습니다/.test(hm) && /12월 24일 뒤로 29번 모두 지킴/.test(hm) && /34% → 0%/.test(hm) && !/16번/.test(hm) && !kpTask(), [hm, kpTask()]);
+        go('repeats'); const cm = document.querySelector('#kp-list .kp[data-key="cut|"]');
+        ok('U191', '카드에도 같은 말, 막기는 흐린 단추로만', /나아짐/.test(cm.textContent) && /12월 24일 뒤로 29번 모두 지킴/.test(cm.textContent) && /막지 않아도 됩니다/.test(cm.textContent) && cm.querySelector('[data-kp=on]').classList.contains('g') && !!cm.closest('details') && !/33번 막았을/.test(cm.textContent), cm.textContent);
+        kv2 = { ...was, rules: [{ ...M, only: true, kind: 'nocmd', name: '쓰지 않을 명령', what: 'npm publish', run: 900 }] }; await load(); const ho = tx('#h-kp');
+        ok('U192', '하면 안 되는 일은 횟수 대신 어긴 적이 없다고 함', /12월 24일 뒤로 어기지 않음/.test(ho) && !/900번/.test(ho), ho);
+        // 같은 규칙은 화면마다 같은 결과
+        const B = { ...R0, key: 'bg|', kind: 'bg', name: '오래 걸리는 명령은 뒤에서', can: 'tell', week: [13, 2], before: [40, 60], after: [13, 2], added: '2026-12-26T00:00:00+00:00' }, ov = [over.repeatsView, over.gainsView];
+        kv2 = { ...was, rules: [B, { ...R1, said: ['ko1'] }, R2] };
+        const q9 = (key) => ({ key, title: key, rule: '규칙 글', scope: 'account', hidden: false, n: 3, said: [], after: 0, checked: 0, added: '2026-12-26T00:00:00+00:00', file: '/h/a.md' });
+        over.repeatsView = async () => ({ asks: 40, new: 0, hints: [], at: '2026-12-26T00:00:00+00:00', made: '2026-12-26T00:00:00+00:00', groups: [q9('ko1'), q9('etc')] });
+
+        over.gainsView = async () => ({ at: '2026-12-26T00:00:00+00:00', days: 30, from_day: '2026-11-26', act: 220800, lost: 0, causes: [], changes: [{ id: 'a', kind: 'mark', key: 'wait|', name: '', auto: true, day: '2026-12-26', state: 'wait', left: 10800, before: {}, after: {}, others: 0 }] });
+        await load(); go('repeats'); const cards3 = [...document.querySelectorAll('#rp-list .rp')].map((x) => x.textContent), g3 = tx('#gn-changes');
+        ok('U193', '반복 요청: 이미 센 규칙은 "확인 전"이 아니라 규칙 관리와 같은 수를, 세지 못하는 규칙만 확인 전', /34% → 0% 어김\(25번 중 0번\)/.test(cards3[0]) && !/확인 전/.test(cards3[0]) && /확인 전/.test(cards3[1]), cards3);
+        ok('U194', '시간 분석: 규칙은 이미 센 수를 먼저, 기다릴 것은 아낀 시간뿐', /60% → 13% 어김\(15번 중 2번\)/.test(g3) && /아낀 시간은 효과 확인 중/.test(g3), g3);
+        go('home'); const h4 = tx('#h-kp'); const kv4 = kv2; kv2 = { ...was, rules: [B, R2] }; await load(); const h5 = tx('#h-kp'), g5 = !!kpGain(); kv2 = kv4; await load();
+        ok('U195', '홈: 어긴 규칙과 나아진 규칙에 같은 규칙이 두 번 나오지 않음', times(h4, '오래 걸리는 명령은 뒤에서') === 1 && g5 && times(h5, '오래 걸리는 명령은 뒤에서') === 1 && /15번 중 2번 어김/.test(h4) && /한국어로 답하기/.test(h4) && /어기면 바로 알려 줄까요/.test(kpTask().t), [h4, h5, kpTask()]);
+        [over.repeatsView, over.gainsView] = ov; kv2 = was; await load(); go('home'); }
       document.querySelector('#h-kp button').click(); await tick();
       const cards = [...document.querySelectorAll('#kp-list .kp')];
       ok('U172', '지킴 현황: 어긴 규칙이 먼저 펼쳐지고 나머지는 접힘, 규칙 글 속 태그는 글자로', document.querySelector('#repeats').classList.contains('on') && cards.length === 3 && cards[0].dataset.key === 'cut|' && !cards[0].closest('details') && !!cards[1].closest('details') && !document.querySelector('#kp-list p b'), tx('#kp-list').slice(0, 300));
@@ -569,7 +600,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           { ...N, key: 'ask|screencapture', kind: 'ask', what: 'screencapture', name: '먼저 묻기', only: true, state: 'use', can: 'ask', week: [90, 2], weeks: Z.concat([[9, 1], [9, 0], [9, 0], [90, 2]]), caught: 3, ex: R0.ex }] };
         await load(); const c = (k) => [...document.querySelectorAll('#kp-list .kp')].find((x) => x.dataset.key.startsWith(k)), a = c('test'), f = c('nofile'), q = c('ask');
         ok('U184', '그릴 것이 없으면 빈 막대 대신 한 줄', !a.querySelector('.kb') && /아직 모릅니다/.test(a.textContent) && !f.querySelector('.kb') && /한 번도 어기지 않았습니다/.test(f.textContent), [a.textContent, f.textContent]);
-        ok('U185', '먼저 묻기: 쓴 횟수만 말하고 지켜졌다고 세지 않음, 묻기를 켤 수 있음', /횟수만 셈/.test(q.textContent) && /이번 주.*2번/.test(q.textContent) && /묻기 켜기/.test(q.textContent) && /3번 물었을/.test(q.textContent) && /쓴 곳 보기/.test(q.textContent) && !q.closest('details') && /이번 주 규칙 1개가 모두 지켜졌습니다/.test(tx('#h-kp')), [q.textContent, tx('#h-kp')]);
+        ok('U185', '먼저 묻기: 쓴 횟수만 말하고 지켜졌다고 세지 않음, 묻기를 켤 수 있음', /횟수만 셈/.test(q.textContent) && /이번 주.*2번/.test(q.textContent) && /묻기 켜기/.test(q.textContent) && /3번 물었을/.test(q.textContent) && /쓴 곳 보기/.test(q.textContent) && !q.closest('details') && /이번 주 규칙 1개가 모두 지켜지고 있습니다/.test(tx('#h-kp')), [q.textContent, tx('#h-kp')]);
         kv2 = { ...kv2, rules: [{ ...R1, after: [3, 0], week: [30, 0] }] }; await load(); const g1 = kpGain(); kv2 = { ...kv2, rules: [{ ...R1, before: [90, 10], after: [95, 5] }] }; await load();
         ok('U186', '넣은 뒤 기록이 적거나 조금만 줄었으면 효과라고 하지 않음', !g1 && !kpGain() && !document.querySelector('#h-kp .kwin'));
         kv2 = was; await load(); }

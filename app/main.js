@@ -753,6 +753,7 @@ ipcMain.handle('scan', () => new Promise((resolve) => {
       if (Object.keys(moved).length) writeJSON(IGNORE, AiResult.rename({ ids: [], items: [], ...readJSON(IGNORE, {}) }, moved));
       if (back.length) writeJSON(IGNORE, AiResult.release({ ids: [], items: [], ...readJSON(IGNORE, {}) }, back));
       try { writeJSON(path.join(out, 'since.json'), Since.snap((readJSON(path.join(out, 'plan.json'), {}) || {}).watch || [], homeDir())); } catch { /* 못 남기면 "바뀐 것"만 안 보인다 */ }
+      Tidy.tidy(REPORTS);   // 한 번에 수십 MB씩 쌓인다: 최근 몇 번만 자세히 두고, 건수와 앞뒤 비교는 모두 남긴다
       return resolve({ ok: true, dir: out });
     }
     try { fs.rmSync(out, { recursive: true, force: true }); } catch { /* 남으면 설정의 "지금 정리"가 지운다 */ }   // 만들다 만 결과
@@ -1923,6 +1924,12 @@ async function selftest(outFile) {
     await js('document.querySelector("#sz-tidy").click()'); await wait('/정리했습니다/.test(document.querySelector("#sz-msg").textContent)', 8000);
     const full11 = fs.readdirSync(REPORTS).filter((d) => fs.existsSync(path.join(REPORTS, d, 'index.html')) || fs.existsSync(path.join(REPORTS, d, 'files'))).length;
     ok('E11', '설정에 저장 공간이 나오고, 지금 정리를 누르면 최근 셋만 자세히 남으며 지난 검사 수는 그대로', /MB/.test(sz11) && full11 === 3 && listReports().length === n11 + 3 && !!state().plan, `${sz11} | ${full11} | ${n11}→${listReports().length}`);
+    // 검사가 끝나면 저절로: 사람이 누르지 않아도 옛 자세한 파일이 빠지고 건수는 남는다
+    const old24 = path.join(REPORTS, '2020-01-01-00-00-01'), was24 = listReports().map((x) => x.dir);
+    fs.mkdirSync(path.join(old24, 'files'), { recursive: true }); fs.writeFileSync(path.join(old24, 'files', 'a.html'), 'x');
+    const r24 = await js('window.api.scan()');
+    ok('E25', '검사가 끝나면 지난 검사의 자세한 파일이 저절로 정리되고, 건수와 방금 한 검사는 그대로', r24.ok && !fs.existsSync(path.join(old24, 'files')) && fs.existsSync(path.join(old24, 'plan.json')) && fs.existsSync(path.join(r24.dir, 'index.html')) && listReports().length === was24.length + 1, JSON.stringify([r24, fs.readdirSync(old24)]));
+    if (r24.ok && !was24.includes(path.basename(r24.dir))) fs.rmSync(r24.dir, { recursive: true, force: true });   // 뒤 시험은 앞의 검사로 이어 간다
     ['2020-01-01-00-00-01', '2020-01-01-00-00-02', '2020-01-01-00-00-03'].forEach((d) => fs.rmSync(path.join(REPORTS, d), { recursive: true, force: true }));   // 이 시험이 만든 것만
     await js('document.querySelector("#inv-copy").click()'); await wait('/복사했습니다/.test(document.querySelector("#inv-msg").textContent)', 5000);
     const inv12 = await clipboard.readText();
