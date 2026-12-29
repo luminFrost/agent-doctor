@@ -17,30 +17,46 @@ const DC_WHY = {          // 맞지 않는 까닭: [이름, 갈 곳]
   hist: ['이력', () => '이력 문서로 옮기고 규칙만 남기기'],
   both: ['전역에 있음', () => '전역 규칙에 이미 있으니 여기서 빼기'],
   down: ['프로젝트 규칙', (b) => `${b.more} 프로젝트의 규칙으로 옮기기`],
-  up: ['전역 후보', (b) => `${b.more}에 똑같이 있음. 전역 규칙 한 곳으로 모을지 보기`],
 };
 const DC_RULES = ['global', 'project', 'task'];
-const dcOk = (v) => !!v && Array.isArray(v.docs) && typeof v.limit === 'number';
+const dcOk = (v) => !!v && Array.isArray(v.docs) && Array.isArray(v.same) && typeof v.limit === 'number';
 const dcRole = (d) => (d.role === 'loose' && d.pick ? d.pick : d.role);
-const dcNeed = (d) => (d.role === 'loose' ? d.pick !== 'note' : !!d.bad.length || d.long);
+const dcBad = (d) => !d.skip && (d.role === 'loose' ? d.pick !== 'note' : !!d.bad.length);      // 내용이 먼저
+const dcNeed = (d) => dcBad(d) || (!d.skip && d.role !== 'loose' && d.long);
 const dcName = (d) => { const p = d.path.split('/'); return p[p.length - 1] === 'SKILL.md' ? p.slice(-2).join('/') : p[p.length - 1]; };
 const dcAt = (d) => (d.dir ? d.dir.split('/').pop() : '모든 프로젝트');
 const dcSize = (d) => `${nf(d.lines)}줄, ${nf(d.chars)}자`;
-const dcTodo = () => (DC ? DC.docs.filter(dcNeed) : []);
+function dcGroups() {      // 저장소마다 한 묶음. 규칙 문서에 맞지 않는 내용이 많은 것부터
+  const m = new Map();
+  (DC ? DC.docs : []).forEach((d, i) => { if (!dcBad(d)) return; const k = d.repo || ''; if (!m.has(k)) m.set(k, { key: k, name: k ? k.split('/').pop() : '모든 프로젝트', docs: [] }); m.get(k).docs.push([d, i]); });
+  const sum = (g, f) => g.docs.reduce((n, [d]) => n + (f(d) ? d.bad.length : 0), 0);
+  return [...m.values()].sort((a, b) => sum(b, (d) => DC_RULES.includes(d.role)) - sum(a, (d) => DC_RULES.includes(d.role)) || sum(b, () => 1) - sum(a, () => 1));
+}
+const dcSame = () => (DC ? DC.same.filter((x) => !x.skip) : []);
+const dcLong = () => (DC ? DC.docs.map((d, i) => [d, i]).filter(([d]) => dcNeed(d) && !dcBad(d)) : []);
+const dcCount = () => dcGroups().length + (dcSame().length ? 1 : 0) + (dcLong().length ? 1 : 0);      // 메뉴의 숫자: 문서 수가 아니라 할 일 수
+const dcKinds = (docs) => Object.values(DC_WHY).map(([name], i) => [name, docs.reduce((n, d) => n + d.bad.filter((b) => b.why === Object.keys(DC_WHY)[i]).length, 0)]).filter((x) => x[1]);
 const dcPlaceOn = () => !!(KP && KP.place && KP.place.limit);
 const dcPlaceWired = () => ['PreToolUse', 'UserPromptSubmit'].every((e) => KP.wired.includes(e));
 
 // 정리를 맡기는 말. 내용이 이 문서에 맞는지가 먼저, 옮기고 줄이는 것은 그다음
+const DC_STEPS = (rule) => '1. 먼저 내용마다 이 문서에 있는 게 맞는지 판정해서 표로 보여 줘(내용, 판정, 까닭, 갈 곳). 아직 고치지 마.\n'
+  + '   - 모든 프로젝트에서 지킬 것: 전역 규칙(~/.claude/CLAUDE.md)\n   - 이 프로젝트에서만 지킬 것: 프로젝트 규칙\n   - 특정 폴더나 작업에서만 지킬 것: .claude/rules의 paths 또는 skill\n   - 날짜, 지적받은 일, 바꾼 까닭, 작업 내역: 규칙 문서가 아닌 이력 문서\n   - 사용법과 긴 설명: 안내 문서\n'
+  + '2. 내가 확인하면 그대로 옮겨 줘. 옮길 곳에 같은 뜻이 이미 있으면 하나만 남겨. 규칙과 이력이 한 줄에 섞였으면 규칙은 남기고 이력만 옮겨.\n'
+  + `3. 마지막에 남은 문장을 짧게 다듬어 줘.${rule ? ` 규칙 문서의 목표는 ${nf(DC.limit)}자 이하지만, 지킬 규칙을 빼면서까지 줄이지는 마.` : ''}\n4. 끝나면 지운 규칙이 있는지 알려 줘.`;
 function dcAsk(d) {
   const [name, what] = DC_ROLE[dcRole(d)];
   const found = d.bad.map((b) => `- ${b.line}번째 줄: ${DC_WHY[b.why][0]} — ${DC_WHY[b.why][1](b)}`).join('\n');
-  return `${d.path} 문서를 정리하려고 해. 이 문서의 역할은 "${name}"(${what})이고, 적용 범위: ${dcAt(d)}.\n\n`
-    + '1. 먼저 내용마다 이 문서에 있는 게 맞는지 판정해서 표로 보여 줘(내용, 판정, 까닭, 갈 곳). 아직 고치지 마.\n'
-    + '   - 모든 프로젝트에서 지킬 것: 전역 규칙(~/.claude/CLAUDE.md)\n   - 이 프로젝트에서만 지킬 것: 프로젝트 규칙\n   - 특정 폴더나 작업에서만 지킬 것: .claude/rules의 paths 또는 skill\n   - 날짜, 지적받은 일, 바꾼 까닭, 작업 내역: 규칙 문서가 아닌 이력 문서\n   - 사용법과 긴 설명: 안내 문서\n'
-    + '2. 내가 확인하면 그대로 옮겨 줘. 옮길 곳에 같은 뜻이 이미 있으면 하나만 남겨. 규칙과 이력이 한 줄에 섞였으면 규칙은 남기고 이력만 옮겨.\n'
-    + `3. 마지막에 남은 문장을 짧게 다듬어 줘.${DC_RULES.includes(dcRole(d)) ? ` 목표는 ${nf(DC.limit)}자 이하지만, 지킬 규칙을 빼면서까지 줄이지는 마.` : ''}\n4. 끝나면 지운 규칙이 있는지 알려 줘.`
+  return `${d.path} 문서를 정리하려고 해. 이 문서의 역할은 "${name}"(${what})이고, 적용 범위: ${dcAt(d)}.\n\n${DC_STEPS(DC_RULES.includes(dcRole(d)))}`
     + (found ? `\n\n앱이 먼저 찾은 것(틀릴 수 있으니 다시 봐 줘):\n${found}` : '');
 }
+function dcGroupAsk(g) {
+  const docs = g.docs.map(([d]) => d).filter((d) => d.role !== 'loose');
+  if (docs.length === 1) return dcAsk(docs[0]);
+  const found = docs.map((d) => `- ${d.path} (${DC_ROLE[d.role][0]}: ${DC_ROLE[d.role][1]})\n${dcKinds([d]).map(([k]) => `  ${k}: ${d.bad.filter((b) => DC_WHY[b.why][0] === k).map((b) => b.line).join(', ')}번째 줄`).join('\n')}`).join('\n');
+  return `${g.name}의 문서 ${docs.length}개를 정리하려고 해. 한 문서씩, 아래 순서대로 1~4를 되풀이해 줘. 한 문서가 끝나면 다음 문서로 갈지 물어봐 줘.\n\n${DC_STEPS(docs.some((d) => DC_RULES.includes(d.role)))}\n\n문서와 앱이 먼저 찾은 것(틀릴 수 있으니 다시 봐 줘):\n${found}`;
+}
+const dcSameAsk = (xs) => `여러 프로젝트에 똑같이 적힌 규칙이 있어. 전역 규칙(~/.claude/CLAUDE.md) 한 곳으로 모으는 게 맞는지 규칙마다 먼저 판정해서 표로 보여 줘. 아직 고치지 마. 프레임워크나 설치 도구가 넣은 파일이면 고쳐도 되돌아가니 그대로 두자고 해 줘. 내가 확인하면 전역 규칙에 한 번만 적고 나머지에서는 빼 줘.\n\n${xs.map((x) => `- ${x.text}\n${x.at.map((p) => `  ${p.path} ${p.line}번째 줄`).join('\n')}`).join('\n')}`;
 const dcLinkAsk = (d) => `${d.path} 문서를 Claude Code가 저절로 읽지 않고 있어. 이 문서를 "${DC_ROLE[d.pick][0]}"(${DC_ROLE[d.pick][1]})로 쓰려고 해. 내용이 그 역할에 맞는지 먼저 보고, 규칙 문서에서 @로 이어 읽게 할지 .claude/rules로 옮길지 까닭과 함께 보여 준 뒤, 내가 확인하면 바꿔 줘.`;
 const dcBackAsk = (x) => `정리하기 전으로 되돌려 줘. 사본 ${x.copy} 의 내용을 ${x.path} 에 그대로 넣으면 돼. 지금 내용과 무엇이 다른지 먼저 보여 줘.`;
 const dcLostAsk = (x) => `${x.path} 문서를 정리하면서 사라진 것 같은 규칙이 있어. 다른 문서에 있는지 먼저 찾아보고, 없으면 어느 문서에 다시 넣는 게 맞는지 보여 준 뒤 내가 확인하면 넣어 줘.\n\n${x.lost.map((l) => `- ${l.text}`).join('\n')}`;
@@ -52,9 +68,9 @@ function dcCard(d, i) {
   const table = (xs) => `<table class="dct"><thead><tr><th>판정</th><th>내용</th><th>제안</th></tr></thead><tbody>${rows(xs)}</tbody></table>`;
   const long = d.long ? `<p class="small">${DC_RULES.includes(d.role) ? `상한 ${nf(DC.limit)}자를 넘습니다. ` : '500줄을 넘습니다. '}길이보다 먼저, 이 문서에 맞는 내용인지 보세요.</p>` : '';
   const pick = d.role === 'loose' ? `<p class="small">Claude Code가 저절로 읽지 않습니다. 어떤 문서인지 정해 주세요.</p><p class="row">${['global', 'project', 'task', 'note'].map((r) => `<button class="btn g" data-dc="role" data-r="${r}"${d.pick === r ? ' aria-pressed="true"' : ''}>${DC_ROLE[r][0]}</button>`).join('')}</p>` : '';
-  const btn = !dcNeed(d) ? '' : d.role !== 'loose' ? '<button class="btn" data-dc="tidy">Claude Code로 정리</button>' : d.pick ? '<button class="btn" data-dc="link">Claude Code로 연결</button>' : '';
+  const btn = d.skip || !dcNeed(d) ? '' : d.role !== 'loose' ? '<button class="btn" data-dc="tidy">Claude Code로 정리</button>' : d.pick ? '<button class="btn" data-dc="link">Claude Code로 연결</button>' : '';
   return `<article class="rp dc" data-i="${i}"><h3>${esc(dcName(d))}<span class="tagk ${d.role === 'loose' ? 'bad' : 'good'}">${name}</span></h3><p class="muted small">${esc(dcAt(d))}에 적용 · ${dcSize(d)} · ${esc(tilde(d.path))}</p>${d.role === 'loose' ? '' : `<p class="small">있어야 할 것: ${what}</p>`}${pick}${long}`
-    + `${d.bad.length ? table(d.bad.slice(0, DC_FEW)) : ''}${d.bad.length > DC_FEW ? `<details><summary>나머지 ${nf(d.bad.length - DC_FEW)}줄 보기</summary>${table(d.bad.slice(DC_FEW))}</details>` : ''}<div class="row">${btn}<button class="btn g" data-dc="open">문서 열기</button></div></article>`;
+    + `${d.bad.length ? table(d.bad.slice(0, DC_FEW)) : ''}${d.bad.length > DC_FEW ? `<details><summary>나머지 ${nf(d.bad.length - DC_FEW)}줄 보기</summary>${table(d.bad.slice(DC_FEW))}</details>` : ''}<div class="row">${btn}<button class="btn g" data-dc="open">문서 열기</button>${dcNeed(d) ? '<button class="btn g" data-dc="skip">목록에서 빼기</button>' : ''}</div></article>`;
 }
 function dcDone() {      // 정리한 결과: 줄어든 양과 사라진 것 같은 규칙
   const x = DC && DC.done;
@@ -70,28 +86,49 @@ function dcPlace() {
     + `<div class="row">${!on ? '<button class="btn" data-dp="on">켜기</button>' : `${dcPlaceWired() ? '' : '<button class="btn" data-dp="hook">Claude Code로 마저 걸기</button>'}<button class="btn g" data-dp="0">끄기</button>`}</div></article>`;
 }
 let DC_LIMIT = 1000;      // 켜기 전에 골라 둔 상한
+function dcGroupCard(g) {      // 저장소 하나(또는 전역)에서 정리할 문서 묶음
+  const work = g.docs.filter(([d]) => d.role !== 'loose');
+  const loose = g.docs.length - work.length;
+  const kinds = ['global', 'project', 'task', 'skill', 'agent', 'command', 'hook'].map((r) => [r, work.filter(([d]) => d.role === r)]).filter((x) => x[1].length);
+  const sum = kinds.map(([r, xs]) => `${DC_ROLE[r][0]} ${nf(xs.length)}개에서 ${nf(xs.reduce((n, [d]) => n + d.bad.length, 0))}줄`).concat(loose ? `읽히지 않는 문서 ${nf(loose)}개` : []).join(' · ');
+  return `<article class="rp dcg" data-g="${esc(g.key)}"><h3>${esc(g.name)}${dcKinds(work.map(([d]) => d)).map(([k, n]) => `<span class="tagk ${k === '이력' ? 'some' : 'use'}">${k} ${nf(n)}줄</span>`).join('')}</h3><p class="small">${sum}</p>`
+    + `${work.length ? '<div class="row"><button class="btn" data-dg="tidy">Claude Code로 정리</button></div>' : ''}<details${g.docs.length === 1 || !work.length ? ' open' : ''}><summary>문서 ${nf(g.docs.length)}개 보기</summary>${g.docs.map(([d, i]) => dcCard(d, i)).join('')}</details></article>`;
+}
+function dcSameCard(xs) {
+  return `<article class="rp dcs"><h3>여러 프로젝트에 겹친 규칙<span class="tagk use">${nf(xs.length)}줄</span></h3><p class="small">모든 프로젝트에서 지킬 것이면 전역 규칙 한 곳에만 두면 됩니다. 도구가 넣은 파일이라면 그대로 두고 목록에서 빼세요.</p>`
+    + `<table class="dct"><thead><tr><th>내용</th><th>있는 곳</th></tr></thead><tbody>${xs.map((x) => `<tr><td class="w">${esc(x.text.replace(/\*\*/g, ''))}</td><td>${esc(x.more)}</td></tr>`).join('')}</tbody></table><div class="row"><button class="btn" data-dg="same">Claude Code로 모으기</button><button class="btn g" data-dg="sameskip">목록에서 빼기</button></div></article>`;
+}
 function renderDocs() {
-  const todo = dcTodo();
+  const n = dcCount();
   $('#dc-top').innerHTML = !DC ? '<div class="note">아직 본 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 봅니다. 사용량은 들지 않습니다.</div>'
-    : `<div class="kh ${todo.length ? 'warn' : 'good'}"><b>${todo.length ? `문서 ${nf(DC.docs.length)}개 중 ${nf(todo.length)}개를 확인하세요` : `문서 ${nf(DC.docs.length)}개에서 자리가 맞지 않는 내용을 찾지 못했습니다`}</b><span>앱은 이력, 겹친 규칙처럼 분명한 것만 찾습니다. 뜻을 봐야 하는 판정은 정리할 때 Claude가 합니다.</span></div>`;
+    : `<div class="kh ${n ? 'warn' : 'good'}"><b>${n ? `정리할 곳이 ${nf(n)}가지 있습니다` : `문서 ${nf(DC.docs.length)}개에서 자리가 맞지 않는 내용을 찾지 못했습니다`}</b><span>${n ? `문서 ${nf(DC.docs.length)}개를 봤습니다. ` : ''}앱은 이력, 겹친 규칙처럼 분명한 것만 찾습니다. 뜻을 봐야 하는 판정은 정리할 때 Claude가 합니다.</span></div>`;
   $('#dc-place').innerHTML = dcPlace();
   $('#dc-done-box').hidden = !(DC && DC.done);
   $('#dc-done').innerHTML = dcDone();
   const all = DC ? DC.docs.map((d, i) => [d, i]) : [];
   const card = ([d, i]) => dcCard(d, i);
-  const rest = all.filter(([d]) => !dcNeed(d));
-  $('#dc-list').innerHTML = all.filter(([d]) => dcNeed(d)).map(card).join('') + (rest.length ? `<details class="krest"><summary>확인할 것이 없는 문서 ${nf(rest.length)}개</summary>${rest.map(card).join('')}</details>` : '');
+  const fold = (t, xs) => (xs.length ? `<details class="krest"><summary>${t} ${nf(xs.length)}개</summary>${xs.join('')}</details>` : '');
+  const long = dcLong();
+  const out = all.filter(([d]) => d.skip).map(([d, i]) => `<p class="row dc" data-i="${i}"><span>${esc(dcName(d))} <span class="muted small">${esc(tilde(d.path))}</span></span><button class="btn g" data-dc="unskip">되돌리기</button></p>`)
+    .concat(DC ? DC.same.filter((x) => x.skip).map((x) => `<p class="row"><span>${esc(x.text)} <span class="muted small">겹친 규칙</span></span><button class="btn g" data-dg="unskip" data-k="${esc(x.key)}">되돌리기</button></p>`) : []);
+  $('#dc-list').innerHTML = dcGroups().map(dcGroupCard).join('') + (dcSame().length ? dcSameCard(dcSame()) : '')
+    + (long.length ? `<h3 class="ks">긴 문서</h3><p class="muted small">자리가 맞지 않는 내용은 찾지 못했고, 길기만 한 문서입니다. 위의 것을 먼저 정리하세요.</p><details class="krest dcl"><summary>${esc(long.slice(0, 3).map(([d]) => `${dcAt(d)} ${dcName(d)}`).join(', '))}${long.length > 3 ? ` 외 ${nf(long.length - 3)}개` : ''}</summary>${long.map(card).join('')}</details>` : '')
+    + fold('확인할 것이 없는 문서', all.filter(([d]) => !d.skip && !dcNeed(d)).map(card)) + fold('목록에서 뺀 것', out);
 }
-function dcTask() {      // 홈의 추천 작업에 넣을 것 하나
+function dcPlaceTask() {      // 쌓인 것을 치우기 전에 더 쌓이는 것부터 막는다
+  if (!KP || !KP.place) return null;
   const more = [['자세히', () => go('docs')]];
-  if (dcPlaceOn() && !dcPlaceWired()) return { k: 'dcplace', t: '저장 위치 확인을 마저 켤까요?', why: '켜기는 했지만 Claude Code 설정에 아직 걸리지 않아 동작하지 않습니다.', act: ['Claude Code로 마저 걸기', kpOpenHook], more };
+  if (!dcPlaceOn()) return { k: 'dcplaceoff', t: '“기억해줘”라고 할 때 저장할 곳부터 정하게 할까요?', why: '전역인지 프로젝트인지, 규칙인지 별도 문서인지 Claude가 먼저 정합니다. 규칙 문서에 이력이 쌓이는 것도 막습니다.', act: ['켜기', () => dcPlaceSet(DC_LIMIT), true], more };
+  return dcPlaceWired() ? null : { k: 'dcplace', t: '저장 위치 확인을 마저 켤까요?', why: '켜기는 했지만 Claude Code 설정에 아직 걸리지 않아 동작하지 않습니다.', act: ['Claude Code로 마저 걸기', kpOpenHook], more };
+}
+function dcTask() {      // 홈의 추천 작업에 넣을 정리 하나
   if (!DC) return null;
   const lost = DC.done ? DC.done.docs.find((x) => x.lost.length) : null;
   if (lost) return { k: `dclost|${DC.done.at}`, t: '정리하면서 사라진 것 같은 규칙이 있습니다', why: `${lost.path.split('/').pop()}에서 ${nf(lost.lost.length)}줄을 다른 문서에서 찾지 못했습니다.`, act: ['확인하기', () => go('docs')], more: [] };
-  const d = DC.docs.filter((x) => x.role !== 'hook' && x.bad.length).sort((a, b) => DC_RULES.includes(b.role) - DC_RULES.includes(a.role) || b.bad.length - a.bad.length)[0];
-  if (!d) return null;
-  const n = Object.keys(DC_WHY).map((w) => [DC_WHY[w][0], d.bad.filter((b) => b.why === w).length]).filter((x) => x[1]).map((x) => `${x[0]} ${nf(x[1])}줄`).join(', ');
-  return { k: `dc|${d.path}`, t: `${d.dir ? `${dcAt(d)}의 ` : '전역 '}${dcName(d)}를 정리할까요?`, why: `자리가 맞지 않는 내용이 있습니다: ${n}. 내용마다 어디에 둘지 먼저 보여 주고, 확인한 뒤 옮깁니다.`, act: ['Claude Code로 정리', () => dcTidy(d), true], more };
+  const g = dcGroups().find((x) => x.docs.some(([d]) => !['hook', 'loose'].includes(d.role) && d.bad.length));
+  if (!g) return null;
+  const docs = g.docs.map(([d]) => d).filter((d) => d.role !== 'loose');
+  return { k: `dc|${g.key}`, t: `${g.key ? `${g.name}의 ` : '전역 '}${docs.length === 1 ? dcName(docs[0]) : `문서 ${nf(docs.length)}개`}를 정리할까요?`, why: `자리가 맞지 않는 내용이 있습니다: ${dcKinds(docs).map(([k, n]) => `${k} ${nf(n)}줄`).join(', ')}. 내용마다 어디에 둘지 먼저 보여 주고, 확인한 뒤 옮깁니다.`, act: ['Claude Code로 정리', () => dcTidyGroup(g), true], more: [['자세히', () => go('docs')]] };
 }
 async function dcCall(op, arg) {
   lockBtns(true);
@@ -109,12 +146,34 @@ async function dcTidy(d) {      // 사본을 남긴 뒤에만 연다
   if (!r.ok) { dcSay(kpFail(r)); return; }
   await clOpen({ text: dcAsk(DC.docs.find((x) => x.path === d.path) || d), cwd: d.dir || S.home, went: () => { dcSent = true; } });
 }
+async function dcTidyGroup(g) {
+  const first = g.docs.map(([d]) => d).find((d) => d.role !== 'loose');
+  const r = await dcCall('snap', first.path);      // 같은 저장소의 문서를 함께 남긴다
+  if (!r.ok) { dcSay(kpFail(r)); return; }
+  const now = dcGroups().find((x) => x.key === g.key) || g;
+  const dirs = [...new Set(now.docs.map(([d]) => d.dir))];
+  await clOpen({ text: dcGroupAsk(now), cwd: dirs.length === 1 ? dirs[0] || S.home : now.key || S.home, went: () => { dcSent = true; } });
+}
+async function dcSkip(op, keys, name) {
+  const r = await dcCall(op, keys);
+  dcSay(!r.ok ? kpFail(r) : op === 'skip' ? `${name} 목록에서 뺐습니다. 맨 아래 “목록에서 뺀 것”에서 되돌릴 수 있습니다.` : '목록에 되돌렸습니다.');
+}
+async function dcGroupClick(b) {
+  const op = b.dataset.dg;
+  if (op === 'tidy') await dcTidyGroup(dcGroups().find((g) => g.key === b.closest('.dcg').dataset.g));
+  if (op === 'same') await clOpen({ text: dcSameAsk(dcSame()), cwd: S.home });
+  if (op === 'sameskip') await dcSkip('skip', dcSame().map((x) => x.key), '겹친 규칙을');
+  if (op === 'unskip') await dcSkip('unskip', [b.dataset.k]);
+}
 async function dcClick(e) {
+  const gb = e.target.closest('[data-dg]');
+  if (gb) { await dcGroupClick(gb); return; }
   const b = e.target.closest('[data-dc]');
   if (!b) return;
   const d = DC.docs[+b.closest('.dc').dataset.i];
   const op = b.dataset.dc;
   if (op === 'open') { const x = await window.api.openPath(d.path); if (!x.ok) dcSay(`문서를 열지 못했습니다: ${x.error || ''}`); return; }
+  if (op === 'skip' || op === 'unskip') { await dcSkip(op, [d.path], `${dcName(d)} 문서를`); return; }
   if (op === 'tidy') { await dcTidy(d); return; }
   if (op === 'link') { await clOpen({ text: dcLinkAsk(d), cwd: d.dir || S.home, went: () => { dcSent = true; } }); return; }
   const r = await dcCall('role', [d.path, b.dataset.r]);
@@ -133,7 +192,10 @@ async function dcPlaceClick(e) {
   const v = b.dataset.dp;
   if (v === 'hook') { await kpOpenHook(); return; }
   if (+v && !dcPlaceOn()) { DC_LIMIT = +v; renderDocs(); return; }      // 켜기 전에는 고르기만 한다
-  const r = await kpCall('place', v === 'on' ? DC_LIMIT : +v, '');
+  await dcPlaceSet(v === 'on' ? DC_LIMIT : +v);
+}
+async function dcPlaceSet(n) {
+  const r = await kpCall('place', n, '');
   if (!r.ok) { dcSay(kpFail(r)); return; }
   await dcCall('refresh');
   if (!dcPlaceOn()) { dcSay('저장 위치 확인을 껐습니다.'); return; }

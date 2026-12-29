@@ -62,7 +62,7 @@ function drawNav() {
   const rp = rpOpen().length + kpBad().filter((r) => r.can && !(r.on && kpWired(r))).length;
   $('#nav-rp').hidden = !rp;
   $('#nav-rp').textContent = nf(rp);
-  const dc = dcTodo().length;
+  const dc = dcCount();
   $('#nav-dc').hidden = !dc;
   $('#nav-dc').textContent = nf(dc);
   const h = ignoredIds().length;
@@ -305,6 +305,8 @@ function homeTasks() {
   const isRed = (x) => x.id !== undefined && S.plan.rows.some((r) => r.id === x.id && r.g === 0);
   const hot = v.tasks.filter((x) => x.open || isRed(x) || (x.id === undefined && !x.dg));
   hot.forEach((x) => (x.id !== undefined ? fromRow(x) : x.open ? add(`file|${x.open}`, x.t, x.why, ['파일 열기', () => openFile(x.open)]) : add('unread', x.t, x.why, rescan)));
+  const pt = dcPlaceTask();
+  if (pt) out.push(pt);
   const kt = kpTask();
   if (kt) out.push(kt);
   const dt = dcTask();

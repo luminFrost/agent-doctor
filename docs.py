@@ -29,6 +29,7 @@ RULES = ('global', 'project', 'task')      # 규칙 문서: 상한을 두는 것
 PICKS = ('global', 'project', 'task', 'note')      # 읽히지 않는 문서에 사용자가 정할 수 있는 역할
 HOOK_EXT = ('.py', '.sh', '.js', '.mjs', '.cjs', '.ts')
 RULE_NAME = re.compile(r'claude|agents|rules?(?:[-_.]|$)|규칙', re.I)
+MARK = re.compile(r'^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?')
 IMPORT = re.compile(r'(?:^|(?<=\s))@((?:[^\s`\\]|\\ )+)')
 
 
@@ -119,20 +120,52 @@ def lines_of(x):
     return text_lines(read(x['path']))
 
 
+def plain(t):
+    """코드·주석·머리말을 지운 줄. 줄 번호는 그대로"""
+    blank = lambda m: re.sub(r'[^\n]', '', m.group(0))
+    return re.sub(r'<!--.*?(?:-->|\Z)|^[ \t]*```.*?(?:^[ \t]*```|\Z)', blank, re.sub(r'\A---\n.*?\n---(?=\n|\Z)', blank, t, flags=re.S), flags=re.S | re.M).split('\n')
+
+
 def text_lines(t):
     """제목·코드·주석·머리말을 뺀 모든 줄(목록이 아닌 글도)"""
-    blank = lambda m: re.sub(r'[^\n]', '', m.group(0))
-    t = re.sub(r'<!--.*?(?:-->|\Z)|^[ \t]*```.*?(?:^[ \t]*```|\Z)', blank, re.sub(r'\A---\n.*?\n---(?=\n|\Z)', blank, t, flags=re.S), flags=re.S | re.M)
     out = []
-    for n, line in enumerate(t.split('\n'), 1):
-        s = re.sub(r'^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?', '', line).strip()
+    for n, line in enumerate(plain(t), 1):
+        s = MARK.sub('', line).strip()
         if len(re.sub(r'\W', '', s)) >= 6 and not s.startswith(('#', '|', '@')):
             out.append((n, R.one_line(R.mask(s), 4 * R.RULE_MAX)))
     return out
 
 
-def judge(docs):
-    """역할에 맞지 않는 줄: hist 이력 · both 전역에도 있음 · down 한 프로젝트 이야기 · up 여러 프로젝트에 같은 규칙"""
+def sentences(lines, n):
+    """n번째 줄이 든 문장들 [(몇 번째 문장, 글)]. 여러 줄로 나뉜 글은 잇고, 괄호 속에서는 끊지 않는다"""
+    stop = lambda s: not s or s.startswith(('#', '|', '@'))
+    body = lambda i: re.sub(r'^\s*(?:>\s*)*', '', lines[i]).strip()
+    item = lambda i: re.match(r'(?:[-*+]|\d+[.)])\s', body(i))
+    a = b = n - 1
+    while a > 0 and not item(a) and not stop(body(a - 1)):
+        a -= 1
+    while b + 1 < len(lines) and not stop(body(b + 1)) and not item(b + 1):
+        b += 1
+    text, spot = '', (0, 0)
+    for i in range(a, b + 1):
+        s = MARK.sub('', lines[i]).strip()
+        text += ' ' * bool(text)
+        if i == n - 1:
+            spot = (len(text), len(text) + len(s))
+        text += s
+    out, at = [], 0
+    for e in [m.end() for m in re.finditer(r'[.!?]["\'”’]*\**\s+', text)] + [len(text)]:
+        s = text[at:e]
+        if e < len(text) and s.count('(') > s.count(')'):
+            continue
+        if at < spot[1] and e > spot[0]:
+            out.append(((a, at), s.strip()))
+        at = e
+    return out
+
+
+def judge(docs, skip=()):
+    """(문서마다 역할에 맞지 않는 줄, 여러 프로젝트에 같은 규칙). hist 이력 · both 전역에도 있음 · down 한 프로젝트 이야기"""
     rows = [(x, n, t, R.norm(t)) for x in docs for n, t in lines_of(x)]
     top = {k for x, _, _, k in rows if x['role'] == 'global' and len(k) >= R.NEAR_MIN}
     repos, names = {}, {}
@@ -142,13 +175,24 @@ def judge(docs):
             names[p] = os.path.basename(p)
     where = defaultdict(set)
     for x, _, t, k in rows:
-        if x['role'] == 'project' and len(k) >= R.NEAR_MIN and '`' not in t:
+        if x['role'] == 'project' and x['path'] not in skip and len(k) >= R.NEAR_MIN and '`' not in t:
             where[k].add(repos[x['dir']])
-    bad = defaultdict(list)
+    bad, same, seen, raw = defaultdict(list), {}, set(), {}
     for x, n, t, k in rows:
         why, more = None, ''
+        if x['path'] in skip:
+            continue
         if U.is_history(t):
             why = 'hist'
+            if x['role'] != 'hook':      # 줄이 문장 가운데서 끊겼으면 문장으로 보이고, 같은 문장은 한 번만
+                if x['path'] not in raw:
+                    raw[x['path']] = plain(read(x['path']))
+                got = [s for s in sentences(raw[x['path']], n) if U.is_history(s[1])]
+                if got:
+                    if all((x['path'], s[0]) in seen for s in got):
+                        continue
+                    seen.update((x['path'], s[0]) for s in got)
+                    t = R.mask(' '.join(s[1] for s in got))
         elif x['role'] == 'global':
             hit = next((nm for p, nm in sorted(names.items()) if p in t or p.replace(os.path.expanduser('~'), '~', 1) in t or len(nm) >= 4 and re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(nm), t)), None)
             why, more = ('down', hit) if hit else (None, '')
@@ -156,22 +200,23 @@ def judge(docs):
             if k in top:
                 why = 'both'
             elif len(where.get(k, ())) > 1:
-                why, more = 'up', ', '.join(sorted(os.path.basename(p) for p in where[k]))
+                key = 'same|' + hashlib.sha1(k.encode()).hexdigest()[:10]
+                same.setdefault(key, dict(key=key, text=R.one_line(t, R.RULE_MAX), more=', '.join(sorted(os.path.basename(p) for p in where[k])), at=[], skip=key in skip))['at'].append(dict(path=x['path'], line=n))
         if why:
-            bad[x['path']].append(dict(why=why, line=n, text=R.one_line(t, R.RULE_MAX), more=more))
-    return bad
+            bad[x['path']].append(dict(why=why, line=n, text=R.one_line(t, 2 * R.RULE_MAX), more=more))
+    return bad, list(same.values())
 
 
 def view(store, config, cwds, limit, now):
     docs = find_docs(config, cwds, store['roles'])
-    bad, out = judge(docs), []
+    (bad, same), out = judge(docs, store['skip']), []
     for x in docs:
         t = read(x['path'])
         n, ch = t.count('\n') + (not t.endswith('\n') and bool(t)), len(t)
-        out.append(dict(x, lines=n, chars=ch, long=ch > limit if x['role'] in RULES else n > SKILL_LINES, bad=bad.get(x['path'], [])))
+        out.append(dict(x, lines=n, chars=ch, long=ch > limit if x['role'] in RULES else n > SKILL_LINES, bad=bad.get(x['path'], []), repo=x['dir'] and repo(x['dir']), skip=x['path'] in store['skip']))
     order = {k: i for i, k in enumerate(('global', 'project', 'task', 'loose', 'skill', 'agent', 'command', 'hook'))}
     out.sort(key=lambda x: (order[x['role']], -len(x['bad']), -x['chars'], x['path']))
-    return dict(made=now, limit=limit, docs=out, done=compare(store['snap'], config, cwds) if store['snap'] else None)
+    return dict(made=now, limit=limit, docs=out, same=same, done=compare(store['snap'], config, cwds) if store['snap'] else None)
 
 
 # ---------- 사본과 견주기
@@ -183,16 +228,17 @@ def snap(folder, docs, path, now):
     to = os.path.join(folder, re.sub(r'\D', '', now)[:14])
     os.makedirs(to, mode=0o700, exist_ok=True)
     os.chmod(folder, 0o700)
-    files = []
+    files, home = [], x['dir'] and repo(x['dir'])
+    dirs = sorted({y['dir'] for y in docs if home and y['dir'] and repo(y['dir']) == home})
     for y in docs:
-        if y['role'] != 'hook' and y['dir'] in (None, x['dir']):
+        if y['role'] != 'hook' and y['dir'] in (None, *dirs):
             c = os.path.join(to, hashlib.sha1(y['path'].encode()).hexdigest()[:10] + '.md')
             shutil.copyfile(y['path'], c)
             os.chmod(c, 0o600)
             files.append(dict(path=y['path'], copy=c, role=y['role']))
     for old in sorted(d for d in os.listdir(folder) if re.fullmatch(r'\d{14}', d))[:-COPIES]:
         shutil.rmtree(os.path.join(folder, old))
-    return dict(at=now, path=path, dir=x['dir'], files=files)
+    return dict(at=now, path=path, dirs=dirs, files=files)
 
 
 def md_under(d):
@@ -213,7 +259,8 @@ def compare(s, config, cwds):
     changed = [f for f in had if read(f['copy']) != read(f['path'])]
     if not changed:
         return None
-    paths = [f['path'] for f in had] + [x['path'] for x in find_docs(config, cwds) if x['dir'] in (None, s['dir'])] + (list(md_under(s['dir'])) if s['dir'] else [])
+    dirs = s.get('dirs') or [d for d in [s.get('dir')] if d]
+    paths = [f['path'] for f in had] + [x['path'] for x in find_docs(config, cwds) if not dirs or x['dir'] in (None, *dirs)] + [p for d in dirs for p in md_under(d)]      # 전역 규칙은 어느 프로젝트로든 옮길 수 있다
     whole, rows = {}, []
     for p in dict.fromkeys(paths):
         whole[p] = R.norm(read(p))
@@ -244,7 +291,7 @@ def load(path):
     if s.get('format') != FORMAT:
         s = {}
     sn = s.get('snap')
-    return dict(format=FORMAT, roles={k: v for k, v in (s.get('roles') or {}).items() if v in PICKS}, snap=sn if isinstance(sn, dict) and isinstance(sn.get('files'), list) else None)
+    return dict(format=FORMAT, roles={k: v for k, v in (s.get('roles') or {}).items() if v in PICKS}, skip=[x for x in s.get('skip') or [] if isinstance(x, str)], snap=sn if isinstance(sn, dict) and isinstance(sn.get('files'), list) else None)
 
 
 def save(path, s):
@@ -263,6 +310,8 @@ def main(argv=None):
     ap.add_argument('--limit', type=int, default=U.LIMIT, help='규칙 문서 하나의 글자 상한')
     ap.add_argument('--snap', help='이 문서를 정리하기 전에 사본을 남긴다')
     ap.add_argument('--role', nargs=2, metavar=('문서', '역할'), help='읽히지 않는 문서의 역할을 정한다')
+    ap.add_argument('--skip', action='append', default=[], help='이 문서나 겹친 규칙을 목록에서 뺀다')
+    ap.add_argument('--unskip', action='append', default=[], help='뺀 것을 되돌린다')
     ap.add_argument('--done', action='store_true', help='정리 결과를 닫는다(사본은 남는다)')
     ap.add_argument('--until')
     ap.add_argument('--watch-stdin', action='store_true')
@@ -280,6 +329,11 @@ def main(argv=None):
         store['snap'] = None
     if a.snap:
         store['snap'] = snap(a.copies, find_docs(a.config, cwds), a.snap, now)
+    if a.skip:
+        v = view(store, a.config, cwds, a.limit, now)
+        if set(a.skip) - {x['path'] for x in v['docs']} - {x['key'] for x in v['same']}:
+            sys.exit('오류: 목록에 없는 것입니다')
+    store['skip'] = [x for x in dict.fromkeys(store['skip'] + a.skip) if x not in a.unskip]
     v = view(store, a.config, cwds, a.limit, now)
     save(a.store, store)
     print(json.dumps(v, ensure_ascii=False))
