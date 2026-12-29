@@ -136,6 +136,11 @@ def main():
     put(one + '/CLAUDE.md', '- %s\n' % spread)
     g = run2()['done']['docs'][0]
     ok('D30', '정리하면서 표에서 사라진 규칙도 찾음', [x['line'] for x in g['lost']] == [7] and '금요일' in g['lost'][0]['text'], g)
+    put(one + '/CLAUDE.md', '- 게시한 글의 `slug:` 값을 고치는 것은 금지다. 되돌릴 수 없다\n- 새 배포 열쇠를 저장소에 절대 올리지 않는다\n- 이 모임은 봄에 시작했고 사람이 셋이다\n')
+    run2('--snap', one + '/CLAUDE.md')
+    put(one + '/CLAUDE.md', '- 이미 게시한 글의 `slug:` 값을 바꾸지 말고 새 글을 만든다\n')
+    g = run2()['done']['docs'][0]['lost']
+    ok('D31', '찾지 못한 줄: 말을 바꾼 것 같으면 닮은 줄을 함께, 센 규칙과 설명을 가름', [(x['must'], bool(x['near'])) for x in g] == [(True, True), (True, False), (False, False)] and '새 글을' in g[0]['near']['text'] and g[0]['near']['path'] == one + '/CLAUDE.md', g)
     # ---------- 저장 위치 확인(막는 장치)
     kstore, guard = os.path.join(root, 'keep.json'), os.path.join(root, 'guard')
     keep = lambda *a: subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'keep.py'), '--config', cfg, '--store', kstore, '--guard', guard, '--quick', *a], capture_output=True, text=True)

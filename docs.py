@@ -4,7 +4,9 @@
 import argparse
 import glob
 import hashlib
+import heapq
 import json
+import math
 import os
 import re
 import shutil
@@ -31,6 +33,9 @@ PICKS = ('global', 'project', 'task', 'note')      # 읽히지 않는 문서에 
 HOOK_EXT = ('.py', '.sh', '.js', '.mjs', '.cjs', '.ts')
 RULE_NAME = re.compile(r'claude|agents|rules?(?:[-_.]|$)|규칙', re.I)
 MARK = re.compile(r'^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?')
+NEAR = 0.4             # 찾지 못한 줄의 낱말이 이만큼(드문 낱말일수록 무겁게) 든 줄은 말을 바꾼 것일 수 있다
+LOOK = 20              # 자세히 견줄 후보 줄 수
+MUST = re.compile(r'금지|말 것|않는다|않습니다|하지 마|마라|말고|반드시|절대|필수|꼭 |항상|언제나|먼저 묻|never|must|always|do not|don\'t', re.I)      # 사라지면 바로 알릴 센 규칙
 IMPORT = re.compile(r'(?:^|(?<=\s))@((?:[^\s`\\]|\\ )+)')
 
 
@@ -287,8 +292,32 @@ def md_under(d):
                 yield os.path.join(base, f)
 
 
+def finder(rows):
+    """줄들 [(문서, 글)] → 글과 닮은 후보 줄 [(글의 낱말이 든 몫, 문서, 글)]을 닮은 것부터 주는 함수. 짧게 줄인 줄도 놓치지 않게 양쪽 몫을 다 본다"""
+    bits = lambda t: {w[i:i + 2] for w in re.findall(r'[가-힣]+|[a-z0-9_]+', t.lower()) for i in range(max(1, len(w) - 1))}
+    have, at = [bits(t) for _, t in rows], defaultdict(list)
+    for i, bs in enumerate(have):
+        for b in bs:
+            at[b].append(i)
+    heavy = {b: math.log((len(rows) + 1) / len(x)) for b, x in at.items()}
+    rare = math.log(len(rows) + 1)
+    full = [sum(heavy[b] for b in bs) or 1 for bs in have]
+
+    def find(t):
+        want, got = bits(t), defaultdict(float)
+        for b in want:
+            for i in at.get(b, ()):
+                got[i] += heavy[b]
+        whole = sum(heavy.get(b, rare) for b in want) or 1
+        best = heapq.nlargest(LOOK, got, key=got.get)
+        part = {i: v / full[i] for i, v in got.items()}
+        best += heapq.nlargest(LOOK, part, key=part.get)
+        return [(got[i] / whole, *rows[i]) for i in dict.fromkeys(best)]
+    return find
+
+
 def compare(s, config, cwds):
-    """사본의 줄마다: 그대로(줄인 것 포함)·다른 문서로 옮김·이력(옮기지 않았어도 규칙이 아님)·사라짐. 바뀐 문서가 없으면 None"""
+    """사본의 줄마다: 그대로(줄인 것 포함)·다른 문서로 옮김·이력(옮기지 않았어도 규칙이 아님)·찾지 못함(near: 말을 바꾼 것 같은 줄, must: 센 규칙). 바뀐 문서가 없으면 None"""
     had = [f for f in s['files'] if os.path.isfile(f['copy'])]
     changed = [f for f in had if read(f['copy']) != read(f['path'])]
     if not changed:
@@ -300,14 +329,15 @@ def compare(s, config, cwds):
         whole[p] = R.norm(read(p))
         if p in {f['path'] for f in changed} or not any(f['path'] == p for f in had):
             rows += [(p, t) for _, t in text_lines(read(p), True)]
-    out = []
+    find, out = finder(rows), []
     for f in changed:
         got = dict(path=f['path'], copy=f['copy'], before=len(read(f['copy'])), after=len(read(f['path'])), kept=0, moved=0, hist=0, lost=[])
         for n, t in text_lines(read(f['copy']), True):
             k = R.norm(t)
             at = f['path'] if k in whole[f['path']] else next((p for p, w in whole.items() if k in w), None)
             if not at:
-                near = [(max(R.alike(k, R.norm(y)), R.shortened(y, t)), p == f['path'], p) for p, y in rows]
+                like = find(t)
+                near = [(max(R.alike(k, R.norm(y)), R.shortened(y, t)), p == f['path'], p) for _, p, y in like]
                 best = max((x for x in near if x[0] >= R.SHORT), default=None)
                 at = best and best[2]
             if at:
@@ -315,7 +345,8 @@ def compare(s, config, cwds):
             elif U.is_history(t):
                 got['hist'] += 1
             else:
-                got['lost'].append(dict(line=n, text=R.one_line(t, R.RULE_MAX)))
+                top = like[0] if like and like[0][0] >= NEAR else None
+                got['lost'].append(dict(line=n, text=R.one_line(t, R.RULE_MAX), must=bool(MUST.search(t)), near=top and dict(path=top[1], text=R.one_line(top[2], R.RULE_MAX))))
         out.append(got)
     return dict(at=s['at'], docs=out)
 
