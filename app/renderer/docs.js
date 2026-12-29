@@ -21,8 +21,8 @@ const DC_WHY = {          // 맞지 않는 까닭: [이름, 갈 곳]
 const DC_RULES = ['global', 'project', 'task'];
 const dcOk = (v) => !!v && Array.isArray(v.docs) && Array.isArray(v.same) && typeof v.limit === 'number';
 const dcRole = (d) => (d.role === 'loose' && d.pick ? d.pick : d.role);
-const dcBad = (d) => !d.skip && (d.role === 'loose' ? d.pick !== 'note' : !!d.bad.length);      // 내용이 먼저
-const dcNeed = (d) => dcBad(d) || (!d.skip && d.role !== 'loose' && d.long);
+const dcBad = (d) => !d.skip && !d.stale && (d.role === 'loose' ? d.pick !== 'note' : !!d.bad.length);      // 내용이 먼저
+const dcNeed = (d) => dcBad(d) || (!d.skip && !d.stale && d.role !== 'loose' && d.long);
 const dcName = (d) => { const p = d.path.split('/'); return p[p.length - 1] === 'SKILL.md' ? p.slice(-2).join('/') : p[p.length - 1]; };
 const dcAt = (d) => (d.dir ? d.dir.split('/').pop() : '모든 프로젝트');
 const dcSize = (d) => `${nf(d.lines)}줄, ${nf(d.chars)}자`;
@@ -33,6 +33,9 @@ function dcGroups() {      // 저장소마다 한 묶음. 규칙 문서에 맞�
   return [...m.values()].sort((a, b) => sum(b, (d) => DC_RULES.includes(d.role)) - sum(a, (d) => DC_RULES.includes(d.role)) || sum(b, () => 1) - sum(a, () => 1));
 }
 const dcSame = () => (DC ? DC.same.filter((x) => !x.skip) : []);
+const dcOld = () => (DC ? (DC.stale || []).filter((x) => !x.skip) : []);
+const dcPull = (x) => `git -C '${x.dir.replace(/'/g, "'\\''")}' pull --ff-only`;
+const dcSkill = (d) => (d.path.match(/^(.*\/skills\/([^/]+))\//) || []).slice(1);      // [skill 폴더, 이름]
 const dcLong = () => (DC ? DC.docs.map((d, i) => [d, i]).filter(([d]) => dcNeed(d) && !dcBad(d)) : []);
 const dcCount = () => dcGroups().length + (dcSame().length ? 1 : 0) + (dcLong().length ? 1 : 0);      // 메뉴의 숫자: 문서 수가 아니라 할 일 수
 const dcKinds = (docs) => Object.values(DC_WHY).map(([name], i) => [name, docs.reduce((n, d) => n + d.bad.filter((b) => b.why === Object.keys(DC_WHY)[i]).length, 0)]).filter((x) => x[1]);
@@ -98,6 +101,15 @@ function dcSameCard(xs) {
   return `<article class="rp dcs"><h3>여러 프로젝트에 겹친 규칙<span class="tagk use">${nf(xs.length)}줄</span></h3><p class="small">모든 프로젝트에서 지킬 것이면 전역 규칙 한 곳에만 두면 됩니다. 도구가 넣은 파일이라면 그대로 두고 목록에서 빼세요.</p>`
     + `<table class="dct"><thead><tr><th>내용</th><th>있는 곳</th></tr></thead><tbody>${xs.map((x) => `<tr><td class="w">${esc(x.text.replace(/\*\*/g, ''))}</td><td>${esc(x.more)}</td></tr>`).join('')}</tbody></table><div class="row"><button class="btn" data-dg="same">Claude Code로 모으기</button><button class="btn g" data-dg="sameskip">목록에서 빼기</button></div></article>`;
 }
+function dcOldCard(x) {      // 최신이 아닌 폴더: 정리보다 받는 것이 먼저
+  return `<article class="rp dco" data-k="${esc(x.key)}"><h3>${esc(x.dir.split('/').pop())}<span class="tagk some">오래된 폴더</span></h3><p>받아 온 기록보다 커밋 ${nf(x.behind)}번 뒤처져 있고, 그사이 규칙·skill 같은 문서 ${nf(x.docs)}개가 바뀌었습니다. 이 폴더에서는 Claude도 옛 내용을 읽습니다.</p><p class="muted small">받은 뒤 다시 검사하세요. 그때까지 바뀐 문서는 정리할 것으로 세지 않습니다. · ${esc(tilde(x.dir))}</p><div class="row"><button class="btn" data-dg="pull">받는 명령 복사</button><button class="btn g" data-dg="oldskip">목록에서 빼기</button></div></article>`;
+}
+function dcLongSets() {      // 긴 문서: 같은 skill의 파일은 한 묶음 [{ name, docs }]
+  const m = new Map();
+  dcLong().forEach((x) => { const k = dcSkill(x[0])[0] || x[0].path; m.set(k, [...(m.get(k) || []), x]); });
+  return [...m].map(([key, docs]) => ({ key, docs, name: `${dcAt(docs[0][0])} ${docs.length > 1 ? `${dcSkill(docs[0][0])[1]} skill(파일 ${nf(docs.length)}개)` : dcName(docs[0][0])}` }));
+}
+const dcSkillCard = (s) => `<article class="rp dck" data-k="${esc(s.key)}"><h3>${esc(dcSkill(s.docs[0][0])[1])} skill<span class="tagk use">파일 ${nf(s.docs.length)}개</span></h3><p class="small">500줄이 넘는 파일이 ${nf(s.docs.length)}개 있습니다. 받아서 쓰는 skill이라면 고치지 말고 목록에서 빼세요.</p><div class="row"><button class="btn g" data-dg="skillskip">목록에서 빼기</button></div><details><summary>파일 ${nf(s.docs.length)}개 보기</summary>${s.docs.map(([d, i]) => dcCard(d, i)).join('')}</details></article>`;
 function renderDocs() {
   const n = dcCount();
   $('#dc-top').innerHTML = !DC ? '<div class="note">아직 본 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 봅니다. 사용량은 들지 않습니다.</div>'
@@ -108,12 +120,13 @@ function renderDocs() {
   const all = DC ? DC.docs.map((d, i) => [d, i]) : [];
   const card = ([d, i]) => dcCard(d, i);
   const fold = (t, xs) => (xs.length ? `<details class="krest"><summary>${t} ${nf(xs.length)}개</summary>${xs.join('')}</details>` : '');
-  const long = dcLong();
+  const long = dcLongSets();
+  const back = (x, t, what) => `<p class="row"><span>${esc(t)} <span class="muted small">${what}</span></span><button class="btn g" data-dg="unskip" data-k="${esc(x.key)}">되돌리기</button></p>`;
   const out = all.filter(([d]) => d.skip).map(([d, i]) => `<p class="row dc" data-i="${i}"><span>${esc(dcName(d))} <span class="muted small">${esc(tilde(d.path))}</span></span><button class="btn g" data-dc="unskip">되돌리기</button></p>`)
-    .concat(DC ? DC.same.filter((x) => x.skip).map((x) => `<p class="row"><span>${esc(x.text)} <span class="muted small">겹친 규칙</span></span><button class="btn g" data-dg="unskip" data-k="${esc(x.key)}">되돌리기</button></p>`) : []);
-  $('#dc-list').innerHTML = dcGroups().map(dcGroupCard).join('') + (dcSame().length ? dcSameCard(dcSame()) : '')
-    + (long.length ? `<h3 class="ks">긴 문서</h3><p class="muted small">자리가 맞지 않는 내용은 찾지 못했고, 길기만 한 문서입니다. 위의 것을 먼저 정리하세요.</p><details class="krest dcl"><summary>${esc(long.slice(0, 3).map(([d]) => `${dcAt(d)} ${dcName(d)}`).join(', '))}${long.length > 3 ? ` 외 ${nf(long.length - 3)}개` : ''}</summary>${long.map(card).join('')}</details>` : '')
-    + fold('확인할 것이 없는 문서', all.filter(([d]) => !d.skip && !dcNeed(d)).map(card)) + fold('목록에서 뺀 것', out);
+    .concat(DC ? DC.same.filter((x) => x.skip).map((x) => back(x, x.text, '겹친 규칙')).concat((DC.stale || []).filter((x) => x.skip).map((x) => back(x, tilde(x.dir), '오래된 폴더'))) : []);
+  $('#dc-list').innerHTML = dcOld().map(dcOldCard).join('') + dcGroups().map(dcGroupCard).join('') + (dcSame().length ? dcSameCard(dcSame()) : '')
+    + (long.length ? `<h3 class="ks">긴 문서</h3><p class="muted small">자리가 맞지 않는 내용은 찾지 못했고, 길기만 한 문서입니다. 위의 것을 먼저 정리하세요.</p><details class="krest dcl"><summary>${esc(long.slice(0, 3).map((s) => s.name).join(', '))}${long.length > 3 ? ` 외 ${nf(long.length - 3)}개` : ''}</summary>${long.map((s) => (s.docs.length > 1 ? dcSkillCard(s) : card(s.docs[0]))).join('')}</details>` : '')
+    + fold('확인할 것이 없는 문서', all.filter(([d]) => !d.skip && !d.stale && !dcNeed(d)).map(card)) + fold('목록에서 뺀 것', out);
 }
 function dcPlaceTask() {      // 쌓인 것을 치우기 전에 더 쌓이는 것부터 막는다
   if (!KP || !KP.place) return null;
@@ -164,6 +177,10 @@ async function dcGroupClick(b) {
   if (op === 'same') await clOpen({ text: dcSameAsk(dcSame()), cwd: S.home });
   if (op === 'sameskip') await dcSkip('skip', dcSame().map((x) => x.key), '겹친 규칙을');
   if (op === 'unskip') await dcSkip('unskip', [b.dataset.k]);
+  const old = op === 'pull' || op === 'oldskip' ? dcOld().find((x) => x.key === b.closest('.dco').dataset.k) : null;
+  if (op === 'pull') dcSay(await window.api.copy(dcPull(old)).catch(() => false) ? '복사했습니다. 터미널에 붙여 넣으세요. 받은 뒤 다시 검사하면 새 내용으로 봅니다.' : COPY_FAIL);
+  if (op === 'oldskip') await dcSkip('skip', [old.key], '오래된 폴더를');
+  if (op === 'skillskip') { const s = dcLongSets().find((x) => x.key === b.closest('.dck').dataset.k); await dcSkip('skip', s.docs.map(([d]) => d.path), `${dcSkill(s.docs[0][0])[1]} skill을`); }
 }
 async function dcClick(e) {
   const gb = e.target.closest('[data-dg]');

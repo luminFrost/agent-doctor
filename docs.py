@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 from collections import defaultdict
@@ -126,13 +127,39 @@ def plain(t):
     return re.sub(r'<!--.*?(?:-->|\Z)|^[ \t]*```.*?(?:^[ \t]*```|\Z)', blank, re.sub(r'\A---\n.*?\n---(?=\n|\Z)', blank, t, flags=re.S), flags=re.S | re.M).split('\n')
 
 
-def text_lines(t):
-    """제목·코드·주석·머리말을 뺀 모든 줄(목록이 아닌 글도)"""
+def text_lines(t, table=False):
+    """제목·코드·주석·머리말을 뺀 모든 줄(목록이 아닌 글도). table: 표의 줄도"""
     out = []
     for n, line in enumerate(plain(t), 1):
         s = MARK.sub('', line).strip()
-        if len(re.sub(r'\W', '', s)) >= 6 and not s.startswith(('#', '|', '@')):
+        if len(re.sub(r'\W', '', s)) >= 6 and not s.startswith(('#', '@') if table else ('#', '|', '@')):
             out.append((n, R.one_line(R.mask(s), 4 * R.RULE_MAX)))
+    return out
+
+
+def side_lines(lines):
+    """표와 제목에 든 이력 (번호, 글). 표는 이력이 든 칸만"""
+    for n, line in enumerate(lines, 1):
+        s = re.sub(r'^\s*(?:>\s*)*', '', line).strip()
+        if s.startswith(('|', '#')) and U.is_history(s):
+            yield n, R.mask(' · '.join(c for c in U.cells(s) if U.is_history(c)) if s[0] == '|' else s.lstrip('# '))
+
+
+def behind(docs):
+    """받아 온 기록(git)보다 뒤처진 폴더 가운데, 새 커밋에서 규칙·skill 같은 문서가 바뀐 곳 [(폴더, 커밋 수, 문서들)]. 인터넷에 묻지 않는다"""
+    env = dict(os.environ, GIT_NO_LAZY_FETCH='1', GIT_OPTIONAL_LOCKS='0')
+    out = []
+    for d in sorted({x['dir'] for x in docs if x['dir']}):
+        def git(*a):
+            return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True, timeout=U.GIT_WAIT, env=env, check=True).stdout
+        try:
+            n = int(git('rev-list', '--count', 'HEAD..@{u}'))
+            new = {os.path.join(d, p) for p in git('diff', '--name-only', '--no-ext-diff', '-z', '--relative', 'HEAD...@{u}').split('\0') if p} if n else set()
+        except (OSError, ValueError, subprocess.SubprocessError):      # git이 아니거나 이어진 곳이 없다
+            continue
+        old = [x['path'] for x in docs if x['dir'] == d and x['path'] in new]
+        if old:
+            out.append((d, n, old))
     return out
 
 
@@ -204,19 +231,26 @@ def judge(docs, skip=()):
                 same.setdefault(key, dict(key=key, text=R.one_line(t, R.RULE_MAX), more=', '.join(sorted(os.path.basename(p) for p in where[k])), at=[], skip=key in skip))['at'].append(dict(path=x['path'], line=n))
         if why:
             bad[x['path']].append(dict(why=why, line=n, text=R.one_line(t, 2 * R.RULE_MAX), more=more))
+    for x in docs:
+        if x['role'] != 'hook' and x['path'] not in skip:
+            got = [dict(why='hist', line=n, text=R.one_line(t, 2 * R.RULE_MAX), more='') for n, t in side_lines(raw.get(x['path']) or plain(read(x['path'])))]
+            if got:
+                bad[x['path']] = sorted(bad[x['path']] + got, key=lambda b: b['line'])
     return bad, list(same.values())
 
 
 def view(store, config, cwds, limit, now):
     docs = find_docs(config, cwds, store['roles'])
-    (bad, same), out = judge(docs, store['skip']), []
+    late = behind(docs)
+    old = {p for _, _, ps in late for p in ps}
+    (bad, same), out = judge(docs, [*store['skip'], *old]), []
     for x in docs:
         t = read(x['path'])
         n, ch = t.count('\n') + (not t.endswith('\n') and bool(t)), len(t)
-        out.append(dict(x, lines=n, chars=ch, long=ch > limit if x['role'] in RULES else n > SKILL_LINES, bad=bad.get(x['path'], []), repo=x['dir'] and repo(x['dir']), skip=x['path'] in store['skip']))
+        out.append(dict(x, lines=n, chars=ch, long=ch > limit if x['role'] in RULES else n > SKILL_LINES, bad=bad.get(x['path'], []), repo=x['dir'] and repo(x['dir']), skip=x['path'] in store['skip'], stale=x['path'] in old))
     order = {k: i for i, k in enumerate(('global', 'project', 'task', 'loose', 'skill', 'agent', 'command', 'hook'))}
     out.sort(key=lambda x: (order[x['role']], -len(x['bad']), -x['chars'], x['path']))
-    return dict(made=now, limit=limit, docs=out, same=same, done=compare(store['snap'], config, cwds) if store['snap'] else None)
+    return dict(made=now, limit=limit, docs=out, same=same, stale=[dict(key='old|' + d, dir=d, behind=n, docs=len(ps), skip='old|' + d in store['skip']) for d, n, ps in late], done=compare(store['snap'], config, cwds) if store['snap'] else None)
 
 
 # ---------- 사본과 견주기
@@ -265,11 +299,11 @@ def compare(s, config, cwds):
     for p in dict.fromkeys(paths):
         whole[p] = R.norm(read(p))
         if p in {f['path'] for f in changed} or not any(f['path'] == p for f in had):
-            rows += [(p, t) for _, t in text_lines(read(p))]
+            rows += [(p, t) for _, t in text_lines(read(p), True)]
     out = []
     for f in changed:
         got = dict(path=f['path'], copy=f['copy'], before=len(read(f['copy'])), after=len(read(f['path'])), kept=0, moved=0, hist=0, lost=[])
-        for n, t in text_lines(read(f['copy'])):
+        for n, t in text_lines(read(f['copy']), True):
             k = R.norm(t)
             at = f['path'] if k in whole[f['path']] else next((p for p, w in whole.items() if k in w), None)
             if not at:
@@ -331,7 +365,7 @@ def main(argv=None):
         store['snap'] = snap(a.copies, find_docs(a.config, cwds), a.snap, now)
     if a.skip:
         v = view(store, a.config, cwds, a.limit, now)
-        if set(a.skip) - {x['path'] for x in v['docs']} - {x['key'] for x in v['same']}:
+        if set(a.skip) - {x['path'] for x in v['docs']} - {x['key'] for x in v['same'] + v['stale']}:
             sys.exit('오류: 목록에 없는 것입니다')
     store['skip'] = [x for x in dict.fromkeys(store['skip'] + a.skip) if x not in a.unskip]
     v = view(store, a.config, cwds, a.limit, now)

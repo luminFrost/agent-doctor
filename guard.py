@@ -161,8 +161,16 @@ def broke(rule, tool, inp, at=None):
     return (k in ('nocmd', 'ask') and uses(cmd, what)) or (k == 'cut' and cut_commit(cmd))
 
 
+def cells(row):
+    """표 한 줄 → 칸들. 코드 속 |는 나누지 않는다"""
+    got = re.split(r'(?<!\\)\|', re.sub(r'`[^`\n]*`', lambda m: m.group(0).replace('|', '\0'), row.strip().strip('|')))
+    return [c.replace('\0', '|').strip() for c in got]
+
+
 def is_history(text):
-    """규칙이 아니라 지난 일을 적은 줄인가"""
+    """규칙이 아니라 지난 일을 적은 줄인가. 표는 칸마다 본다"""
+    if text.lstrip().startswith('|'):
+        return any(is_history(c) for c in cells(text) if not c.startswith('|'))
     return bool(PAST.search(re.sub(r'`[^`\n]*`', ' ', text)))
 
 
