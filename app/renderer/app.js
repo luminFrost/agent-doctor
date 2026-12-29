@@ -263,8 +263,8 @@ function gnGone() {
     if (!n) return;
     const k = plNorm(n);
     const x = m.get(k) || { name: n, block: 0, wait: 0, other: 0, s: 0 };
-    x[c.kind === 'block' ? 'block' : c.kind === 'hook' ? 'wait' : 'other'] += c.s;
-    x.s += c.s;
+    x[c.kind === 'block' ? 'block' : c.kind === 'hook' ? 'wait' : 'other'] += c.x;      // 다른 것과 겹친 시간은 뺀다
+    x.s += c.x;
     m.set(k, x);
   });
   return [...m.values()].map((x) => ({ ...x, change: GN.changes.find((c) => c.kind === 'off' && plNorm(c.name) === plNorm(x.name)) || null })).sort((a, b) => b.s - a.s);
@@ -288,7 +288,7 @@ function homeWin() {
   if (!x || x.s < GN_HOME) return null;
   const wait = gnWaits(x.change);
   if (wait) return { wait, name: x.name, t: `효과 확인 중: ${x.name} 끔`, old: gnOldS(x.change), why: gnOldS(x.change) ? `끈 뒤에도 옛 창에서 이 플러그인이 돌고 있어, 거기서 일한 ${gnMin(x.change.old)}은 세지 않았습니다. 그 창을 닫고 같은 폴더에서 다시 열면 대화가 이어집니다. ${gnMin(x.change.left)} 더 일하고 다시 검사하면 결과가 나옵니다.` : goneState(x.change) };      // 까닭과 숫자는 시간 분석에
-  const most = !GN.causes.some((c) => !c.off && c.s > x.s);
+  const most = !GN.causes.some((c) => !c.off && c.x > x.s);
   return { wait, name: x.name, t: `${most ? '가장 큰 원인을' : '시간을 잃게 하던 것을'} 이미 끄셨습니다: ${x.name}`, why: `최근 ${nf(GN.days)}일에 ${goneWhat(x)}${/분$|시간$/.test(goneWhat(x)) ? '을' : '를'} 만들던 플러그인입니다. ${goneState(x.change)}` };
 }
 const rowAsk = (r) => { const t = document.createElement('template'); t.innerHTML = r.guide_html || ''; const b = t.content.querySelector('.gask .gcopy'); return b ? b.getAttribute('data-copy') : ''; };
@@ -614,6 +614,7 @@ function renderTrend() {
   const blocks = !t ? [] : [['start', '세션을 열 때 읽는 양', (v) => `${(v / 1e4).toFixed(1)}만`], ['lost', '10시간 일할 때 잃은 시간', (v) => `${nf(Math.round(v))}분`]].map(([k, name, txt]) => {
     const has = t.rows.filter((x) => x[k] !== null);
     if (has.length < 2) return '';
+    if (k === 'start') return `<div class="trb"><p><b>${name}: 최근 ${txt(has[has.length - 1][k])} 토큰</b></p>${trChart(t.rows, k, t.by, txt)}</div>`;      // 폴더가 섞여 있어 늘고 줄었다고 하지 않는다
     const [a, b] = [has[0][k], has[has.length - 1][k]];
     const pc = a ? Math.round((Math.abs(b - a) / a) * 100) : 0;
     const say = pc <= 10 ? '처음과 비슷합니다' : `처음보다 ${pc}% ${b < a ? '줄었습니다' : '늘었습니다'}`;
@@ -1037,6 +1038,21 @@ const gnEdit = (c) => (c.edit === 'off' ? ['good', `설정에서 빠진 것을 �
   : c.quick === 'less' ? ['good', `${gnTook(c)} 줄었습니다(고친 뒤 ${nf(c.runs)}번 돈 값).`]
     : c.quick ? ['bad', `${gnTook(c)}, ${c.quick === 'more' ? '오히려 늘었습니다' : '비슷합니다'}(고친 뒤 ${nf(c.runs)}번 돈 값). 아래에서 다시 줄여 보세요.`]
       : ['', `고친 것을 확인했습니다. 고치기 전에는 한 번에 평균 ${window.Verdict.secs(c.was)} 걸렸습니다. ${c.runs ? `고친 뒤 ${nf(c.runs)}번 돌았고, ` : ''}${GN_RUNS}번 넘게 돈 뒤 다시 검사하면 앞뒤를 견줘 드립니다.`]);
+const GN_NOSTART = '열 때 읽는 양은 같은 폴더에서 연 대화가 모자라 견주지 않았습니다. ';
+const gnMade = (x) => { const at = onlyOf().find((o) => plNorm(o.name) === plNorm(x.name)); return `최근 ${nf(GN.days)}일에 만들던 것: ${goneWhat(x) || gnMin(x.s)}.${at ? ` ${onlyAt(at)}에는 아직 켜져 있습니다.` : ''}`; };
+function gnFree(c) {      // 규칙은 어겼는데 잃은 시간은 없는 까닭. 넣은 뒤 기다린 기록이 하나라도 있으면 말하지 않는다
+  const r = c.auto ? kpOf('bg|') : null, w = GN.causes.find((x) => x.key === 'wait|');
+  return r && r.after && r.after[1] && !c.after.n && !(w && w.last >= c.day) ? `어긴 ${nf(r.after[1])}번은 명령이 도는 동안 말을 치지 않으셔서 잃은 시간으로 세지 않았습니다. ` : '';
+}
+function gnOffs(cs) {      // 같은 날 끈 플러그인: 앞뒤 값과 설명이 거의 같아 한 칸에
+  const timed = cs.filter((c) => c.key && (c.before.cause || c.after.cause)), rest = cs.filter((c) => !timed.includes(c)), st = cs.find((c) => c.before.start && c.after.start);
+  const row = (name, b, a, w) => `<tr><th>${esc(name)}</th><td>${b}</td><td>${a}</td><td class="${(GN_WORD[w] || [''])[0]}">${(GN_WORD[w] || ['', '-'])[1]}</td></tr>`;
+  const rows = timed.map((c) => row(`${c.name}: 잃은 시간(10시간 일할 때)`, gnRate(c.before.cause), gnRate(c.after.cause), c.words.cause)).concat(st ? [row('열 때 읽는 양(모두 함께)', gnTok(st.before.start), gnTok(st.after.start), st.words.start)] : []);
+  const made = gnGone().filter((x) => x.s >= GN_NONE && cs.includes(x.change)), old = Math.max(0, ...cs.filter((c) => c.ran).map((c) => c.old)), more = Math.max(0, cs[0].others - cs.length + 1);
+  return `<article class="rp"><h3>플러그인 ${nf(cs.length)}개 끔<span class="muted">${esc(gnDay(cs[0].day))}</span></h3>${made.map((x) => `<p>${esc(x.name)}: ${esc(gnMade(x))}</p>`).join('')}`
+    + `${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${rest.length ? `<p class="small">시간을 잃게 하던 것은 아님: ${rest.map((c) => esc(c.name)).join(', ')}</p>` : ''}`
+    + `<div class="st">${st ? '' : GN_NOSTART}바꾼 날의 앞뒤 2주를 견줬습니다. 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.${old >= GN_NONE ? ` 끈 뒤에도 옛 창에서 돌던 ${gnMin(old)}은 셈에서 뺐습니다.` : ''}${more ? ` 가까운 때 바꾼 것이 ${nf(more)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div></article>`;
+}
 function gnCard(c) {
   if (c.edit) { const [cls, txt] = gnEdit(c); return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3><div class="st ${cls}">${esc(txt)}</div></article>`; }
   const rows = [];
@@ -1049,8 +1065,9 @@ function gnCard(c) {
   const kept = c.auto ? kpTold(kpOf('bg|')) : null;      // 규칙이 지켜지는지는 이미 셌다: 기다릴 것은 아낀 시간뿐
   const say = c.state === 'wait' ? (kept ? `아낀 시간은 ${GN_WAIT(c)}` : GN_WAIT(c))
     : c.state === 'no_before' ? '바꾸기 전 2주의 기록이 모자라 견줄 수 없습니다.' : c.state === 'no_after' ? '바꾼 뒤 2주 동안 일한 시간이 모자라 견줄 수 없습니다.'
-      : `바꾼 날의 앞뒤 2주를 견줬습니다(일한 시간 ${gnMin(c.before.act)}, ${gnMin(c.after.act)}). 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.`;
-  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${kept ? `<div class="st ${kept[0]}">${esc(kept[1])}</div>` : ''}<div class="st">${esc(say + (c.state === 'wait' ? '' : gnOld(c)))}${c.others && c.state !== 'wait' ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto ? '<div class="row"><button class="btn g" data-op="unmark">표시 삭제</button></div>' : ''}</article>`;
+      : `${gnFree(c)}${c.kind !== 'mark' && !c.before.start ? GN_NOSTART : ''}바꾼 날의 앞뒤 2주를 견줬습니다(일한 시간 ${gnMin(c.before.act)}, ${gnMin(c.after.act)}). 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.`;
+  const made = gnGone().find((x) => x.change === c && x.s >= GN_NONE);
+  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${made && c.state === 'ok' ? `<p>${esc(gnMade(made))}</p>` : ''}${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${kept ? `<div class="st ${kept[0]}">${esc(kept[1])}</div>` : ''}<div class="st">${esc(say + (c.state === 'wait' ? '' : gnOld(c)))}${c.others && c.state !== 'wait' ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto ? '<div class="row"><button class="btn g" data-op="unmark">표시 삭제</button></div>' : ''}</article>`;
 }
 function renderGains() {
   const cs = gnOpen();
@@ -1058,16 +1075,16 @@ function renderGains() {
   if (!GN) top.innerHTML = '<div class="note">아직 잰 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 잽니다.</div>';
   else if (!GN.act) top.innerHTML = '<div class="note">최근 기록에 Claude와 일한 시간이 없어 잴 것이 없습니다.</div>';
   else {
-    const pc = (GN.lost / GN.act) * 100, mended = GN.causes.filter((c) => c.done && !c.keep), past = gnGone().concat(mended).reduce((a, x) => a + x.s, 0);
-    top.innerHTML = `<div class="note"><b>${GN.lost < GN_NONE ? '잃은 시간이 거의 없습니다.' : `최근 ${nf(GN.days)}일 동안 ${gnMin(GN.lost)}을 잃었습니다.`}</b> Claude와 일한 ${gnMin(GN.act)}의 ${pc < 1 ? '1% 미만' : `약 ${Math.round(pc)}%`}입니다.${past >= GN_NONE ? `<br>그중 ${gnMin(past)}은 이미 ${mended.length ? '끄거나 고친 것이' : '끈 플러그인이'} 만들던 것입니다.` : ''}${GN.lost >= GN_NONE ? '<br>모두 아낄 수 있다는 뜻은 아닙니다. 필요한 검사도 섞여 있으니 큰 것부터 보세요.' : ''}</div>`;
+    const pc = (GN.lost / GN.act) * 100, mended = GN.causes.filter((c) => c.done && !c.keep), past = gnGone().reduce((a, x) => a + x.s, 0) + mended.reduce((a, c) => a + c.x, 0);
+    top.innerHTML = `<div class="note"><b>${GN.lost < GN_NONE ? '잃은 시간이 거의 없습니다.' : `최근 ${nf(GN.days)}일 동안 ${gnMin(GN.lost)}을 잃었습니다.`}</b> Claude와 일한 ${gnMin(GN.act)}의 ${pc < 1 ? '1% 미만' : `약 ${Math.round(pc)}%`}입니다.${past >= GN_NONE ? `<br>그중 적어도 ${gnMin(past)}은 이미 ${mended.length ? '끄거나 고친 것이' : '끈 플러그인이'} 만들던 것입니다.` : ''}${GN.lost >= GN_NONE ? '<br>모두 아낄 수 있다는 뜻은 아닙니다. 필요한 검사도 섞여 있으니 큰 것부터 보세요.' : ''}</div>`;
   }
   top.innerHTML = oldNote(GN && GN.at) + top.innerHTML;
   $('#gn-list').innerHTML = cs.map((c, i) => `<article class="rp" data-key="${esc(c.key)}"><h3>${esc(gnName(c))}<span class="muted">최대 ${gnMin(c.x)} 아낌</span></h3><p>${esc(gnWhy(c))}</p><p class="muted">${esc(gnLose(c))}</p>${gnCmds(c)}`
     + (c.marked ? `<div class="st">${esc(gnDay(c.marked))}에 바꿨다고 표시했습니다. 위 “변경 내역”에서 앞뒤를 견줍니다.</div>` : '')
     + `<div class="row"><button class="btn${i || c.marked ? ' g' : ''}" data-op="ask">Claude Code로 줄이기</button>${c.marked ? '' : '<button class="btn g" data-op="mark">변경 완료</button>'}<button class="btn g" data-op="keep">그대로 두기</button></div></article>`).join('');
-  const rest = GN ? GN.causes.filter((c) => !c.keep && !cs.includes(c) && !c.off && !c.ruled && !c.done && c.s >= GN_NONE) : [];
+  const rest = GN ? GN.causes.filter((c) => !c.keep && !cs.includes(c) && !c.off && !c.ruled && !c.done && c.x >= GN_NONE) : [];
   $('#gn-small').hidden = !rest.length;
-  $('#gn-small').textContent = rest.length ? `작거나 여기서 바꿀 수 없는 것: ${rest.map((c) => `${gnName(c)} ${gnMin(c.s)}`).join(' · ')}` : '';
+  $('#gn-small').textContent = rest.length ? `작거나 여기서 바꿀 수 없는 것: ${rest.map((c) => `${gnName(c)} ${gnMin(c.x)}`).join(' · ')}` : '';
   const kp = GN ? GN.causes.filter((c) => c.keep) : [];
   $('#gn-keep').hidden = !kp.length;
   $('#gn-keep-list').innerHTML = kp.map((c) => `<li>${esc(gnName(c))} ${gnMin(c.x)} <button class="btn g" data-key="${esc(c.key)}">되돌리기</button></li>`).join('');
@@ -1075,7 +1092,7 @@ function renderGains() {
   const again = rules.filter((g) => g.after).length;
   const ch = GN ? GN.changes : [];
   const gone = gnGone().filter((x) => x.s >= GN_NONE);
-  $('#gn-off').innerHTML = gone.map((x) => { const at = onlyOf().find((o) => plNorm(o.name) === plNorm(x.name)); return `<article class="rp"><h3>${esc(x.name)} 플러그인<span class="muted">${x.change ? `${esc(gnDay(x.change.day))}에 끔` : '꺼 둠'}</span></h3><p>최근 ${nf(GN.days)}일에 만들던 것: ${esc(goneWhat(x) || gnMin(x.s))}</p><div class="st">${esc(gnWaits(x.change) ? GN_WAIT(x.change) : goneState(x.change))}${at ? ` ${esc(onlyAt(at))}에는 아직 켜져 있습니다.` : ''}</div></article>`; }).join('');
+  $('#gn-off').innerHTML = gone.filter((x) => !(x.change && x.change.state === 'ok')).map((x) => { const at = onlyOf().find((o) => plNorm(o.name) === plNorm(x.name)); return `<article class="rp"><h3>${esc(x.name)} 플러그인<span class="muted">${x.change ? `${esc(gnDay(x.change.day))}에 끔` : '꺼 둠'}</span></h3><p>최근 ${nf(GN.days)}일에 만들던 것: ${esc(goneWhat(x) || gnMin(x.s))}</p><div class="st">${esc(gnWaits(x.change) ? GN_WAIT(x.change) : goneState(x.change))}${at ? ` ${esc(onlyAt(at))}에는 아직 켜져 있습니다.` : ''}</div></article>`; }).join('');
   $('#gn-more').hidden = !cs.length;
   $('#gn-after').hidden = !GN && !rules.length;
   const quiet = ch.filter((c) => c.kind === 'off' && c.state !== 'ok');      // 끈 것 가운데 아직 견줄 것이 없는 것은 한 칸에
@@ -1083,7 +1100,8 @@ function renderGains() {
   const waits = ch.filter(gnWaits), oldS = Math.max(0, ...waits.map(gnOldS)), early = Math.max(0, ...waits.filter((c) => !c.ran).map((c) => c.old || 0));
   $('#gn-wait').hidden = !waits.length;
   $('#gn-wait').innerHTML = waits.length ? `효과 확인 중인 것은 남은 시간만큼 Claude와 더 일하고 다시 검사하면 앞뒤를 알려 드립니다. 바꾼 다음 날부터 일한 시간만 셉니다.${oldS >= GN_NONE ? ` 끈 플러그인이 아직 도는 옛 창이 있어, 거기서 일한 ${gnMin(oldS)}은 셈에서 뺐습니다. 그 창은 닫고 새로 여세요.` : ''}${early >= GN_NONE ? ` 바꾸기 전에 연 창은 바뀐 규칙이나 목록을 읽었는지 알 수 없어, 거기서 일한 ${gnMin(early)}은 셈에서 뺐습니다.` : ''}${waits.some((c) => c.others) ? ' 가까운 때 바꾼 것이 여럿이면 어느 것 덕인지는 나누지 못합니다.' : ''}${oldS >= GN_NONE ? `<br>${gnReopen}` : ''}` : '';
-  $('#gn-changes').innerHTML = ch.filter((c) => !quiet.includes(c)).map(gnCard).join('') + (rest2.length ? `<article class="rp"><h3>기타 꺼진 플러그인 ${nf(rest2.length)}개</h3><p>${rest2.map((c) => `${esc(c.name)} <span class="muted">${esc(gnDay(c.day))}</span>`).join(' · ')}</p><div class="st">시간을 잃게 하던 것은 아닙니다. ${esc(gnWaits(rest2[0]) ? `열 때 읽는 양의 ${GN_WAIT(rest2[0])}` : goneState(rest2[0]))}</div></article>` : '') + (rules.length ? `<article class="rp"><h3>적용한 규칙 ${nf(rules.length)}개</h3><div class="st${again ? ' bad' : ''}">${again ? `그중 ${nf(again)}개는 넣은 뒤에도 다시 말했습니다.` : '같은 말을 또 하지 않아도 되게 넣은 것입니다.'}</div><div class="row"><button class="btn g" data-op="rules">규칙 관리 보기</button></div></article>` : '')
+  const offDay = (c) => ch.filter((x) => x.kind === 'off' && !x.edit && x.state === 'ok' && c.kind === 'off' && !c.edit && x.day === c.day);
+  $('#gn-changes').innerHTML = ch.filter((c) => !quiet.includes(c)).map((c) => { const same = offDay(c); return same.length < 2 ? gnCard(c) : same[0] === c ? gnOffs(same) : ''; }).join('') + (rest2.length ? `<article class="rp"><h3>기타 꺼진 플러그인 ${nf(rest2.length)}개</h3><p>${rest2.map((c) => `${esc(c.name)} <span class="muted">${esc(gnDay(c.day))}</span>`).join(' · ')}</p><div class="st">시간을 잃게 하던 것은 아닙니다. ${esc(gnWaits(rest2[0]) ? `열 때 읽는 양의 ${GN_WAIT(rest2[0])}` : goneState(rest2[0]))}</div></article>` : '') + (rules.length ? `<article class="rp"><h3>적용한 규칙 ${nf(rules.length)}개</h3><div class="st${again ? ' bad' : ''}">${again ? `그중 ${nf(again)}개는 넣은 뒤에도 다시 말했습니다.` : '같은 말을 또 하지 않아도 되게 넣은 것입니다.'}</div><div class="row"><button class="btn g" data-op="rules">규칙 관리 보기</button></div></article>` : '')
     || (gone.length ? '' : '<div class="note">아직 바꾼 것이 없습니다. 아래에서 하나를 바꾼 뒤 <b>변경 완료</b>를 누르거나 플러그인을 끄고 다시 검사하면, 바꾼 날의 앞뒤를 견줘 드립니다.</div>');
 }
 async function gnCall(op, arg, done) {
