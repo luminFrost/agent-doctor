@@ -272,6 +272,19 @@ def main():
     r = G.compare(st, st['changes'][0], '2026-12-07')
     ok('G36', '끄기 전(끈 날까지)에 연 창의 시간은 뒤쪽 셈에서 빼고 얼마나 뺐는지 알림. 끈 뒤에 연 창은 셈', (r['after']['act'], r['after']['n'], r['old'], r['state']) == (14000, 1, 6000, 'ok') and r['after']['cause'] == round(100 / 60 / (14000 / 36000), 1) and r['before']['act'] == 20000, r)
 
+    d2 = lambda act, n, old: dict(act=act, lost=60, first=[], on=[], causes={'hook|plugin:gate': dict(s=n, x=n, n=n)}, old=old)
+    w = lambda act, n: {'2026-12-01': dict(act=act, lost=60, causes={'hook|plugin:gate': dict(s=n, n=n)} if n else {})}
+    st = dict(days={'2026-12-03': d1(20000, 1000), '2026-12-05': d2(5000, 7, w(5000, 7)), '2026-12-06': d2(12000, 0, w(12000, 0))}, changes=[dict(id='c', kind='off', name='gate', day='2026-12-04')])
+    r = G.compare(st, st['changes'][0], '2026-12-07')
+    ok('G61', '끄기 전에 연 창이라도 끈 플러그인이 돌지 않은 날의 일은 셈. 돈 날만 뺌', (r['after']['act'], r['after']['cause'], r['old'], r['ran'], r['state'], r['left']) == (12000, 0, 5000, True, 'ok', 0), r)
+    st['days'].pop('2026-12-05')
+    r = G.compare(st, st['changes'][0], '2026-12-07')
+    ok('G62', '돈 흔적이 없으면 옛 창 탓을 하지 않음', (r['old'], r['ran']) == (0, False), r)
+    r = G.compare(st, dict(id='p', kind='off', name='quiet', day='2026-12-04'), '2026-12-07')
+    ok('G64', '시간을 잃게 한 적 없는 끈 플러그인도 옛 창이라는 까닭만으로 빼지 않음', (r['key'], r['old'], r['ran'], r['after']['act']) == (None, 0, False, 12000), r)
+    r = G.compare(st, dict(id='m', kind='mark', name='x', key='wait|', day='2026-12-04'), '2026-12-07')
+    ok('G63', '규칙을 넣은 것은 새 규칙을 읽었는지 알 수 없어 앞선 창을 빼되, 옛 것이 돈다고 하지 않음', (r['old'], r['ran']) == (12000, False), r)
+
     # ---------- "1분 넘게" 규칙, 훅을 넣은 앱
     c2, s2 = os.path.join(root, 'c2'), os.path.join(root, 'g2.json')
     os.makedirs(os.path.join(root, 'Applications', 'Kiwi.app'))

@@ -530,10 +530,10 @@ def after_edit(c, runs, begin):
     return dict(edit=c['edit'], was=c['was'], runs=len(xs), took=took, quick=quick, done=c['at'] >= begin and (c['edit'] == 'off' or quick in (None, 'less')))
 
 
-def side(store, days, key, until=''):
-    """한쪽 기간의 값: 일한 시간, 10시간 일할 때 잃은 분, 원인의 것, 횟수, 열 때 읽는 양. until: 이날까지 연 창에서 한 일은 뺀다"""
+def side(store, days, key, until='', ran=False):
+    """한쪽 기간의 값: 일한 시간, 10시간 일할 때 잃은 분, 원인의 것, 횟수, 열 때 읽는 양. until: 이날까지 연 창에서 한 일은 뺀다. ran: 그 창에서 이 원인이 실제로 돈 날만 뺀다"""
     xs = [store['days'][d] for d in days if d in store['days']]
-    old = [o for x in xs for d, o in (x.get('old') or {}).items() if d <= until]
+    old = [o for x in xs for d, o in (x.get('old') or {}).items() if d <= until and (not ran or (o['causes'].get(key) or {}).get('n'))]
     gone = [o['causes'].get(key) or {} for o in old]
     away = sum(o['act'] for o in old)
     act = max(0, sum(x['act'] for x in xs) - away)
@@ -559,10 +559,11 @@ def compare(store, c, today):
     if not any(key in x['causes'] for x in store['days'].values()):
         key = None                      # 훅이 없는 플러그인: 읽는 양으로만 견준다
     b = side(store, [at(k) for k in range(-WINDOW, 0)], key)
-    a = side(store, [at(k) for k in range(1, WINDOW + 1) if at(k) <= today], key, c['day'])      # 바꾼 날은 앞뒤가 섞여 뺀다. 바꾸기 전에 연 창은 옛 설정 그대로라 뺀다
+    seen = c['kind'] == 'off'      # 끈 플러그인은 그 창에서 아직 도는지 기록으로 안다. 창을 연 날만 보고 옛 설정이라고 여기지 않는다
+    a = side(store, [at(k) for k in range(1, WINDOW + 1) if at(k) <= today], key, c['day'], seen)      # 바꾼 날은 앞뒤가 섞여 뺀다
     state = 'no_before' if b['act'] < ENOUGH else 'ok' if a['act'] >= ENOUGH else 'no_after' if today > at(WINDOW) else 'wait'
     others = sum(1 for x in store['changes'] if x['id'] != c['id'] and at(-WINDOW) <= x['day'] <= at(WINDOW))
-    return dict(id=c['id'], auto=bool(c.get('auto')), old=a['away'], kind=c['kind'], name=c['name'], day=c['day'], key=key, state=state, before=b, after=a, left=max(0, ENOUGH - a['act']), others=others,
+    return dict(id=c['id'], auto=bool(c.get('auto')), old=a['away'], ran=seen and a['away'] > 0, kind=c['kind'], name=c['name'], day=c['day'], key=key, state=state, before=b, after=a, left=max(0, ENOUGH - a['act']), others=others,
                 words=dict(cause=word(b['cause'], a['cause']), lost=word(b['lost'], a['lost']), start=word(b['start'], a['start'])) if state == 'ok' else {})
 
 

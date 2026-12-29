@@ -273,21 +273,21 @@ const goneWhat = (x) => [x.block >= GN_NONE ? `막힘 ${gnMin(x.block)}` : '', x
 const gnWaits = (c) => !!c && c.state === 'wait' && !c.edit;
 const GN_WAIT = (c) => `효과 확인 중(남은 시간 ${gnMin(c.left)})`;   // 까닭과 할 일은 변경 내역 맨 위에 한 번만
 const GN_OPEN = 'claude --continue';      // 그 폴더의 가장 최근 대화를 이어서 연다
-const gnOldS = (c) => (c && c.state === 'wait' && c.old >= GN_NONE ? c.old : 0);      // 바꾸기 전에 연 창에서 일해 셈에서 빠진 시간
+const gnOldS = (c) => (c && c.ran && c.state === 'wait' && c.old >= GN_NONE ? c.old : 0);      // 끈 뒤에도 실제로 돈 창에서 일한 시간. 돈 기록이 없으면 다시 열라고 하지 않는다
 const gnReopen = '<button class="btn" data-reopen>다시 여는 명령 복사</button>';
 async function gnReopenCopy(b) {
   const ok = await window.api.copy(GN_OPEN).catch(() => false);
   b.textContent = ok ? '복사했습니다' : '복사하지 못했습니다';
   toast2(ok ? '옛 창을 닫은 뒤, 같은 폴더의 터미널에 붙여 넣으세요. 그 폴더의 가장 최근 대화가 이어집니다.' : COPY_FAIL);
 }
-const goneState = (c) => (!c ? '끈 날을 알 수 없어 앞뒤를 견주지는 못합니다.' : c.state === 'wait' ? `${c.old >= GN_NONE ? '새로 연 Claude Code 창에서' : 'Claude와'} ${gnMin(c.left)} 더 일하고 다시 검사하면 결과가 나옵니다.` : c.state === 'ok' ? '바꾼 날의 앞뒤를 견줄 수 있습니다.' : '앞뒤를 견줄 기록은 모자랍니다.');
+const goneState = (c) => (!c ? '끈 날을 알 수 없어 앞뒤를 견주지는 못합니다.' : c.state === 'wait' ? `${gnOldS(c) ? '새로 연 Claude Code 창에서' : 'Claude와'} ${gnMin(c.left)} 더 일하고 다시 검사하면 결과가 나옵니다.` : c.state === 'ok' ? '바꾼 날의 앞뒤를 견줄 수 있습니다.' : '앞뒤를 견줄 기록은 모자랍니다.');
 function homeWin() {
   const b = gnBetter()[0];
   if (b) return { better: true, name: b.name, t: `고친 뒤 좋아졌습니다: ${gnChange(b)}`, why: b.key ? `10시간 일할 때 이 원인으로 잃는 시간이 ${gnRate(b.before.cause)}에서 ${gnRate(b.after.cause)}${josaRo(gnRate(b.after.cause))} 줄었습니다.` : `세션을 열 때 읽는 양이 ${gnTok(b.before.start)}에서 ${gnTok(b.after.start)}${josaRo(gnTok(b.after.start))} 줄었습니다.` };
   const x = gnGone()[0];
   if (!x || x.s < GN_HOME) return null;
   const wait = gnWaits(x.change);
-  if (wait) return { wait, name: x.name, t: `효과 확인 중: ${x.name} 끔`, old: gnOldS(x.change), why: gnOldS(x.change) ? `끄기 전에 연 창에는 옛 설정이 남아 있어, 거기서 일한 ${gnMin(x.change.old)}은 세지 않았습니다. 그 창을 닫고 같은 폴더에서 다시 열면 대화가 이어집니다. ${gnMin(x.change.left)} 더 일하고 다시 검사하면 결과가 나옵니다.` : goneState(x.change) };      // 까닭과 숫자는 시간 분석에
+  if (wait) return { wait, name: x.name, t: `효과 확인 중: ${x.name} 끔`, old: gnOldS(x.change), why: gnOldS(x.change) ? `끈 뒤에도 옛 창에서 이 플러그인이 돌고 있어, 거기서 일한 ${gnMin(x.change.old)}은 세지 않았습니다. 그 창을 닫고 같은 폴더에서 다시 열면 대화가 이어집니다. ${gnMin(x.change.left)} 더 일하고 다시 검사하면 결과가 나옵니다.` : goneState(x.change) };      // 까닭과 숫자는 시간 분석에
   const most = !GN.causes.some((c) => !c.off && c.s > x.s);
   return { wait, name: x.name, t: `${most ? '가장 큰 원인을' : '시간을 잃게 하던 것을'} 이미 끄셨습니다: ${x.name}`, why: `최근 ${nf(GN.days)}일에 ${goneWhat(x)}${/분$|시간$/.test(goneWhat(x)) ? '을' : '를'} 만들던 플러그인입니다. ${goneState(x.change)}` };
 }
@@ -1020,7 +1020,8 @@ const gnAsk = (c) => {
   return `${what}\n1. 어느 훅인지, 무엇을 지키려고 있는 것인지 찾아 줘.\n2. ${c.kind === 'hook' ? '오래 걸리거나 나에게 필요 없는 훅만' : '이 훅만'} 끄거나 덜 자주 돌게 하는 방법과, 그러면 잃는 것을 쉬운 말로 알려 줘.\n3. 바꾸기 전에 바뀔 내용과 되돌리는 방법을 먼저 보여 주고, 내가 좋다고 하면 바꿔 줘.`;
 };
 const GN_WORD = { less: ['good', '줄었습니다'], more: ['bad', '늘었습니다'], same: ['', '비슷합니다'] };
-const gnBetter = () => (GN ? GN.changes.filter((c) => c.state === 'ok' && c.kind !== 'on' && c.words[c.key ? 'cause' : 'start'] === 'less') : []);
+const gnDrop = (c) => (c.key ? c.before.cause - c.after.cause : 0);
+const gnBetter = () => (GN ? GN.changes.filter((c) => c.state === 'ok' && c.kind !== 'on' && c.words[c.key ? 'cause' : 'start'] === 'less').sort((a, b) => gnDrop(b) - gnDrop(a)) : []);      // 홈에는 맨 앞 하나만: 가장 많이 줄어든 것
 // 플러그인을 통째로 끄고 켜는 명령(이름과 켠 곳을 아는 것만)
 const gnCmd = (c, on) => `claude plugin ${on ? 'enable' : 'disable'} ${/^[\w.@-]+$/.test(c.id) ? c.id : `'${c.id.replace(/'/g, "'\\''")}'`} --scope user`;
 const gnCmds = (c) => (c.kind === 'hook' && c.id ? `<details><summary>플러그인 전체 끄기</summary><p class="muted">이 플러그인의 skill과 다른 기능도 함께 꺼집니다. 터미널에서 실행하세요. 앱이 대신 실행하지 않습니다.</p>${[[0, '끄기'], [1, '되돌리기']].map(([on, t]) => `<div class="gcmd"><code>${esc(gnCmd(c, on))}</code><button class="btn g" data-op="cmd" data-on="${on}">${t} 명령 복사</button></div>`).join('')}</details>` : '');
@@ -1028,7 +1029,7 @@ const gnTok = (n) => (n >= 1e4 ? `${(n / 1e4).toFixed(1)}만 토큰` : `${nf(n)}
 const gnRate = (m) => (m === null || m === undefined ? '모름' : `${nf(m)}분`);
 const gnChange = (c) => (c.edit ? `내 설정에 넣은 “${c.name}” 훅을 ${c.edit === 'off' ? '뺌' : '고침'}` : c.auto ? '규칙 넣음: 오래 걸리는 명령은 뒤에서 돌리기' : c.kind === 'off' ? `${c.name} 플러그인 끔` : c.kind === 'on' ? `${c.name} 플러그인 켬` : gnName(c.key.startsWith('hook|') ? { kind: 'hook', owner: c.name } : { kind: c.key.split('|')[0], title: c.name }));
 const gnDay = (d) => fmtNow(`${d}T00:00`).split(' ').slice(0, 2).join(' ');
-const gnOld = (c) => (c && c.old >= GN_NONE ? ` ${c.kind === 'off' ? '끄기' : '바꾸기'} 전에 연 Claude Code 창에는 옛 설정이 남아 있어, 거기서 일한 ${gnMin(c.old)}은 셈에서 뺐습니다. 그 창은 닫고 새로 여세요.` : '');
+const gnOld = (c) => (c && c.old >= GN_NONE ? (c.ran ? ` 끈 뒤에도 옛 창에서 돌던 ${gnMin(c.old)}은 셈에서 뺐습니다.` : ` 바꾸기 전에 연 창에서 일한 ${gnMin(c.old)}은 셈에서 뺐습니다.`) : '');
 // 고치거나 뺀 훅: 한 번에 걸린 시간의 앞뒤. 몇 번 돌지 않았으면 줄었다고 하지 않는다
 const GN_RUNS = 5;            // 엔진(gains.py EDIT_RUNS)과 같게
 const gnTook = (c) => `한 번에 평균 ${window.Verdict.secs(c.was)}에서 ${window.Verdict.secs(c.took)}${josaRo(window.Verdict.secs(c.took))}`;
@@ -1079,9 +1080,9 @@ function renderGains() {
   $('#gn-after').hidden = !GN && !rules.length;
   const quiet = ch.filter((c) => c.kind === 'off' && c.state !== 'ok');      // 끈 것 가운데 아직 견줄 것이 없는 것은 한 칸에
   const rest2 = quiet.filter((c) => !gone.some((x) => x.change === c));
-  const waits = ch.filter(gnWaits), oldS = Math.max(0, ...waits.map((c) => c.old || 0));
+  const waits = ch.filter(gnWaits), oldS = Math.max(0, ...waits.map(gnOldS)), early = Math.max(0, ...waits.filter((c) => !c.ran).map((c) => c.old || 0));
   $('#gn-wait').hidden = !waits.length;
-  $('#gn-wait').innerHTML = waits.length ? `효과 확인 중인 것은 남은 시간만큼 Claude와 더 일하고 다시 검사하면 앞뒤를 알려 드립니다. 바꾼 다음 날부터 일한 시간만 셉니다.${oldS >= GN_NONE ? ` 바꾸기 전에 연 Claude Code 창에는 옛 설정이 남아 있어, 거기서 일한 ${gnMin(oldS)}은 셈에서 뺐습니다. 그 창은 닫고 새로 여세요.` : ''}${waits.some((c) => c.others) ? ' 가까운 때 바꾼 것이 여럿이면 어느 것 덕인지는 나누지 못합니다.' : ''}${oldS >= GN_NONE ? `<br>${gnReopen}` : ''}` : '';
+  $('#gn-wait').innerHTML = waits.length ? `효과 확인 중인 것은 남은 시간만큼 Claude와 더 일하고 다시 검사하면 앞뒤를 알려 드립니다. 바꾼 다음 날부터 일한 시간만 셉니다.${oldS >= GN_NONE ? ` 끈 플러그인이 아직 도는 옛 창이 있어, 거기서 일한 ${gnMin(oldS)}은 셈에서 뺐습니다. 그 창은 닫고 새로 여세요.` : ''}${early >= GN_NONE ? ` 바꾸기 전에 연 창은 바뀐 규칙이나 목록을 읽었는지 알 수 없어, 거기서 일한 ${gnMin(early)}은 셈에서 뺐습니다.` : ''}${waits.some((c) => c.others) ? ' 가까운 때 바꾼 것이 여럿이면 어느 것 덕인지는 나누지 못합니다.' : ''}${oldS >= GN_NONE ? `<br>${gnReopen}` : ''}` : '';
   $('#gn-changes').innerHTML = ch.filter((c) => !quiet.includes(c)).map(gnCard).join('') + (rest2.length ? `<article class="rp"><h3>기타 꺼진 플러그인 ${nf(rest2.length)}개</h3><p>${rest2.map((c) => `${esc(c.name)} <span class="muted">${esc(gnDay(c.day))}</span>`).join(' · ')}</p><div class="st">시간을 잃게 하던 것은 아닙니다. ${esc(gnWaits(rest2[0]) ? `열 때 읽는 양의 ${GN_WAIT(rest2[0])}` : goneState(rest2[0]))}</div></article>` : '') + (rules.length ? `<article class="rp"><h3>적용한 규칙 ${nf(rules.length)}개</h3><div class="st${again ? ' bad' : ''}">${again ? `그중 ${nf(again)}개는 넣은 뒤에도 다시 말했습니다.` : '같은 말을 또 하지 않아도 되게 넣은 것입니다.'}</div><div class="row"><button class="btn g" data-op="rules">규칙 관리 보기</button></div></article>` : '')
     || (gone.length ? '' : '<div class="note">아직 바꾼 것이 없습니다. 아래에서 하나를 바꾼 뒤 <b>변경 완료</b>를 누르거나 플러그인을 끄고 다시 검사하면, 바꾼 날의 앞뒤를 견줘 드립니다.</div>');
 }
