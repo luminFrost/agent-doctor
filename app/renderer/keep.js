@@ -82,7 +82,7 @@ function renderKeep() {
   const h = kpHead();
   $('#kp-top').innerHTML = !h ? '<div class="note">아직 센 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 셉니다. 사용량은 들지 않습니다.</div>' : `<div class="kh ${h.good === null ? '' : h.good ? 'good' : 'warn'}"><b>${esc(h.t)}</b><span>${esc(h.why)}</span></div>`;
   const rules = KP ? KP.rules : [];
-  const hot = rules.filter((r) => !kpFine(r) && r.state !== 'wait' && !(r.state === 'use' && !r.caught)), rest = rules.filter((r) => !hot.includes(r));
+  const hot = rules.filter((r) => !kpFine(r) && r.state !== 'wait' && !(r.state === 'use' && !r.caught)), last = { use: 1, wait: 2 }, rest = rules.filter((r) => !hot.includes(r)).sort((a, b) => (last[a.state] || 0) - (last[b.state] || 0));      // 결과가 있는 규칙부터
   $('#kp-list').innerHTML = hot.map(kpCard).join('') + (rest.length ? `<details class="krest"${hot.length ? '' : ' open'}><summary>지켜지거나 아직 모르는 규칙 ${nf(rest.length)}개</summary>${rest.map(kpCard).join('')}</details>` : '');
   const td = KP ? KP.tidy : [];
   $('#kp-tidy-box').hidden = !KP;

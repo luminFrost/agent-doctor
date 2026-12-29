@@ -25,8 +25,8 @@ def put(p, t):
         fh.write(t)
 
 
-PAST = ['훅을 껐다 2026-09-07 요청으로', '(2026-09-03 실제 지적: 커밋이 로컬에만 있었다)', '작업 20261208-public-cleanup에서 정함', '새 탭을 만들지 않는다(세 번 지적받았다)']
-RULE = ['2회차부터는 되돌린 자리만 다시 잰다', '3회 연속 실패하면 멈추고 묻는다', '2027-01-31까지는 옛 주소도 받는다', '날짜는 `2026-01-02` 꼴로 적는다', '시험을 지우지 않는다(건너뛰기도 안 됨)', '단계마다 세 줄로 적는다(검증 실패가 있었다면 회차별 까닭)', '작업을 멈추고 알린다(시험을 못 돌렸다면 그 까닭)', '답을 고친다(지적받으면 바로)', '1분 넘게 걸릴 명령은 뒤에서 돌린다']
+PAST = ['훅을 껐다 2026-09-07 요청으로', '(2026-09-03 실제 지적: 커밋이 로컬에만 있었다)', '작업 20261208-public-cleanup에서 정함', '새 탭을 만들지 않는다(세 번 지적받았다)', '## 효율 규칙 (2026-09-14 결정)', '| 커밋 | 묶는다(두 번 지적받았다) | 늘 |']
+RULE = ['2회차부터는 되돌린 자리만 다시 잰다', '3회 연속 실패하면 멈추고 묻는다', '2027-01-31까지는 옛 주소도 받는다', '날짜는 `2026-01-02` 꼴로 적는다', '시험을 지우지 않는다(건너뛰기도 안 됨)', '단계마다 세 줄로 적는다(검증 실패가 있었다면 회차별 까닭)', '작업을 멈추고 알린다(시험을 못 돌렸다면 그 까닭)', '답을 고친다(지적받으면 바로)', '1분 넘게 걸릴 명령은 뒤에서 돌린다', '| 이름 | `2026-01-02`|`a|b` 꼴로 적는다 |', '| 형식 | `a|2026-01-02|b` 꼴 |', '|---|---|']
 
 
 def main():
@@ -107,6 +107,35 @@ def main():
         run('--snap', md, '--until', '2026-12-2%dT00:00:00Z' % n)
     ok('D13', '사본은 다섯 묶음만 남김', len(os.listdir(copies)) == 5, os.listdir(copies))
     ok('D14', '없는 문서는 사본을 남기지 않음', isinstance(run('--snap', '/etc/hosts'), str))
+    # ---------- 표와 제목, 오래된 폴더(0.20.2)
+    c2, old, one = os.path.join(root, 'two/.claude'), os.path.join(root, 'w2/old'), os.path.join(root, 'w2/one')
+    env = dict(os.environ, HOME=os.path.join(root, 'two'), GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1', GIT_AUTHOR_NAME='a', GIT_AUTHOR_EMAIL='a@b', GIT_COMMITTER_NAME='a', GIT_COMMITTER_EMAIL='a@b')
+    git = lambda d, *a: subprocess.run(['git', '-C', d, *a], check=True, capture_output=True, env=env)
+    up = os.path.join(root, 'w2/up')
+    put(up + '/CLAUDE.md', '- %s\n- 2026-09-13에 자료를 지웠다\n' % spread)
+    put(up + '/.claude/rules/same.md', '- 2026-09-14에 정한 것이 그대로 있다\n')
+    git(up, 'init', '-q', '-b', 'main'); git(up, 'add', '.'); git(up, 'commit', '-qm', 'a')
+    git(root, 'clone', '-q', up, old)
+    put(up + '/CLAUDE.md', '- 새로 쓴 규칙이다\n'); git(up, 'commit', '-qam', 'b'); git(up, 'commit', '-qm', 'c', '--allow-empty')
+    put(one + '/CLAUDE.md', '- %s\n\n## 효율 규칙 (2026-09-14 결정)\n| 이름 | 할 일 |\n|---|---|\n| 커밋 | 가드에 묶는다(2026-10-08) |\n| 배포 | 금요일에는 하지 않고 월요일에 한다 |\n- 꼬리 줄이다 2026-10-09\n' % spread)
+    for n, d in enumerate((old, one)):
+        put('%s/projects/p%d/a.jsonl' % (c2, n), json.dumps(dict(cwd=d)) + '\n')
+
+    def run2(*a):
+        p = subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'docs.py'), '--config', c2, '--store', store + '2', '--copies', copies + '2', *a], capture_output=True, text=True, env=env)
+        return json.loads(p.stdout) if p.returncode == 0 else p.stderr
+    v = run2()
+    ok('D26', '인터넷에 묻지 않으므로, 아직 받아 온 적 없는 새 커밋은 모름', v['stale'] == [] and len(v['same']) == 1 and by(v)['w2/old/CLAUDE.md']['bad'], v)
+    git(old, 'fetch', '-q')
+    v = run2(); d = by(v)
+    key = v['stale'][0]['key'] if v['stale'] else ''
+    ok('D27', '받아 온 기록보다 뒤처진 폴더: 새 커밋에서 바뀐 문서만 정리할 것에서 빼고, 겹친 규칙으로도 세지 않음. 그대로인 문서는 계속 봄', [(x['dir'], x['behind'], x['docs'], x['skip']) for x in v['stale']] == [(old, 2, 1, False)] and d['w2/old/CLAUDE.md']['stale'] and not d['w2/old/CLAUDE.md']['bad'] and not v['same'] and d['w2/old/.claude/rules/same.md']['bad'] and not d['w2/old/.claude/rules/same.md']['stale'], v)
+    ok('D28', '오래된 폴더도 목록에서 빼고 되돌릴 수 있음', [x['skip'] for x in run2('--skip', key)['stale']] == [True] and [x['skip'] for x in run2()['stale']] == [True] and [x['skip'] for x in run2('--unskip', key)['stale']] == [False])
+    ok('D29', '표의 칸과 제목에 든 이력도 줄 순서대로 찾고, 표에서는 그 칸만 보임', [(b['line'], b['text']) for b in d['w2/one/CLAUDE.md']['bad']] == [(3, '효율 규칙 (2026-09-14 결정)'), (6, '가드에 묶는다(2026-10-08)'), (8, '꼬리 줄이다 2026-10-09')], d['w2/one/CLAUDE.md']['bad'])
+    run2('--snap', one + '/CLAUDE.md')
+    put(one + '/CLAUDE.md', '- %s\n' % spread)
+    g = run2()['done']['docs'][0]
+    ok('D30', '정리하면서 표에서 사라진 규칙도 찾음', [x['line'] for x in g['lost']] == [7] and '금요일' in g['lost'][0]['text'], g)
     # ---------- 저장 위치 확인(막는 장치)
     kstore, guard = os.path.join(root, 'keep.json'), os.path.join(root, 'guard')
     keep = lambda *a: subprocess.run([sys.executable, '-B', os.path.join(ROOT, 'keep.py'), '--config', cfg, '--store', kstore, '--guard', guard, '--quick', *a], capture_output=True, text=True)
