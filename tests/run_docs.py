@@ -26,7 +26,7 @@ def put(p, t):
 
 
 PAST = ['훅을 껐다 2026-09-07 요청으로', '(2026-09-03 실제 지적: 커밋이 로컬에만 있었다)', '작업 20261208-public-cleanup에서 정함', '새 탭을 만들지 않는다(세 번 지적받았다)']
-RULE = ['2회차부터는 되돌린 자리만 다시 잰다', '3회 연속 실패하면 멈추고 묻는다', '2027-01-31까지는 옛 주소도 받는다', '날짜는 `2026-01-02` 꼴로 적는다', '시험을 지우지 않는다(건너뛰기도 안 됨)', '1분 넘게 걸릴 명령은 뒤에서 돌린다']
+RULE = ['2회차부터는 되돌린 자리만 다시 잰다', '3회 연속 실패하면 멈추고 묻는다', '2027-01-31까지는 옛 주소도 받는다', '날짜는 `2026-01-02` 꼴로 적는다', '시험을 지우지 않는다(건너뛰기도 안 됨)', '단계마다 세 줄로 적는다(검증 실패가 있었다면 회차별 까닭)', '작업을 멈추고 알린다(시험을 못 돌렸다면 그 까닭)', '답을 고친다(지적받으면 바로)', '1분 넘게 걸릴 명령은 뒤에서 돌린다']
 
 
 def main():
@@ -46,6 +46,7 @@ def main():
     put(shop + '/README.md', '# 가게\n')
     put(shop + '/.claude/rules/web.md', '---\npaths: src/web/**\n---\n- 화면 글은 짧게 쓴다 언제나\n')
     put(shop + '/.claude/agents/qa.md', '- 화면을 열어 본다 언제나\n')
+    put(shop + '/.claude/agents/pm.md', '- 언제나 먼저 묻는다. 새 탭은 열지\n  않는다(2026-09-07 지적: 여러 번\n  말했다. 다시 말했다 2026-09-08). 다음 문장이다.\n- 포트는 8090이다(2026-09-09 확정).\n- **지시(2026-09-10): "직접 본다."** 그림은 보조다.\n')
     put(api + '/CLAUDE.md', '- %s\n- 전체 시험: `npm test`를 돌리고 결과를 본다\n' % spread)
     os.makedirs(shop + '/.git/worktrees/two'); os.makedirs(api + '/.git')
     put(tree + '/.git', 'gitdir: %s/.git/worktrees/two\n' % shop)
@@ -68,11 +69,17 @@ def main():
     ok('D2', '이름이 아니라 자리로 역할을 정함: 전역·프로젝트·작업별·이어 읽는 문서·skill·agent·hook', [role.get(k) for k in ('home/.claude/CLAUDE.md', 'w/shop/CLAUDE.md', 'w/shop/.claude/rules/web.md', 'w/shop/docs/more.md', 'home/.claude/skills/deploy/SKILL.md', 'w/shop/.claude/agents/qa.md', 'home/.claude/hooks/say.py')] == ['global', 'project', 'task', 'project', 'skill', 'agent', 'hook'], role)
     ok('D3', '규칙처럼 보이는데 저절로 읽히지 않는 문서만 알림. 보통 문서·받은 skill·코드 속 @는 아님', role.get('w/shop/CLAUDE_deploy.md') == 'loose' and not {'w/shop/README.md', 'w/shop/docs/no.md', 'home/.claude/skills/synced/a/SKILL.md'} & set(role), role)
     bad = {k: [(b['why'], b['line']) for b in x['bad']] for k, x in d.items() if x['bad']}
-    ok('D4', '자리가 맞지 않는 내용: 전역에도 있는 것, 여러 프로젝트에 같은 것, 문단 속 이력. 주석과 프로젝트마다 다른 명령은 아님', bad.get('w/shop/CLAUDE.md') == [('both', 3), ('up', 4), ('hist', 6)], bad)
+    ok('D4', '자리가 맞지 않는 내용: 전역에도 있는 것, 문단 속 이력. 여러 프로젝트에 같은 규칙은 문서마다가 아니라 한 번만. 주석과 프로젝트마다 다른 명령은 아님', bad.get('w/shop/CLAUDE.md') == [('both', 3), ('hist', 6)] and [(x['text'], x['more'], [(os.path.relpath(p['path'], root), p['line']) for p in x['at']]) for x in v['same']] == [(spread, 'api-server, shop', [('w/api-server/CLAUDE.md', 1), ('w/shop/CLAUDE.md', 4)])] and 'w/api-server/CLAUDE.md' not in bad, (bad, v['same']))
     ok('D5', '전역 규칙에 든 한 프로젝트 이야기', [(b['why'], b['line'], b['more']) for b in d['home/.claude/CLAUDE.md']['bad']] == [('down', 2, 'api-server')], d['home/.claude/CLAUDE.md']['bad'])
     ok('D6', '같은 저장소의 다른 작업 폴더에 같은 규칙이 있는 것은 정상', 'w/shop-two/CLAUDE.md' not in bad, bad)
     ok('D7', 'hook에 적은 지난 일과 긴 skill', bad.get('home/.claude/hooks/say.py') == [('hist', 2)] and d['home/.claude/skills/big/SKILL.md']['long'] and not d['home/.claude/skills/deploy/SKILL.md']['long'], bad)
     ok('D8', '상한은 사용자가 고른 값으로', not d['w/shop/CLAUDE.md']['long'] and by(run('--limit', '100'))['w/shop/CLAUDE.md']['long'])
+    ok('D21', '나뉜 문장은 이어서 보이고, 한 문장은 한 번만', [b['text'] for b in d['w/shop/.claude/agents/pm.md']['bad']] == ['새 탭은 열지 않는다(2026-09-07 지적: 여러 번 말했다. 다시 말했다 2026-09-08).', '포트는 8090이다(2026-09-09 확정).', '**지시(2026-09-10): "직접 본다."**'], d['w/shop/.claude/agents/pm.md']['bad'])
+    ok('D22', '같은 저장소의 작업 폴더는 한 묶음', d['w/shop-two/CLAUDE.md']['repo'] == d['w/shop/CLAUDE.md']['repo'] == shop and d['home/.claude/CLAUDE.md']['repo'] is None)
+    key = v['same'][0]['key']
+    s = run('--skip', shop + '/CLAUDE.md', '--skip', key)
+    s1 = by(s)['w/shop/CLAUDE.md']
+    ok('D23', '목록에서 뺀 문서와 겹친 규칙은 다음 검사에도 빠져 있고, 되돌릴 수 있음. 모르는 것은 거절', s1['skip'] and by(run())['w/shop/CLAUDE.md']['skip'] and not s['same'] and [x['skip'] for x in run('--unskip', shop + '/CLAUDE.md')['same']] == [True] and [x['skip'] for x in run('--unskip', key)['same']] == [False] and isinstance(run('--skip', '/etc/hosts'), str), s1)
     v = run('--role', shop + '/CLAUDE_deploy.md', 'project')
     ok('D9', '읽히지 않는 문서의 역할은 사용자가 정하고, 다음 검사에도 남음', by(run())['w/shop/CLAUDE_deploy.md']['pick'] == 'project' and isinstance(run('--role', 'x', 'zzz'), str), v)
     # ---------- 정리하기 전 사본과 견주기
@@ -86,6 +93,16 @@ def main():
     g = run()['done']['docs'][0]
     ok('D11', '줄인 것은 남은 것, 다른 문서로 간 것은 옮긴 것, 이력은 따로, 어디에도 없는 규칙만 사라진 것', (g['kept'], g['moved'], g['hist'], [x['line'] for x in g['lost']]) == (1, 1, 1, [3]) and g['after'] < g['before'], g)
     ok('D12', '사본은 원래 글 그대로이고, 결과를 닫으면 다시 묻지 않음', '금요일' in open(g['copy'], encoding='utf8').read() and run('--done')['done'] is None and run()['done'] is None)
+    put(tree + '/CLAUDE.md', '- 두 번째 작업 폴더의 규칙은 여기 있다\n')
+    run('--snap', md)
+    put(tree + '/CLAUDE.md', '- 비었다\n')
+    ok('D24', '사본과 견주기는 같은 저장소의 다른 작업 폴더까지', [os.path.relpath(x['path'], root) for x in run()['done']['docs']] == ['w/shop-two/CLAUDE.md'])
+    put(cfg + '/CLAUDE.md', '- api-server 폴더에서는 포트를 8090으로 연다\n')
+    run('--snap', cfg + '/CLAUDE.md')
+    put(cfg + '/CLAUDE.md', '- 비었다\n')
+    put(api + '/CLAUDE.md', '- api-server 폴더에서는 포트를 8090으로 연다\n')
+    g = run()['done']['docs'][0]
+    ok('D25', '전역 규칙을 프로젝트로 옮긴 것은 사라진 것이 아님', (g['moved'], g['lost']) == (1, []), g)
     for n in range(7):
         run('--snap', md, '--until', '2026-12-2%dT00:00:00Z' % n)
     ok('D13', '사본은 다섯 묶음만 남김', len(os.listdir(copies)) == 5, os.listdir(copies))

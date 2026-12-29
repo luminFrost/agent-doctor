@@ -475,17 +475,17 @@ ipcMain.handle('keep', withLock(async (_e, op, arg) => {
   const r = await runPy([...keepArgs(), ...(op === 'refresh' ? [] : ['--quick']), ...(op === 'on' || op === 'off' || op === 'place' ? [`--${op}=${String(arg)}`] : [])], env);
   return diagCancelled ? { ok: false, cancelled: true } : keepSave(r);
 }));
-// ---------- 문서 관리: refresh(읽어서 견주기) · snap(정리 전 사본) · role(읽히지 않는 문서의 역할) · done(결과 닫기). 문서는 읽기만 하고 밖으로 보내지 않음
+// ---------- 문서 관리: refresh(읽어서 견주기) · snap(정리 전 사본) · role(읽히지 않는 문서의 역할) · skip·unskip(목록에서 빼기·되돌리기) · done(결과 닫기). 문서는 읽기만 하고 밖으로 보내지 않음
 ipcMain.handle('docs-view', () => readJSON(DC_VIEW, null));
 ipcMain.handle('docs', withLock(async (_e, op, arg) => {
-  if (!['refresh', 'snap', 'role', 'done'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (!['refresh', 'snap', 'role', 'done', 'skip', 'unskip'].includes(op)) return { ok: false, error: '모르는 요청' };
   if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
   diagCancelled = false;
   fs.mkdirSync(DATA, { recursive: true });
   const env = await engineEnv();
   if (diagCancelled) return { ok: false, cancelled: true };
   const limit = ((readJSON(KP_VIEW, null) || {}).place || {}).limit;
-  const more = op === 'snap' ? [`--snap=${String(arg)}`] : op === 'role' ? ['--role', ...(Array.isArray(arg) ? arg.slice(0, 2).map(String) : [])] : op === 'done' ? ['--done'] : [];
+  const more = op === 'snap' ? [`--snap=${String(arg)}`] : op === 'role' ? ['--role', ...(Array.isArray(arg) ? arg.slice(0, 2).map(String) : [])] : op === 'done' ? ['--done'] : op === 'skip' || op === 'unskip' ? (Array.isArray(arg) ? arg : []).map((x) => `--${op}=${String(x)}`) : [];
   const r = await runPy([DC_ENGINE, '--watch-stdin', '--store', DC_STORE, '--copies', DC_COPIES, ...(limit ? [`--limit=${limit}`] : []), ...untilArgs(), ...more], env);
   if (diagCancelled) return { ok: false, cancelled: true };
   if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
@@ -1899,8 +1899,10 @@ async function selftest(outFile) {
     fs.writeFileSync(mdE, '- 새 탭을 만들지 않는다\n');
     const eD = await js('window.api.docs("refresh")');
     const oneD = ((((eD.view || {}).done || {}).docs) || [])[0] || { lost: [] };
+    const kD = await js(`window.api.docs("skip", [${JSON.stringify(mdE)}])`), uD = await js(`window.api.docs("unskip", [${JSON.stringify(mdE)}])`);
+    const skD = (r) => (((r.view || {}).docs || []).find((x) => x.path === mdE) || {}).skip;
     await js('load().then(() => go("docs"))');
-    ok('E26', '문서 관리: claude를 부르지 않고 이력이 섞인 규칙을 찾고, 정리한 뒤 사라진 규칙을 화면에 보이며, 저장한 것은 나만 읽음', rd.ok && docD.role === 'global' && docD.bad.some((b) => b.why === 'hist') && sD.ok && oneD.lost.some((x) => x.text.includes('금요일')) && (await js('document.querySelector("#dc-done").textContent')).includes('금요일') && calls().length === cD && [DC_STORE, DC_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && (fs.statSync(DC_COPIES).mode & 0o077) === 0 && (await js('window.api.docs("rm")')).ok === false, JSON.stringify([rd.error, docD, sD.error, oneD]).slice(0, 700));
+    ok('E26', '문서 관리: claude를 부르지 않고 이력이 섞인 규칙을 찾고, 정리한 뒤 사라진 규칙을 화면에 보이며, 목록에서 빼고 되돌릴 수 있고, 저장한 것은 나만 읽음', rd.ok && skD(kD) === true && skD(uD) === false && docD.role === 'global' && docD.bad.some((b) => b.why === 'hist') && sD.ok && oneD.lost.some((x) => x.text.includes('금요일')) && (await js('document.querySelector("#dc-done").textContent')).includes('금요일') && calls().length === cD && [DC_STORE, DC_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && (fs.statSync(DC_COPIES).mode & 0o077) === 0 && (await js('window.api.docs("rm")')).ok === false, JSON.stringify([rd.error, docD, sD.error, oneD]).slice(0, 700));
     const pD = await js('window.api.keep("place", 1000)');
     const hookD = (((((pD.view || {}).hooks || {}).UserPromptSubmit || [])[0] || {}).hooks || [])[0] || {};
     const askD = (x) => String((spawnSync('/bin/sh', ['-c', hookD.command || 'true'], { input: JSON.stringify({ cwd: homeRP, ...x }), encoding: 'utf8', timeout: 20000 })).stdout);
