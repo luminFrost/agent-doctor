@@ -94,6 +94,6 @@
   "repository": "github:luminFrost/agent-doctor",
   "installCommand": "curl -fsSL https://raw.githubusercontent.com/luminFrost/agent-doctor/main/install-app.sh | bash",
   "feedback": {
-    "url": ""
+    "url": "https://agent-doctor-feedback.luminfrost.workers.dev"
   }
 }
