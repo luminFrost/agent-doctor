@@ -8,6 +8,7 @@ const Since = require('./since.js');
 const Tidy = require('./tidy.js');
 const AiResult = require('./airesult.js');
 const ClaudeLink = require('./claudelink.js');
+const Feedback = require('./feedback.js');
 const Verdict = require('./renderer/verdict.js');  // 결론·전후 비교는 화면과 같은 것을 쓴다
 
 if (process.env.CA_DATA_DIR) app.setPath('userData', process.env.CA_DATA_DIR);  // 시험: 사람이 쓰는 앱과 자물쇠(앱 하나만)·저장소를 나누어
@@ -51,7 +52,8 @@ let lastRevealed = '';  // 앱 시험: Finder에서 무엇을 보이려 했는�
 let lastOpenedAtScan = '';  // 앱 시험: 첫 검사가 끝났을 때 무엇을 열려 했는지
 let lastReportOut = '';  // 앱 시험: 엔진에 넘긴 보고서 쓰기 자리
 let cancelled = false;  // 사람이 멈춘 검사는 오류가 아니다
-const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(문제 알리기에 씀)
+const ERR_FILE = path.join(DATA, 'last-error.txt');  // 검사가 실패하면 엔진 오류 전문을 남긴다(의견에 씀)
+const FB_STORE = path.join(DATA, 'feedback.json');   // 틀렸다고 표시한 것과 이미 보낸 번호(이 PC에만)
 
 function readJSON(p, dflt) {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return dflt; }
@@ -684,40 +686,48 @@ async function doUpdate() {
   }
 }
 ipcMain.handle('do-update', () => doUpdate());
-// 문제 알리기: 진단 정보를 채운 의견 폼(구글 폼, 계정 없이 응답)을 브라우저로 연다. 진단 정보에는 경로·사용자 이름·규칙 내용을 넣지 않는다
-const FEEDBACK = require('./package.json').feedback || {};
-function scrub(t) {
-  let s = String(t || '');
-  for (const h of [process.env.CA_ENGINE_HOME, app.getPath('home')].filter(Boolean)) s = s.split(h).join('~');
-  s = s.replace(/\/(Users|home)\/[^/\s]+/g, '/$1/…');
-  const u = require('os').userInfo().username;
-  return u ? s.split(u).join('…') : s;
-}
-function diagText(extra) {
+// 의견: 틀렸다고 표시한 것과 앱이 스스로 찾은 것을 모아 두고, 사람이 "보내기"를 누를 때만 받는 창구로 보낸다
+const fbUrl = () => process.env.CA_FEEDBACK_URL || (require('./package.json').feedback || {}).url || '';
+const fbBook = () => { const b = readJSON(FB_STORE, null) || {}; return { marks: b.marks && typeof b.marks === 'object' ? b.marks : {}, sent: Array.isArray(b.sent) ? b.sent : [] }; };
+function fbData() {
   const st = state();
-  const p = st.plan || {};
-  const g = [0, 0, 0];
-  (p.rows || []).forEach((r) => { g[r.g === 0 ? 0 : r.g <= 2 ? 1 : 2] += 1; });
-  let err = '';
-  try { const t = fs.readFileSync(ERR_FILE, 'utf8').split('\n'); err = (t.find((l) => l.startsWith('오류:')) || t[1] || '').slice(0, 300); } catch { /* 오류 기록 없음 */ }
-  return scrub([
-    `버전 ${app.getVersion()}`,
-    `macOS ${process.getSystemVersion()} · ${process.arch}`,
-    `python ${st.python ? '있음' : '없음'}`,
-    `마지막 검사 ${p.now || '없음'} · 대화 기록 ${p.ntr == null ? '-' : p.ntr}개 · 점검 대상 ${(p.targets || []).filter((t) => t.included).length}곳 · 조치 필요 ${g[0]} · 확인 권장 ${g[1]} · 참고 ${g[2]}`,
-    `읽지 못한 것 ${JSON.stringify(p.skipped || {})}`,
-    `마지막 오류 ${err || '없음'}`,
-    ...(extra || []),
-  ].join('\n'));
+  const p = st.plan && st.plan.format === Verdict.PLAN_FORMAT ? st.plan : null;
+  const dg = st.diag && st.diag.dir ? { ...st.diag, uses: ((readJSON(path.join(st.diag.dir, 'result.json'), {}) || {}).scan || {}).uses || {} } : {};
+  let err = ''; try { err = fs.readFileSync(ERR_FILE, 'utf8'); } catch { /* 오류 기록 없음 */ }
+  const names = ((p && p.targets) || []).flatMap((t) => [t.name, path.basename(t.top || '')]);
+  return { home: homeDir(), user: require('os').userInfo().username, projects: [...new Set(names)], plan: p || {}, diag: dg, gains: readJSON(GN_VIEW, null), err, now: Date.now() };
 }
-ipcMain.handle('report-problem', (_e, { kind, item } = {}) => {
-  const diag = diagText(item ? [`항목 ${item.id} — ${item.title}`] : []);
-  const u = new URL(FEEDBACK.form);
-  u.searchParams.set('usp', 'pp_url');
-  u.searchParams.set(FEEDBACK.entries.kind, kind || '문제');
-  u.searchParams.set(FEEDBACK.entries.diag, diag);
-  openExternal(u.href);
-  return { diag };
+function fbView() {
+  const b = fbBook();
+  return { ready: !!fbUrl(), why: Feedback.WHY, marks: Object.entries(b.marks).map(([key, x]) => ({ key, ...x })), auto: Feedback.auto(fbData()).filter((x) => !b.sent.includes(x.id)), app: app.getVersion(), os: `macOS ${process.getSystemVersion()} · ${process.arch}` };
+}
+ipcMain.handle('feedback-view', () => fbView());
+ipcMain.handle('feedback-mark', (_e, { key, why } = {}) => {   // 누른 때의 판단을 그대로 적어 둔다(다음 검사에서 사라져도 보낼 수 있게)
+  const b = fbBook();
+  if (!why) delete b.marks[key]; else { const x = Feedback.wrong(fbData(), String(key), why); if (!x) return { ok: false, error: '그 항목을 찾지 못했습니다. 다시 검사한 뒤 눌러 주세요.' }; b.marks[key] = x; }
+  writeJSON(FB_STORE, b);
+  return { ok: true, view: fbView() };
+});
+let fbBusy = false;
+ipcMain.handle('feedback-send', async (_e, { text, ids, pictures } = {}) => {
+  if (fbBusy) return { ok: false, error: '보내는 중입니다' };
+  const url = fbUrl();
+  if (!url) return { ok: false, error: '이 버전에는 받는 곳이 아직 없습니다' };
+  const v = fbView(); const want = new Set(ids || []);
+  const items = [...v.marks, ...v.auto].filter((x) => want.has(x.id));   // 화면이 준 글이 아니라 여기서 모은 것만 보낸다
+  const body = JSON.stringify({ v: 1, app: v.app, os: v.os, text: String(text || '').trim().slice(0, 5000), items: items.slice(0, 40).map(({ kind, title, why, lines }) => ({ kind, title, ...(why ? { why } : {}), lines })), pictures: (pictures || []).slice(0, 3) });
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 60000);
+  fbBusy = true;
+  try {
+    const r = await net.fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: ctl.signal, credentials: 'omit' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) return { ok: false, error: String(j.error || `받는 곳이 답하지 않습니다(${r.status})`).slice(0, 120) };
+    const b = fbBook();
+    for (const x of items.slice(0, 40)) { if (x.key) { if ((b.marks[x.key] || {}).id === x.id) delete b.marks[x.key]; } else b.sent.push(x.id); }
+    b.sent = b.sent.slice(-200);
+    writeJSON(FB_STORE, b);
+    return { ok: true, pictures: Number(j.pictures) || 0, view: fbView() };
+  } catch { return { ok: false, error: '인터넷에 연결하지 못했습니다' }; } finally { clearTimeout(t); fbBusy = false; }
 });
 ipcMain.handle('open-release', (_e, page) => { openExternal(isReleasePage(page) ? page : RELEASES); return true; });
 
@@ -1141,8 +1151,8 @@ async function selftest(outFile) {
       var top=[...s.querySelectorAll(":scope > table th")].map(t=>t.textContent.trim());
       return JSON.stringify({open:adv.open,top:top,inAdv:!!adv.querySelector("#set-vague")&&!!adv.querySelector("#inc-add")&&!!adv.querySelector("#exc-add"),ta:s.querySelectorAll("textarea").length,save:!!s.querySelector("#set-save"),vis:adv.querySelector("#inc-add").checkVisibility()})})()`);
     const lay = setLay.startsWith('{') ? JSON.parse(setLay) : {};
-    ok('A38', '설정 첫 화면은 버전·업데이트, 앱 공유, 자동 확인, 용량, 문제 알리기만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
-      lay.open === false && lay.top.join('|') === '버전|앱 공유|자동 확인|저장 공간|의견' && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
+    ok('A38', '설정 첫 화면은 버전·업데이트, 앱 공유, 자동 확인, 용량만, 모호한 표현·폴더 설정은 접힌 "고급"(처음엔 닫힘, 안 보임), 글상자·저장 버튼 없음',
+      lay.open === false && lay.top.join('|') === '버전|앱 공유|자동 확인|저장 공간' && lay.inAdv && lay.ta === 0 && !lay.save && lay.vis === false, setLay);
     await js('document.querySelector("#set-adv").open = true; document.querySelector("#set-vague").click()');
     await new Promise((r) => setTimeout(r, 400));
     ok('A11', '고급의 "모호한 표현 검사"을 켜면 저장 버튼 없이 바로 설정 파일에 반영', (readJSON(CONFIG, {}).checks || {}).vague && readJSON(CONFIG, {}).checks.vague.enabled === true);
@@ -1208,8 +1218,8 @@ async function selftest(outFile) {
     await js('document.querySelector(".side a[data-s=home]").click()');
     const homeTxt = await js('document.querySelector("#h-steps").textContent + document.querySelector(".ver").textContent');
     const priv32 = await js('(document.querySelector("#h-privacy") || {}).textContent || ""');
-    ok('A32', '처음 안내에 약속 세 가지("바꾸지 않음·밖으로 보내지 않음·동의할 때만")가 있고, "대화 기록을 읽음 · 밖으로 보내지 않음 · 인터넷은 업데이트 확인·문제 알리기와 동의한 진단서 분석 때만"은 "더 보기" 안에', /바꾸지 않습니다/.test(homeTxt) && /밖으로 보내지 않습니다/.test(homeTxt) && /동의할 때만/.test(homeTxt)
-      && /대화 기록을 읽/.test(priv32) && /밖으로 보내지 않/.test(priv32) && /인터넷은 업데이트 확인·문제 알리기를 누를 때와/.test(priv32) && /동의할 때/.test(priv32), homeTxt.slice(0, 200));
+    ok('A32', '처음 안내에 약속 세 가지("바꾸지 않음·밖으로 보내지 않음·동의할 때만")가 있고, "대화 기록을 읽음 · 밖으로 보내지 않음 · 인터넷은 업데이트 확인·의견 보내기와 동의한 진단서 분석 때만"은 "더 보기" 안에', /바꾸지 않습니다/.test(homeTxt) && /밖으로 보내지 않습니다/.test(homeTxt) && /동의할 때만/.test(homeTxt)
+      && /대화 기록을 읽/.test(priv32) && /밖으로 보내지 않/.test(priv32) && /인터넷은 업데이트 확인·의견 보내기를 누를 때와/.test(priv32) && /동의할 때/.test(priv32), homeTxt.slice(0, 200));
     // 멈추기: "엔진 종료 코드 null" 같은 말이 아니라 "멈췄습니다"
     await js('document.querySelector(".side a[data-s=home]").click(); document.querySelector("#scan-btn").click()');
     const running = await wait('/읽는 중|점검하는 중/.test(document.querySelector("#s-msg").textContent)', 10000, 20);  // 엔진이 실제로 도는 중일 때 누른다
@@ -1227,17 +1237,20 @@ async function selftest(outFile) {
     const emsg = await js('document.querySelector("#scan").innerText');
     ok('A19', '검사 실패 → 화면에 원인 문장(설정 파일이 올바른 JSON이 아님)과 오류 기록 위치, 앱에서 못 쓰는 "--debug" 안내는 없음', emsg.includes('올바른 JSON') && emsg.includes('last-error.txt') && !emsg.includes('--debug'), emsg.slice(0, 160));
     ok('A20', '오류 기록 파일(last-error.txt)에 엔진이 낸 오류 전문이 남음', fs.existsSync(ERR) && fs.readFileSync(ERR, 'utf8').includes('올바른 JSON'), fs.existsSync(ERR) ? fs.readFileSync(ERR, 'utf8').slice(0, 120) : '파일 없음');
-    // 문제 알리기: 진단 정보를 채운 의견 폼을 브라우저로. 진단 정보에 경로·사용자 이름은 없어야 한다(마지막 오류 줄에 설정 파일 경로가 있었음 — A19)
-    const FB = require('./package.json').feedback;
-    const params = (u) => { try { return new URL(u).searchParams; } catch { return new URLSearchParams(); } };
+    // 의견: 가짜 받는 창구로 끝까지 보낸다. 경로·사용자 이름은 없어야 한다(마지막 오류 줄에 설정 파일 경로가 있었음 — A19)
     const leaky = (t) => t.includes(require('os').homedir()) || t.includes(require('os').userInfo().username) || /\/Users\/[^/…\s]/.test(t);
-    lastExternal = '';
-    await js('document.querySelector(".side a[data-s=settings]").click()');
-    await js('(document.querySelector("#report-problem") || { click() {} }).click()');
-    await new Promise((r) => setTimeout(r, 300));
-    const q1 = params(lastExternal);
-    const diag1 = q1.get(FB.entries.diag) || '';
-    ok('A28', '설정의 "문제 알리기" → 진단 정보(버전·macOS·칩·마지막 검사 숫자·마지막 오류 줄)를 채운 의견 폼을 브라우저로, 진단 정보에 경로·사용자 이름 없음', lastExternal.startsWith(FB.form) && q1.get(FB.entries.kind) === '문제' && diag1.includes(app.getVersion()) && /macOS/.test(diag1) && diag1.includes('올바른 JSON') && !leaky(diag1), `${diag1.slice(0, 160)}`);
+    const fbGot = []; let fbSay = [200, { ok: true, pictures: 1 }];
+    const fbSrv = require('http').createServer((q, r) => { let x = ''; q.on('data', (c) => { x += c; }); q.on('end', () => { fbGot.push(x); r.writeHead(fbSay[0], { 'content-type': 'application/json' }); r.end(JSON.stringify(fbSay[1])); }); });
+    await new Promise((r) => fbSrv.listen(0, '127.0.0.1', r));
+    process.env.CA_FEEDBACK_URL = `http://127.0.0.1:${fbSrv.address().port}/`;
+    await js('document.querySelector(".side a[data-s=feedback]").click()');
+    await wait('/검사하다 멈춤/.test(document.querySelector("#fb-items").textContent)', 5000);
+    const seen28 = await js('document.querySelector("#fb-items").textContent');
+    const none28 = fbGot.length;
+    await js('(async () => { const c = document.createElement("canvas"); c.width = 40; c.height = 30; const b = await new Promise((r) => c.toBlob(r, "image/png")); await fbAdd([b]); document.querySelector("#fb-text").value = "순서가 보이면 좋겠습니다"; fbLock(); document.querySelector("#fb-send").click(); })()');
+    await wait('/보냈습니다|못했습니다/.test(document.querySelector("#fb-msg").textContent)', 10000);
+    const g28 = JSON.parse(fbGot[0] || '{}'); const after28 = await js('document.querySelector("#fb-items").textContent');
+    ok('A28', '검사가 실패하면 의견 화면에 오류가 담기고, "보내기"를 눌러야 글·사진·오류가 받는 창구로 감. 경로·사용자 이름 없음, 보낸 것은 다시 담지 않음', none28 === 0 && fbGot.length === 1 && g28.app === app.getVersion() && g28.text === '순서가 보이면 좋겠습니다' && g28.pictures.length === 1 && g28.pictures[0].startsWith('/9j/') && g28.items.some((i) => i.kind === 'error' && /올바른 JSON/.test(i.lines.join())) && !leaky(JSON.stringify(g28.items) + seen28) && !/검사하다 멈춤/.test(after28), JSON.stringify([none28, fbGot.length, g28.items, after28.slice(0, 80)]).slice(0, 400));
     lastExternal = '';
     // 단추·안내 낱말이 동작과 같음(UX 라이터 점검 17곳, 사람 결정 2026-12-23 "추천대로")
     const T05 = await js(`(() => { const q = (x) => (document.querySelector(x) || {}).textContent || ''; return { see: q('#ctabs a[data-s=result]').replace(/[0-9]+$/, ''), hid: q('#ctabs a[data-s=ignore]').replace(/[0-9]+$/, '').trim(), rep: q('#report-btn'), hist: q('#ctabs a[data-s=history]'), histH: q('#history h2'), ver: q('.ver'), sub: q('#h-sub'), priv: q('#h-privacy'), dg: q('#diag-card') || document.body.innerText, scanLine: q('#scan .row .muted') }; })()`);
@@ -1378,7 +1391,6 @@ async function selftest(outFile) {
     await js('document.querySelector("#ctabs a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));
-    const gr = await js('(document.querySelector("#detail .greport") || {}).textContent || ""');
     copyFail = true;
     await js('(document.querySelector("#detail .gcmd .gcopy") || { click() {} }).click()');
     await new Promise((r) => setTimeout(r, 300));
@@ -1387,17 +1399,26 @@ async function selftest(outFile) {
     await js('(document.querySelector("#detail .gcmd .gcopy") || { click() {} }).click()');
     await new Promise((r) => setTimeout(r, 300));
     const cs = await js('(document.querySelector("#detail .gcmd .gcopy") || {}).textContent || ""');
-    ok('B06', '항목 단추는 "틀렸다고 알리기(의견 폼 열림)", 복사가 실패하면 "복사하지 못했습니다"(복사했다고 하지 않음), 성공하면 "복사했습니다"',
-      gr === '틀렸다고 알리기(의견 폼 열림)' && cf[0] !== '복사했습니다' && cf.join(' ').includes('복사하지 못했습니다') && cs === '복사했습니다', JSON.stringify([gr, cf, cs]));
+    ok('B06', '복사가 실패하면 "복사하지 못했습니다"(복사했다고 하지 않음), 성공하면 "복사했습니다"',
+      cf[0] !== '복사했습니다' && cf.join(' ').includes('복사하지 못했습니다') && cs === '복사했습니다', JSON.stringify([cf, cs]));
     await js('document.querySelector("#ctabs a[data-s=result]").click()');
     await js('document.querySelector("#rows .item").click()');
     await new Promise((r) => setTimeout(r, 300));
     const firstId = await js('document.querySelector("#rows .item").dataset.id');
-    await js('(document.querySelector("#detail .greport") || { click() {} }).click()');
+    await js('document.querySelector("#detail [data-fb-open]").click()');
+    await js('document.querySelector("#detail [data-why=num]").click()');
+    await wait('/의견에 담았습니다/.test(document.querySelector("#detail").textContent)', 5000);
+    fbSay = [429, { ok: false, error: '오늘은 의견이 많아 더 받지 못합니다' }];
+    await js('document.querySelector("#detail [data-fb-go]").click()');
     await new Promise((r) => setTimeout(r, 300));
-    const q2 = params(lastExternal);
-    const diag2 = q2.get(FB.entries.diag) || '';
-    ok('A29', '항목의 "이 항목이 틀렸어요" → 종류 "항목이 틀렸어요", 진단 정보에 그 항목 번호·제목(경로 없음)', lastExternal.startsWith(FB.form) && q2.get(FB.entries.kind) === '항목이 틀렸어요' && diag2.includes(firstId) && !leaky(diag2), diag2.slice(0, 160));
+    await js('document.querySelector("#fb-send").click()');
+    await wait('/못했습니다/.test(document.querySelector("#fb-msg").textContent)', 10000);
+    const msg29 = await js('document.querySelector("#fb-msg").textContent'); const g29 = JSON.parse(fbGot[fbGot.length - 1]); const w29 = g29.items.find((i) => i.kind === 'wrong') || { lines: [] };
+    const kept29 = Object.keys(readJSON(FB_STORE, { marks: {} }).marks);
+    ok('A29', '항목의 "틀림" → 까닭 → 그 항목의 번호·판단이 보내는 글에 담김(경로 없음). 받는 곳이 거절하면 까닭을 말하고 표시는 남음', w29.why === '숫자가 다름' && w29.lines.join().includes(firstId) && !leaky(JSON.stringify(g29.items)) && /오늘은 의견이 많아/.test(msg29) && kept29.length === 1, JSON.stringify([w29, msg29, kept29]).slice(0, 300));
+    await js('window.api.feedbackMark(FB.marks[0].key, null)');
+    fbSrv.close(); delete process.env.CA_FEEDBACK_URL;
+    await js('document.querySelector("#ctabs a[data-s=result]").click()');
     // 업데이트 확인: 가짜 GitHub 서버로 최신·새 버전·연결 안 됨 세 경우
     const http = require('http');
     let mode = 'latest';
@@ -1998,7 +2019,7 @@ async function selftest(outFile) {
     ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
-    ok('D25', '홈 안내: 밖으로 보내지 않음, 인터넷은 업데이트·문제 알리기와 동의한 내용 분석·실측 때만(앞뒤가 어긋나지 않음)', priv.includes('밖으로 보내지 않습니다') && priv.includes('동의할 때') && !priv.includes('누를 때만 인터넷을 씁니다'), priv);
+    ok('D25', '홈 안내: 밖으로 보내지 않음, 인터넷은 업데이트·의견 보내기와 동의한 내용 분석·실측 때만(앞뒤가 어긋나지 않음)', priv.includes('밖으로 보내지 않습니다') && priv.includes('동의할 때') && !priv.includes('누를 때만 인터넷을 씁니다'), priv);
     await js('document.querySelector(".side a[data-s=home]").click()');
     // 실측이 실패하면 맨 위 안내도 "실측은 실패했습니다"와 할 일(실측 대상이 있는 가짜 홈으로)
     const keepHome = process.env.CA_ENGINE_HOME;

@@ -1,7 +1,7 @@
 {
   "name": "agent-doctor-app",
   "productName": "Agent Doctor",
-  "version": "0.20.4",
+  "version": "0.21.0",
   "description": "AI 설정 진단 — Claude Code 설정·문서 점검 앱",
   "main": "main.js",
   "private": true,
@@ -24,6 +24,7 @@
       "preload.js",
       "since.js",
       "claudelink.js",
+      "feedback.js",
       "tidy.js",
       "airesult.js",
       "renderer/**/*",
@@ -93,12 +94,6 @@
   "repository": "github:luminFrost/agent-doctor",
   "installCommand": "curl -fsSL https://raw.githubusercontent.com/luminFrost/agent-doctor/main/install-app.sh | bash",
   "feedback": {
-    "form": "https://docs.google.com/forms/d/e/1FAIpQLSd6sJ0pGZoO-JQEeb-eEm5xnLRXMLW9d_XlS3IzfeSB9iQYlQ/viewform",
-    "entries": {
-      "kind": "entry.1869166007",
-      "body": "entry.1661432483",
-      "diag": "entry.1553241966"
-    },
-    "issues": "https://github.com/luminFrost/agent-doctor/issues/new/choose"
+    "url": "https://agent-doctor-feedback.luminfrost.workers.dev"
   }
 }

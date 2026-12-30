@@ -10,7 +10,17 @@ def clone(tmp, name):
     subprocess.run(['git', 'clone', '-q', '--no-tags', ROOT, d], check=True)
     subprocess.run(['git', '-C', d, 'config', 'user.email', 'test@example.com'], check=True)
     subprocess.run(['git', '-C', d, 'config', 'user.name', 'test'], check=True)
+    set_url(d, 'https://relay.example.com/')      # 아직 받는 곳을 만들지 않은 저장소에서도 나머지 단계를 시험한다
     return d
+
+
+def set_url(d, url):
+    p = os.path.join(d, 'app', 'package.json')
+    j = json.load(open(p, encoding='utf8'))
+    j['feedback']['url'] = url
+    with open(p, 'w', encoding='utf8') as f:
+        f.write(json.dumps(j, ensure_ascii=False, indent=2) + '\n')
+    subprocess.run(['git', '-C', d, 'commit', '-qam', '받는 곳', '--allow-empty'], check=True)
 
 
 def rel(d, *args):
@@ -40,6 +50,10 @@ def main():
         subprocess.run(['git', '-C', d, 'commit', '-qam', '버전 어긋남'], check=True)
         r = rel(d, '--notes', notes)
         res.append(('R3', '엔진·앱·잠금 파일 버전이 어긋나면 멈춤', r.returncode != 0 and '버전' in r.stderr, r.stderr.strip()[-120:]))
+        d = clone(tmp, 'nourl')
+        set_url(d, '')
+        r = rel(d, '--notes', notes)
+        res.append(('R8', '의견을 받는 곳의 주소가 없으면 멈춤', r.returncode != 0 and '의견을 받는 곳' in r.stderr, r.stderr.strip()[-120:]))
         d = clone(tmp, 'nonotes')
         r = rel(d)
         res.append(('R4', '바뀐 것 메모(--notes)가 없으면 멈춤', r.returncode != 0 and '바뀐 것' in r.stderr, r.stderr.strip()[-120:]))

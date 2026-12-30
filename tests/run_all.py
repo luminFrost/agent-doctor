@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = ['run_ui', 'run_golden', 'run_gains', 'run_structure', 'run_content', 'run_report', 'run_diagnose', 'run_repeats', 'run_keep', 'run_docs', 'run_accuracy', 'run_worklog', 'run_handoff', 'check_docs', 'check_public', 'e2e_install', 'install_app_test']
 OLD = ['run_gains', 'run_keep', 'run_docs', 'run_accuracy']      # Mac 기본 파이썬(3.9)에서도
-JS = ['verdict_test', 'since_test', 'tidy_test', 'week_test', 'airesult_test', 'claudelink_test']
+JS = ['verdict_test', 'since_test', 'tidy_test', 'week_test', 'airesult_test', 'claudelink_test', 'feedback_test']
 
 
 def git(*a):

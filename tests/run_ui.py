@@ -23,6 +23,8 @@ window.api = new Proxy({}, { get: (_t, k) => (...a) => { if (k === 'onProgress')
 TEST = r'''
 const out = []; const ok = (id, desc, pass, note) => out.push({ id, desc, ok: !!pass, note: JSON.stringify(note === undefined ? '' : note) });
 const tick = (n = 5) => new Promise((r) => setTimeout(r, n));
+// 사진 읽기는 가상 시간 밖에서 돈다: 끝날 때까지 쉬지 않고 돌아 가상 시간이 먼저 다 지나가지 않게 한다
+const real = async (p) => { let end = false; p.then(() => { end = true; }, () => { end = true; }); while (!end) { for (let i = 0, x = 0; i < 1e6; i += 1) x += i; await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); } return p; };
 const task = (k) => homeTasks().find((x) => x.k.startsWith(k)) || null;
 const dis = (q) => document.querySelector(q).disabled;
 const ALL = ['#scan-btn', '#rescan', '#dg-remake', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#h-share'];
@@ -513,7 +515,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
     await clOpen({ text: 'x', cwd: '/h' }); await press('#cl-go'); keepSet('homeLater', { since: Date.now() }); window.dispatchEvent(new Event('focus')); await tick(); const b130 = [vis('#note2'), tx('#note2')]; document.querySelector('#note2').click(); const c130 = [h2(), tx('#h-one')]; go('work'); window.dispatchEvent(new Event('focus')); await tick(); const d130 = vis('#note2');
     ok('U130', 'Claude Code를 열고 돌아오면 바뀐 것을 저절로 알아보고 다시 검사를 권함(열지 않았으면 보지 않고, 같은 것을 두 번 알리지 않음)', !a130[0] && !a130[1] && b130[0] && /바뀐 것이 있습니다/.test(b130[1]) && /나아졌는지/.test(c130[0]) && /mega 플러그인을 끔/.test(c130[1]) && !d130, [a130, b130, c130, d130]); over.since = async () => []; clAway = false; localStorage.removeItem('homeLater');
     const nav = [...document.querySelectorAll('.side a')].filter((a) => !a.hidden).map((a) => a.querySelector('span').textContent); const tabs = [...document.querySelectorAll('#ctabs a')].map((a) => a.dataset.s); const tb = tabs.map((t) => { document.querySelector(`#ctabs a[data-s=${t}]`).click(); return document.querySelector(`#${t}`).classList.contains('on') && vis('#ctabs') && document.querySelector('.side a.on').dataset.s === 'check' && document.querySelectorAll('#ctabs a.on').length === 1; }); go('home');
-    ok('U131', '메뉴는 일곱, 검사 결과 아래에 요약·개선 항목·플러그인·검사 기록·숨김 항목이 모두 있고 다른 화면에서는 탭이 없음', nav.join() === '홈,규칙 관리,문서 관리,시간 분석,작업 기록,검사 결과,설정' && tabs.join() === 'check,result,plugs,history,ignore' && tb.every(Boolean) && !vis('#ctabs'), [nav, tabs, tb]);
+    ok('U131', '메뉴는 여덟, 검사 결과 아래에 요약·개선 항목·플러그인·검사 기록·숨김 항목이 모두 있고 다른 화면에서는 탭이 없음', nav.join() === '홈,규칙 관리,문서 관리,시간 분석,작업 기록,검사 결과,의견,설정' && tabs.join() === 'check,result,plugs,history,ignore' && tb.every(Boolean) && !vis('#ctabs'), [nav, tabs, tb]);
     // 이름의 기준(0.18.2): 메뉴·탭·제목·접은 칸·표의 이름은 명사. 풀어 쓴 말(~기, ~것, ~한 일, ~나?)을 쓰지 않는다
     { const nm = [...document.querySelectorAll('.side a, .ctabs a, main h2:not(#h-one h2), main h3:not(article h3), h1.lab, summary, main th, .sheet h3, .steps li')].map((x) => { const y = x.cloneNode(true); y.querySelectorAll('.muted, .c').forEach((z) => z.remove()); return y.textContent.trim(); }).filter(Boolean);
       const odd = nm.filter((x) => /(기|것|일|나|까|요|다|음)[?.]?$/.test(x) && !/(필요|추가일|붙여 넣기)$/.test(x));
@@ -697,6 +699,31 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
         delete over.copy;
         delete over.docsView; delete over.docs; kv2 = kvD; }
       base.state = st0; delete over.keepView; delete over.keep; delete over.auto; await load();
+      // 의견 보내기
+      { const WHYS = { num: '숫자가 다름', cause: '원인이 다름' }; let fv = { ready: true, why: WHYS, marks: [], auto: [{ id: 'a1', kind: 'mismatch', title: '끈 플러그인이 그 뒤에도 돎', lines: ['플러그인: mega', '끈 날: 12-20'] }] };
+        const wm = { key: 'cause:block|G', id: 'm1', kind: 'wrong', title: '잃은 시간: 훅이 도구를 막음', why: '원인이 다름', lines: ['42번'] };
+        over.feedbackView = async () => fv; over.feedbackMark = async (k, y) => { fv = { ...fv, marks: y ? [{ ...wm, key: k, why: WHYS[y] }] : [] }; return { ok: true, view: fv }; };
+        const q = (s) => document.querySelector(s); const T = (s) => (q(s) || {}).textContent || '';
+        await load(); go('feedback'); await tick();
+        ok('U217', '의견 화면: 앱이 스스로 찾은 것이 근거와 함께 담겨 있고, 메뉴 숫자는 내가 표시한 것만', /끈 플러그인이 그 뒤에도 돎/.test(T('#fb-items')) && /12-20/.test(T('#fb-items')) && T('#fb-h').includes('1건') && q('#nav-fb').hidden, T('#fb-items'));
+        document.querySelector('#gn-list').insertAdjacentHTML('beforeend', '<div id="fbt">' + fbBtn('cause:block|G') + '</div>');
+        q('#fbt [data-fb-open]').click(); await tick(); const why = [...document.querySelectorAll('#fbt [data-why]')].map((b) => b.textContent).join(); q('#fbt [data-why="cause"]').click(); await tick(20);
+        ok('U218', '틀림 → 까닭 고르기 → 담겼지만 아직 보내지 않았다고 말함, 메뉴 숫자 1', why === '숫자가 다름,원인이 다름' && /아직 보내지 않았습니다/.test(T('#fbt')) && /틀림: 원인이 다름/.test(T('#fbt')) && T('#nav-fb') === '1' && !calls.some((c) => c[0] === 'feedbackSend'), T('#fbt'));
+        q('#fbt [data-fb-go]').click(); await tick(20); const on = q('#feedback').classList.contains('on'); q('#fb-items [data-id="a1"]').click(); await tick();
+        const box = q('#fb-text'); box.value = '순서가 보이면 좋겠습니다'; box.dispatchEvent(new Event('input'));
+        const cv = document.createElement('canvas'); cv.width = 3000; cv.height = 900; const png = new Blob([Uint8Array.from(atob(cv.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/png' });      // toBlob은 가상 시간에서 끝나지 않음
+       
+        await real(fbAdd([png, new Blob(['글'], { type: 'image/png' })])); const m1 = T('#fb-msg'); const im = new Image(); await real(new Promise((r) => { im.onload = r; im.onerror = r; im.src = q('#fb-pics img').src; }));
+        ok('U219', '사진은 줄여서 JPEG로 다시 그리고, 못 여는 것은 말함', fbPics.length === 1 && fbPics[0].startsWith('/9j/') && im.width === 1600 && /1장을 열지 못했습니다/.test(m1), [im.width, m1]);
+        await real(fbAdd([png, png, png])); ok('U220', '사진은 3장까지', fbPics.length === 3 && !q('#fb-add') && /3장까지/.test(T('#fb-msg')), T('#fb-msg')); q('#fb-pics [data-pic="2"]').click(); q('#fb-pics [data-pic="1"]').click(); await tick();
+        over.feedbackSend = async () => ({ ok: false, error: '인터넷에 연결하지 못했습니다' }); q('#fb-send').click(); await tick(20);
+        ok('U221', '실패하면 까닭을 말하고 쓴 글·사진·표시가 그대로', /연결하지 못했습니다/.test(T('#fb-msg')) && box.value !== '' && fbPics.length === 1 && FB.marks.length === 1 && !q('#fb-send').disabled, T('#fb-msg'));
+        let hold1; over.feedbackSend = () => new Promise((r) => { hold1 = r; }); calls.length = 0; q('#fb-send').click(); await tick(); const busy = q('#fb-send').disabled; q('#fb-send').click(); fbSend(); await tick(); const sent = calls.filter((c) => c[0] === 'feedbackSend');
+        fv = { ...fv, marks: [], auto: fv.auto }; hold1({ ok: true, pictures: 0, view: fv }); await tick(30);
+        ok('U222', '체크를 끈 것은 빼고 번호만 보냄, 두 번 눌러도 한 번, 보낸 뒤 비우고 못 올린 사진 수를 말함', on && busy && sent.length === 1 && sent[0][1].ids.join() === 'm1' && sent[0][1].pictures.length === 1 && box.value === '' && !fbPics.length && /보냈습니다/.test(T('#fb-msg')) && /1장은 올라가지 않았습니다/.test(T('#fb-msg')), [sent.map((x) => x[1].ids), T('#fb-msg')]);
+        ok('U223', '보낼 것이 없으면 단추가 잠김', q('#fb-send').disabled, 0);
+        fv = { ...fv, auto: [], ready: false }; await fbLoad(); box.value = 'x'; box.dispatchEvent(new Event('input')); ok('U224', '받는 곳이 없으면 그렇다고 말하고 잠금, 담긴 것이 없으면 어디서 누르는지 안내', q('#fb-send').disabled && /받는 곳이 아직 없습니다/.test(T('#fb-msg')) && /시간 분석/.test(T('#fb-items')), T('#fb-msg'));
+        box.value = ''; box.dispatchEvent(new Event('input')); (q('#fbt') || cv).remove(); delete over.feedbackView; delete over.feedbackMark; delete over.feedbackSend; FB = { ready: false, why: {}, marks: [], auto: [] }; await load(); }
     }
   } catch (e) { ok('U99', '시험 중 오류 없음', false, String(e && e.stack)); }
   const pre = document.createElement('pre'); pre.id = 'ui-result'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
@@ -710,8 +737,8 @@ def main():
         return 1
     page = open(os.path.join(UI, 'index.html'), encoding='utf8').read()
     page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', page)
-    app = open(os.path.join(UI, 'verdict.js'), encoding='utf8').read() + open(os.path.join(UI, 'week.js'), encoding='utf8').read() + open(os.path.join(UI, 'keep.js'), encoding='utf8').read() + open(os.path.join(UI, 'docs.js'), encoding='utf8').read() + open(os.path.join(UI, 'app.js'), encoding='utf8').read()
-    page = page.replace('<script src="verdict.js"></script>', '').replace('<script src="week.js"></script>', '').replace('<script src="keep.js"></script>', '').replace('<script src="docs.js"></script>', '')
+    app = open(os.path.join(UI, 'verdict.js'), encoding='utf8').read() + open(os.path.join(UI, 'week.js'), encoding='utf8').read() + open(os.path.join(UI, 'keep.js'), encoding='utf8').read() + open(os.path.join(UI, 'docs.js'), encoding='utf8').read() + open(os.path.join(UI, 'feedback.js'), encoding='utf8').read() + open(os.path.join(UI, 'app.js'), encoding='utf8').read()
+    page = page.replace('<script src="verdict.js"></script>', '').replace('<script src="week.js"></script>', '').replace('<script src="keep.js"></script>', '').replace('<script src="docs.js"></script>', '').replace('<script src="feedback.js"></script>', '')
     page = page.replace('<script src="app.js"></script>', '<script>%s</script><script>%s</script><script>%s</script>' % (STUB, app, 'const APP_SAID_SRC = %s;' % json.dumps(repeats.APP_SAID.pattern) + TEST))
     with tempfile.TemporaryDirectory(prefix='ad-ui-') as d:
         f = os.path.join(d, 'ui.html')

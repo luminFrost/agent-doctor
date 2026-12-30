@@ -2,6 +2,7 @@
 node_modules/
 app/release.noindex/
 dist/
+relay/.wrangler/
 .build/
 __pycache__/
 *.pyc
