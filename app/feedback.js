@@ -31,7 +31,7 @@ function errItem(d) {
   if (!at || d.now - at > KEEP_DAYS * DAY) return null;
   const last = ls.find((l) => l.startsWith('오류:')) || ls.filter((l) => /^\S/.test(l)).slice(1).pop() || '';
   const where = [...String(d.err).matchAll(/File "[^"]*\/([a-z_]+\.py)", line (\d+)/g)].map((m) => `${m[1]}:${m[2]}`).slice(-4);
-  return item(d, 'error', /진단 엔진/.test(ls[0]) ? '진단서를 만들다 멈춤' : '검사하다 멈춤', [`난 때: ${ls[0].slice(0, 10)}`, `오류: ${last}`, where.length && `자리: ${where.join(' → ')}`]);
+  return item(d, 'error', /진단 엔진/.test(ls[0]) ? '진단서를 만들다 멈춤' : '검사하다 멈춤', [`난 때: ${ls[0].slice(0, 10)}`, `오류: ${last.replace(/^오류:\s*/, '')}`, where.length && `자리: ${where.join(' → ')}`]);
 }
 
 // 앱이 스스로 찾는 것: 서로 맞아야 하는 두 값이 어긋난 것, 오류, 못 읽은 기록

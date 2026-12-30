@@ -37,6 +37,7 @@ ok('F01', '값이 서로 맞고 오류가 없으면 스스로 찾은 것이 없�
   ok('F09', '못 읽은 기록 → 형식 이름만(모양이 이름이 아닌 것은 뺌)', x.length === 1 && x[0].kind === 'error' && /queue-state/.test(text(x)) && !/x y/.test(text(x)), x); }
 { const d = base(); d.err = `2026-12-30T02:00:00.000Z 엔진 종료 코드 1\nTraceback (most recent call last):\n  File "${HOME}/work/shop/agent_doctor.py", line 12, in main\n    x = secret_line()\nKeyError: 'shop'\n`; const x = all(d);
   ok('F10', '검사 오류 → 단계·오류 문장·엔진 줄 번호, 집·사용자·프로젝트 이름과 코드 줄은 없음', x.length === 1 && x[0].kind === 'error' && /KeyError/.test(text(x)) && /agent_doctor\.py:12/.test(text(x)) && !/hong|shop|secret_line/.test(text(x)), x);
+  { const y = base(); y.err = '2026-12-30T02:00:00.000Z 엔진 종료 코드 2\n오류: 설정을 읽지 못함\n'; ok('F10b', '엔진이 붙인 "오류:"를 겹쳐 적지 않음', all(y)[0].lines.includes('오류: 설정을 읽지 못함'), all(y)); }
   d.now += 40 * 864e5; ok('F11', '오래된 오류(2주 넘음)는 보내지 않음', all(d).length === 0, all(d)); }
 { const d = base(); d.diag.review_error = `로그인이 필요합니다 ${MAIL}`; const x = all(d); ok('F12', '진단서 분석 오류도 담고 메일은 가림', x.length === 1 && !text(x).includes(MAIL) && /로그인/.test(text(x)), x); }
 
