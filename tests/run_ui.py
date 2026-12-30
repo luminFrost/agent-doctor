@@ -23,6 +23,8 @@ window.api = new Proxy({}, { get: (_t, k) => (...a) => { if (k === 'onProgress')
 TEST = r'''
 const out = []; const ok = (id, desc, pass, note) => out.push({ id, desc, ok: !!pass, note: JSON.stringify(note === undefined ? '' : note) });
 const tick = (n = 5) => new Promise((r) => setTimeout(r, n));
+// 사진 읽기는 가상 시간 밖에서 돈다: 끝날 때까지 쉬지 않고 돌아 가상 시간이 먼저 다 지나가지 않게 한다
+const real = async (p) => { let end = false; p.then(() => { end = true; }, () => { end = true; }); while (!end) { for (let i = 0, x = 0; i < 1e6; i += 1) x += i; await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); } return p; };
 const task = (k) => homeTasks().find((x) => x.k.startsWith(k)) || null;
 const dis = (q) => document.querySelector(q).disabled;
 const ALL = ['#scan-btn', '#rescan', '#dg-remake', '#scan-start', '#dg-make', '#dg-m-plan', '#dg-r-plan', '#h-share'];
@@ -711,9 +713,9 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
         const box = q('#fb-text'); box.value = '순서가 보이면 좋겠습니다'; box.dispatchEvent(new Event('input'));
         const cv = document.createElement('canvas'); cv.width = 3000; cv.height = 900; const png = new Blob([Uint8Array.from(atob(cv.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0))], { type: 'image/png' });      // toBlob은 가상 시간에서 끝나지 않음
        
-        await fbAdd([png, new Blob(['글'], { type: 'image/png' })]); const m1 = T('#fb-msg'); const im = new Image(); await new Promise((r) => { im.onload = r; im.onerror = r; im.src = q('#fb-pics img').src; });
+        await real(fbAdd([png, new Blob(['글'], { type: 'image/png' })])); const m1 = T('#fb-msg'); const im = new Image(); await real(new Promise((r) => { im.onload = r; im.onerror = r; im.src = q('#fb-pics img').src; }));
         ok('U219', '사진은 줄여서 JPEG로 다시 그리고, 못 여는 것은 말함', fbPics.length === 1 && fbPics[0].startsWith('/9j/') && im.width === 1600 && /1장을 열지 못했습니다/.test(m1), [im.width, m1]);
-        await fbAdd([png, png, png]); ok('U220', '사진은 3장까지', fbPics.length === 3 && !q('#fb-add') && /3장까지/.test(T('#fb-msg')), T('#fb-msg')); q('#fb-pics [data-pic="2"]').click(); q('#fb-pics [data-pic="1"]').click(); await tick();
+        await real(fbAdd([png, png, png])); ok('U220', '사진은 3장까지', fbPics.length === 3 && !q('#fb-add') && /3장까지/.test(T('#fb-msg')), T('#fb-msg')); q('#fb-pics [data-pic="2"]').click(); q('#fb-pics [data-pic="1"]').click(); await tick();
         over.feedbackSend = async () => ({ ok: false, error: '인터넷에 연결하지 못했습니다' }); q('#fb-send').click(); await tick(20);
         ok('U221', '실패하면 까닭을 말하고 쓴 글·사진·표시가 그대로', /연결하지 못했습니다/.test(T('#fb-msg')) && box.value !== '' && fbPics.length === 1 && FB.marks.length === 1 && !q('#fb-send').disabled, T('#fb-msg'));
         let hold1; over.feedbackSend = () => new Promise((r) => { hold1 = r; }); calls.length = 0; q('#fb-send').click(); await tick(); const busy = q('#fb-send').disabled; q('#fb-send').click(); fbSend(); await tick(); const sent = calls.filter((c) => c[0] === 'feedbackSend');
