@@ -12,6 +12,7 @@
 | 진단서 | `diagnose.py`, `report.py` |
 | Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/since.js`(마지막 검사 뒤 바뀐 것), `app/tidy.js`(용량·정리), `app/renderer/` |
 | 명령줄 판 만들기·설치 | `tools/build.sh`, `install.sh` |
+| 의견 | `app/feedback.js`(무엇을 담나), `relay/`(받는 창구. 비공개 저장소에 글로 올림) |
 | 내보내기 | `tools/release.sh` |
 | 시험 | `tests/` |
 
@@ -84,7 +85,8 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 | `node tests/claudelink_test.cjs` | Claude Code를 여는 주소(`app/claudelink.js`) — 보인 글 그대로, 점검 대상 안의 폴더만, 너무 긴 글·제어 글자 거절(1초) |
 | `node tests/tidy_test.cjs` | 앱이 쌓아 둔 것 정리(`app/tidy.js`) — 최근 셋과 건수는 남기고, 링크 밖은 건드리지 않음(1초) |
 | `node tests/week_test.cjs` | 주간 보고 글(`app/renderer/week.js`) — 일마다 넣고 빼기, 고친 줄은 그대로(1초) |
-| `python3 tests/app_e2e.py [--packaged]` | 앱을 숨긴 창으로 띄워 사람이 누르는 순서대로(검사·결과·AI 보고서·보안·오류·업데이트 확인·문제 알리기) |
+| `python3 tests/app_e2e.py [--packaged]` | 앱을 숨긴 창으로 띄워 사람이 누르는 순서대로(검사·결과·AI 보고서·보안·오류·업데이트 확인·의견 보내기) |
+| `node tests/feedback_test.cjs` | 의견(`app/feedback.js`)과 받는 창구(`relay/worker.js`) — 스스로 찾는 어긋남, 담는 근거와 가리기, 거절하는 것, 하루 한도(1초) |
 | `python3 tests/check_public.py` | 공개 전 개인정보(개인 경로·메일·`~/.config/agent-doctor/private-words.txt`의 낱말) |
 | `python3 tests/check_docs.py` | README·사용 안내의 순서와 필요한 사실·옛 문구 없음·링크·버전마다 한 줄 요약 |
 | `python3 tests/install_app_test.py` | 사용자 설치 명령(`install-app.sh`): 가짜 Release로 설치·업데이트·지문 불일치·Intel·낮은 macOS·설치 파일 없음·연결 안 됨·권한 없는 계정 |
@@ -98,4 +100,4 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 `bash tools/release.sh --notes <바뀐 것.md>` — `CHANGELOG.md`의 그 버전 한 줄(Release 제목이 됨)·바뀐 것 메모·커밋 안 한 고침·버전 세 곳(엔진 `VERSION`·`app/package.json`·잠금 파일)·같은 태그를 확인하고, 전체 시험 → 설치 파일(`agent-doctor-버전-arm64.dmg`) → GitHub Release. main 브랜치에서, GitHub와 같은 상태일 때만. 먼저 `--dry-run`. 시험판 표시는 하지 않는다(앱의 업데이트 확인이 최신 판을 못 찾음).
 
 ## 문제를 받았을 때
-같은 상황을 가짜 PC 사례로 시험에 먼저 넣어 실패를 보고 → 고치고 → 전체 시험 → 새 판으로 내보내고 → 이슈·폼에 "몇 판에서 고침"을 답한다.
+같은 상황을 가짜 PC 사례로 시험에 먼저 넣어 실패를 보고 → 고치고 → 전체 시험 → 새 판으로 내보내고 → 이슈·의견 저장소에 "몇 판에서 고침"을 답한다.

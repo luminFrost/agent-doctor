@@ -42,6 +42,7 @@ function go(s) {
   if (!locked) ['#pl-msg', '#gn-msg', '#rp-msg', '#kp-msg', '#dc-msg', '#au-msg', '#wk-msg', '#inv-msg'].forEach((q) => { $(q).textContent = ''; });   // 지난 화면의 "복사했습니다"가 남지 않게
   $$('.scr').forEach((e) => e.classList.toggle('on', e.id === s));
   if (s === 'home') $('#note2').hidden = true;
+  if (s === 'feedback') fbLoad();
   const chk = CHECKS.includes(s);
   $('#ctabs').hidden = !chk;
   $('#stat').hidden = !(chk || s === 'home') || s === 'result';   // 진단서·분석의 진행은 홈과 점검에서
@@ -96,6 +97,7 @@ function toast(msg) {
 }
 
 async function load() {
+  await fbLoad(true);      // 카드가 그려질 때 이미 표시한 것을 알게
   [S, RP, GN, WK, SN, SP, KP, DC] = await Promise.all([window.api.state(), ...['repeatsView', 'gainsView', 'workView', 'since', 'stopped', 'keepView', 'docsView'].map((k) => window.api[k]().catch(() => null))]);   // 한꺼번에 읽어 첫 화면이 늦지 않게
   if (!RP || !Array.isArray(RP.groups)) RP = null;
   if (!GN || !Array.isArray(GN.causes) || !Array.isArray(GN.changes)) GN = null;
@@ -533,10 +535,9 @@ function showDetail(id) {
   $('#browser-btn').disabled = !r || ovr_;
   $('#browser-btn').title = ovr_ ? '이 항목은 진단서 개선안에서 다룹니다 — "진단서 개선안 보기"를 누르세요' : '';
   if (!r) { $('#detail').innerHTML = shown(S.plan.rows).length ? '<p class="muted">왼쪽에서 항목을 고르면 해결 방법이 여기에 나옵니다.</p>' : ''; return; }
-  $('#detail').innerHTML = (ovr_ ? overGuide(r) : r.guide_html) + '<div class="gbtns"><button class="greport">틀렸다고 알리기(의견 폼 열림)</button></div>';  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
+  $('#detail').innerHTML = (ovr_ ? overGuide(r) : r.guide_html) + `<div class="gbtns">${fbBtn(`row:${r.id}`)}</div>`;  // 엔진이 만든 안내(본문은 엔진에서 이스케이프됨)
   markWords($('#detail'));
   $$('#detail .dgopen2').forEach((b) => (b.onclick = () => window.api.diagOpen('concl')));
-  $('#detail .greport').onclick = () => window.api.reportProblem('항목이 틀렸어요', { id: r.id, title: r.title });
   $$('#detail .gcopy').forEach((b) => (b.onclick = async () => { const ok = await window.api.copy(b.getAttribute('data-copy')).catch(() => false); flash(b, ok); toast(ok ? '복사했습니다. 터미널이나 Claude Code에 붙여 넣으세요.' : COPY_FAIL); }));
   $$('#detail .gask .gcopy').forEach((b) => { b.textContent = 'Claude Code로 고치기'; b.onclick = () => clOpen({ text: b.getAttribute('data-copy'), cwd: rowPlace(r) }); const n = b.closest('.gask').nextElementSibling; if (n && n.matches('p.gnote')) n.textContent = '이 항목 하나만 맡깁니다. 바뀔 내용을 먼저 보여 준 뒤 좋다고 하면 고칩니다.'; });
   $$('#detail .gopen').forEach((b) => (b.onclick = async () => { const x = await window.api.openPath(b.dataset.path); if (!x.ok) toast('열지 못했습니다: ' + (x.error || '')); }));
@@ -728,8 +729,7 @@ $('#upd-now').onclick = async () => {
   $('#upd-copy').hidden = !installCmd;
   $('#upd-msg').textContent = `업데이트하지 못했습니다: ${r.error}. 깔린 앱은 그대로입니다. 대신 ${COPY_HOW}`;
 };
-$('#report-problem').onclick = () => window.api.reportProblem('문제');
-$('#s-report').onclick = () => window.api.reportProblem('문제');
+$('#s-report').onclick = () => fbOpen();
 $('#upd-open').onclick = () => window.api.openRelease(releasePage);
 $('#upd-copy').onclick = async () => { const ok = await window.api.copy(installCmd).catch(() => false); $('#upd-copy').textContent = ok ? '복사했습니다' : '복사하지 못했습니다 — 글을 직접 골라 복사하세요'; if (!ok) toast(COPY_FAIL); setTimeout(() => { $('#upd-copy').textContent = '설치 명령 복사'; }, ok ? 2000 : 5000); };
 
@@ -1051,10 +1051,10 @@ function gnOffs(cs) {      // 같은 날 끈 플러그인: 앞뒤 값과 설명�
   const made = gnGone().filter((x) => x.s >= GN_NONE && cs.includes(x.change)), old = Math.max(0, ...cs.filter((c) => c.ran).map((c) => c.old)), more = Math.max(0, cs[0].others - cs.length + 1);
   return `<article class="rp"><h3>플러그인 ${nf(cs.length)}개 끔<span class="muted">${esc(gnDay(cs[0].day))}</span></h3>${made.map((x) => `<p>${esc(x.name)}: ${esc(gnMade(x))}</p>`).join('')}`
     + `${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${rest.length ? `<p class="small">시간을 잃게 하던 것은 아님: ${rest.map((c) => esc(c.name)).join(', ')}</p>` : ''}`
-    + `<div class="st">${st ? '' : GN_NOSTART}바꾼 날의 앞뒤 2주를 견줬습니다. 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.${old >= GN_NONE ? ` 끈 뒤에도 옛 창에서 돌던 ${gnMin(old)}은 셈에서 뺐습니다.` : ''}${more ? ` 가까운 때 바꾼 것이 ${nf(more)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div></article>`;
+    + `<div class="st">${st ? '' : GN_NOSTART}바꾼 날의 앞뒤 2주를 견줬습니다. 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.${old >= GN_NONE ? ` 끈 뒤에도 옛 창에서 돌던 ${gnMin(old)}은 셈에서 뺐습니다.` : ''}${more ? ` 가까운 때 바꾼 것이 ${nf(more)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div><div class="row">${fbBtn(`change:${(timed[0] || cs[0]).id}`)}</div></article>`;
 }
 function gnCard(c) {
-  if (c.edit) { const [cls, txt] = gnEdit(c); return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3><div class="st ${cls}">${esc(txt)}</div></article>`; }
+  if (c.edit) { const [cls, txt] = gnEdit(c); return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3><div class="st ${cls}">${esc(txt)}</div><div class="row">${fbBtn(`change:${c.id}`)}</div></article>`; }
   const rows = [];
   const row = (name, b, a, w) => rows.push(`<tr><th>${name}</th><td>${b}</td><td>${a}</td><td class="${(GN_WORD[w] || [''])[0]}">${(GN_WORD[w] || ['', '-'])[1]}</td></tr>`);
   if (c.state === 'ok') {
@@ -1067,7 +1067,7 @@ function gnCard(c) {
     : c.state === 'no_before' ? '바꾸기 전 2주의 기록이 모자라 견줄 수 없습니다.' : c.state === 'no_after' ? '바꾼 뒤 2주 동안 일한 시간이 모자라 견줄 수 없습니다.'
       : `${gnFree(c)}${c.kind !== 'mark' && !c.before.start ? GN_NOSTART : ''}바꾼 날의 앞뒤 2주를 견줬습니다(일한 시간 ${gnMin(c.before.act)}, ${gnMin(c.after.act)}). 하는 일이 달라서 바뀐 몫도 섞여 있을 수 있습니다.`;
   const made = gnGone().find((x) => x.change === c && x.s >= GN_NONE);
-  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${made && c.state === 'ok' ? `<p>${esc(gnMade(made))}</p>` : ''}${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${kept ? `<div class="st ${kept[0]}">${esc(kept[1])}</div>` : ''}<div class="st">${esc(say + (c.state === 'wait' ? '' : gnOld(c)))}${c.others && c.state !== 'wait' ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto ? '<div class="row"><button class="btn g" data-op="unmark">표시 삭제</button></div>' : ''}</article>`;
+  return `<article class="rp" data-id="${esc(c.id)}"><h3>${esc(gnChange(c))}<span class="muted">${esc(gnDay(c.day))}</span></h3>${made && c.state === 'ok' ? `<p>${esc(gnMade(made))}</p>` : ''}${rows.length ? `<table><thead><tr><th></th><th>바꾸기 전</th><th>바꾼 뒤</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>` : ''}${kept ? `<div class="st ${kept[0]}">${esc(kept[1])}</div>` : ''}<div class="st">${esc(say + (c.state === 'wait' ? '' : gnOld(c)))}${c.others && c.state !== 'wait' ? ` 가까운 때 바꾼 것이 ${nf(c.others)}가지 더 있어, 어느 것 덕인지는 나누지 못합니다.` : ''}</div>${c.kind === 'mark' && !c.auto || c.state === 'ok' ? `<div class="row">${c.kind === 'mark' && !c.auto ? '<button class="btn g" data-op="unmark">표시 삭제</button>' : ''}${c.state === 'ok' ? fbBtn(`change:${c.id}`) : ''}</div>` : ''}</article>`;
 }
 function renderGains() {
   const cs = gnOpen();
@@ -1081,7 +1081,7 @@ function renderGains() {
   top.innerHTML = oldNote(GN && GN.at) + top.innerHTML;
   $('#gn-list').innerHTML = cs.map((c, i) => `<article class="rp" data-key="${esc(c.key)}"><h3>${esc(gnName(c))}<span class="muted">최대 ${gnMin(c.x)} 아낌</span></h3><p>${esc(gnWhy(c))}</p><p class="muted">${esc(gnLose(c))}</p>${gnCmds(c)}`
     + (c.marked ? `<div class="st">${esc(gnDay(c.marked))}에 바꿨다고 표시했습니다. 위 “변경 내역”에서 앞뒤를 견줍니다.</div>` : '')
-    + `<div class="row"><button class="btn${i || c.marked ? ' g' : ''}" data-op="ask">Claude Code로 줄이기</button>${c.marked ? '' : '<button class="btn g" data-op="mark">변경 완료</button>'}<button class="btn g" data-op="keep">그대로 두기</button></div></article>`).join('');
+    + `<div class="row"><button class="btn${i || c.marked ? ' g' : ''}" data-op="ask">Claude Code로 줄이기</button>${c.marked ? '' : '<button class="btn g" data-op="mark">변경 완료</button>'}<button class="btn g" data-op="keep">그대로 두기</button>${fbBtn(`cause:${c.key}`)}</div></article>`).join('');
   const rest = GN ? GN.causes.filter((c) => !c.keep && !cs.includes(c) && !c.off && !c.ruled && !c.done && c.x >= GN_NONE) : [];
   $('#gn-small').hidden = !rest.length;
   $('#gn-small').textContent = rest.length ? `작거나 여기서 바꿀 수 없는 것: ${rest.map((c) => `${gnName(c)} ${gnMin(c.x)}`).join(' · ')}` : '';

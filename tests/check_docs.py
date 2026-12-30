@@ -12,7 +12,7 @@ def main():
     pkg = json.load(open(os.path.join(ROOT, 'app', 'package.json'), encoding='utf8'))
     repo = pkg['repository'].replace('github:', '')
     res = []
-    for i, name, txt, order in (('D1', 'README', rm, ['하는 일', '다른 도구와 함께 쓰기', '받기와 설치', '쓰는 법', '업데이트', '문제 알리기', '지우기']),
+    for i, name, txt, order in (('D1', 'README', rm, ['하는 일', '다른 도구와 함께 쓰기', '받기와 설치', '쓰는 법', '업데이트', '의견 보내기', '지우기']),
                                 ('D1b', '사용 안내(docs/GUIDE.md)', gd, ['검사', '개선 항목 보기', '고치기', '작업 기록', '시간 분석', '규칙 관리', '진단서', '저장 공간'])):
         heads = re.findall(r'^## (.+)$', txt, re.M)
         pos = [next((k for k, h in enumerate(heads) if h.startswith(o)), -1) for o in order]

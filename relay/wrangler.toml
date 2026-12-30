@@ -1,0 +1,13 @@
+name = "agent-doctor-feedback"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+REPO = "luminFrost/agent-doctor-feedback"
+DAILY = "100"            # 하루에 받는 의견 수
+
+[[ratelimits]]           # 한 곳에서 1분에 5번까지
+name = "LIMIT"
+namespace_id = "2101"
+simple = { limit = 5, period = 60 }

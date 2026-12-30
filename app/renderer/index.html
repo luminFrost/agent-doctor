@@ -17,6 +17,7 @@
     <a data-s="time" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10M5 17h10M6 3v2.5L10 10l4-4.5V3M6 17v-2.5L10 10l4 4.5V17"/></svg><span>시간 분석</span><b class="c" id="nav-gn" hidden></b></a>
     <a data-s="work" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12v12H4zM4 8.5h12M7 3v3M13 3v3M7.5 12.5l2 2 3.5-3.5"/></svg><span>작업 기록</span></a>
     <a data-s="check" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 5h9M8 10h9M8 15h9M3 5l1 1 2-2M3 10l1 1 2-2M3 15l1 1 2-2"/></svg><span>검사 결과</span><b class="c" id="nav-n" hidden></b></a>
+    <a data-s="feedback" href="#"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 4h13v9.5H9L5.5 17v-3.5h-2zM7 7.5h6M7 10h4"/></svg><span>의견</span><b class="c" id="nav-fb" hidden></b></a>
     <a data-s="settings" href="#" class="last"><svg class="mi" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></svg><span>설정</span></a>
     <div class="ver">Claude 설정 파일은 바꾸지 않습니다</div>
   </nav>
@@ -50,7 +51,7 @@
       <div class="row"><button class="btn" id="scan-btn">지금 검사</button></div>
       <details id="h-more"><summary>개인정보 안내 · 용어 설명</summary>
         <h3>개인정보 안내</h3>
-        <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·문제 알리기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦), 반복 요청 분석에 동의할 때(이때 내가 Claude Code에 친 말과 내 규칙 줄이 Claude로 감)만 씁니다 · "Claude Code 열기"는 말을 채워 열기만 하고, Enter를 눌러야 Claude로 갑니다</div>
+        <div class="muted small" id="h-privacy">대화 기록을 읽어 검사합니다 · 읽은 내용은 밖으로 보내지 않습니다 · 인터넷은 업데이트 확인·의견 보내기를 누를 때와, 진단서의 내용 분석에 동의할 때(이때 내 문서가 Claude로 감), 실측에 동의할 때(Claude를 몇 번 돌려 사용량이 듦), 반복 요청 분석에 동의할 때(이때 내가 Claude Code에 친 말과 내 규칙 줄이 Claude로 감)만 씁니다 · "Claude Code 열기"는 말을 채워 열기만 하고, Enter를 눌러야 Claude로 갑니다</div>
         <h3>용어 설명</h3>
         <ul class="small" id="h-gloss">
             <li data-w="세션"><b>세션</b> — Claude Code를 한 번 열어 나눈 대화 하나</li>
@@ -99,7 +100,7 @@
       <div class="note" id="s-lock" hidden>진단서나 추가 분석이 돌고 있어 검사 버튼이 잠겨 있습니다. 끝나면 저절로 풀립니다(검사 결과에서 진행을 보거나 여기서 멈출 수 있음).</div>
       <div class="muted" id="s-msg">아직 검사를 시작하지 않았습니다.</div>
       <div class="row" id="s-done" hidden><button class="btn" data-go="home">결과 보기</button></div>
-      <div class="muted small" id="s-err" hidden>자세한 오류 기록: <code id="s-err-path"></code> <button class="btn g" id="s-err-open">Finder에서 보기</button> <button class="btn g" id="s-report">문제 알리기</button></div>
+      <div class="muted small" id="s-err" hidden>자세한 오류 기록: <code id="s-err-path"></code> <button class="btn g" id="s-err-open">Finder에서 보기</button> <button class="btn g" id="s-report">의견 보내기</button></div>
       <div class="note" id="s-prot" hidden></div>
       <div class="prog" id="prog"><div id="prog-bar"></div></div>
       <table><tr><th>단계</th><th>상태</th></tr>
@@ -234,6 +235,27 @@
       <p class="muted" id="ign-etc" hidden></p>
     </section>
 
+    <section class="scr" id="feedback">
+      <h2>의견</h2>
+      <div class="muted">진단에서 틀렸거나 오류가 난 것과 개선 의견을 만든 사람에게 보냅니다. 만든 사람만 봅니다.</div>
+      <div class="fb">
+        <div>
+          <label class="fb-k" for="fb-text">의견</label>
+          <textarea id="fb-text" maxlength="5000" placeholder="불편한 점이나 바라는 점을 적어 주세요"></textarea>
+          <div class="fb-k">사진</div>
+          <div id="fb-pics"></div>
+          <input type="file" id="fb-file" accept="image/*" multiple hidden>
+          <div class="muted small">3장까지. 끌어다 놓거나 붙여 넣어도 됩니다. 사진에 보이는 이름이나 글은 가려지지 않습니다.</div>
+        </div>
+        <div>
+          <div class="fb-k" id="fb-h">함께 보낼 진단 내용</div>
+          <div id="fb-items"></div>
+        </div>
+      </div>
+      <div class="row"><button class="btn" id="fb-send">보내기</button><span class="muted small">누르기 전에는 아무것도 보내지 않습니다. 진단 내용에는 파일 경로, 프로젝트 이름, 규칙과 대화의 글을 넣지 않습니다. 플러그인 이름과 앱 버전, macOS 버전은 들어갑니다.</span></div>
+      <div id="fb-msg" role="status"></div>
+    </section>
+
     <section class="scr" id="settings">
       <h2>설정</h2>
       <table>
@@ -241,7 +263,6 @@
         <tr><th>앱 공유</th><td><button class="btn g" id="inv-copy">설치 안내 복사</button> <span class="muted" id="inv-msg" role="status"></span><div class="muted small">준비물, 따라 할 순서, 무엇을 읽는지까지 담은 글입니다. 메신저에 그대로 붙여 넣으세요.</div></td></tr>
         <tr><th>자동 확인</th><td><span id="au-st"></span> <button class="btn g" id="au-btn">켜기</button> <span class="muted" id="au-msg" role="status"></span><div class="muted small">하루 한 번(오전 10시, 꺼져 있었으면 켠 뒤) 창 없이 규칙이 지켜지는지 세고, 지켜지던 규칙을 다시 자주 어길 때만 알립니다. 이 PC 안에서만 하고 사용량은 들지 않습니다.</div></td></tr>
         <tr><th>저장 공간</th><td><div id="sz-text" class="muted">재는 중…</div><button class="btn g" id="sz-tidy" hidden>지금 정리</button><span class="muted" id="sz-none" hidden>지금은 정리할 것이 없습니다.</span> <span class="muted" id="sz-msg" role="status"></span><div class="muted small">검사가 끝날 때마다 최근 3번을 뺀 지난 검사의 자세한 파일을 저절로 지웁니다. 건수와 앞뒤 비교는 모두 남습니다. 업데이트 때 받은 설치 파일도 저절로 지웁니다.</div></td></tr>
-        <tr><th>의견</th><td><button class="btn g" id="report-problem">문제 알리기</button><div class="muted small">의견 폼(계정 없이 보냄)이 브라우저로 열립니다. 버전·macOS·마지막 검사 숫자·마지막 오류 줄이 채워지고, 파일 경로·규칙 내용은 들어가지 않습니다. 보내기 전에 폼에서 확인하세요.</div></td></tr>
       </table>
       <details class="adv" id="set-adv">
         <summary>고급 설정 <span class="muted small">— 대부분은 바꿀 필요가 없습니다</span></summary>
@@ -296,6 +317,7 @@
 <script src="week.js"></script>
 <script src="keep.js"></script>
 <script src="docs.js"></script>
+<script src="feedback.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

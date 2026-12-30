@@ -27,6 +27,7 @@ LV=$(python3 -c "import json;d=json.load(open('app/package-lock.json'));print(d[
 [ "$EV" = "$AV" ] && [ "$LV" = "$AV $AV" ] || fail "버전이 어긋난다: 엔진 $EV, 앱 $AV, 잠금 $LV — 세 곳을 같게 한다"
 TAG="v$AV"
 ASSET="agent-doctor-$AV-arm64.dmg"
+python3 -c "import json,sys;sys.exit(not json.load(open('app/package.json'))['feedback']['url'].startswith('https://'))" || fail "의견을 받는 곳의 주소가 없다: app/package.json의 feedback.url (만드는 법은 relay/README.md)"
 SUM=$(sed -n "s/^- \*\*${AV//./\\.}\*\* ([0-9-]*) — //p" CHANGELOG.md | head -1)
 [ -n "$SUM" ] || fail "CHANGELOG.md에 $AV 줄이 없다: - **$AV** (날짜) — 한 줄 요약 (Release 제목으로 쓴다)"
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && fail "태그 ${TAG}가 이미 있다. 같은 판을 두 번 내지 않는다 — 버전을 올린다"
