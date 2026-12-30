@@ -379,24 +379,33 @@ def view(store, config, now, cwds=()):
 
 
 def talks_of(pdir):
-    """대화 기록마다 (파일, 작업 폴더). 지금도 있는 폴더만"""
+    """대화 기록마다 (파일, 작업 폴더, 사람이 말했나). 지금도 있는 폴더만.
+    대화는 기록이 든 폴더의 것이다: 다른 폴더에서 시작해 옮겨 왔으면 시작한 폴더는 말하지 않은 것으로 따로 낸다"""
     for f in glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl')):
+        home, first, at, said = os.path.basename(os.path.dirname(f)), None, None, False
         try:
             with open(f, encoding='utf8', errors='replace') as fh:
-                for _, line in zip(range(40), fh):
-                    m = re.search(r'"cwd":\s*"((?:[^"\\]|\\.)*)"', line)
+                for i, line in enumerate(fh):
+                    m = at is None and re.search(r'"cwd":\s*("(?:[^"\\]|\\.)*")', line)
                     if m:
-                        c = json.loads('"%s"' % m.group(1))
-                        if os.path.isdir(c):
-                            yield f, c
+                        c = json.loads(m.group(1))
+                        first = first or c
+                        at = c if re.sub(r'[^A-Za-z0-9]', '-', c) == home else None
+                    if not said and '"user"' in line:
+                        e = json.loads(line)
+                        said = isinstance(e, dict) and isinstance(e.get('message'), dict) and human(e) and bool(clean(e['message'].get('content')))
+                    if at and said:
                         break
         except (OSError, ValueError):
-            continue
+            pass      # 쓰다 끊긴 줄까지 본 것으로
+        for c, s in {first: at is None and said, at: said}.items():
+            if c and os.path.isdir(c):
+                yield f, c, s
 
 
 def cwds_of(pdir):
     """지금도 있는 작업 폴더(규칙 문서를 찾을 곳)"""
-    return sorted({c for _, c in talks_of(pdir)})
+    return sorted({c for _, c, _ in talks_of(pdir)})
 
 
 def main(argv=None):

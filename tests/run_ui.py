@@ -704,7 +704,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           const st = I('state|1', '/h/w/web/CLAUDE.md', '권장', [{ n: 11, text: '<b>지금 상태</b>' }]), rf = I('ref|1', '/h/w/web/CLAUDE.md', '확실', [{ n: 4, text: 'docs/none.md' }]), low = I('one|1', '/h/w/web/CLAUDE.md', '참고', [{ n: 30, text: '화면' }], { go: null });
           const ng = I('no-guide|1', '/h/w/bare', '권장', [], { note: '최근 90일에 대화 3번', go: { p: 'CLAUDE.md', what: '코드만 봐서는 모르는 것' } });
           let lv = { format: 1, made: '2026-12-30T00:00:00+00:00', version: 1, rules: { state: RL('지금 상태가 규칙 문서에 있음', '상태 문서로 옮기기', '권장'), ref: RL('없는 파일을 가리킴', '줄을 지우거나 새 위치로 고치기', '확실'), one: RL('한 폴더 이야기', 'paths 규칙으로', '참고'), 'no-guide': RL('지침 문서가 없음', 'CLAUDE.md 만들기', '권장') },
-            common: { items: [], rules: 1, chars: 436, skills: 1, agents: 0 }, projects: [PJ('web', [rf, st, low]), PJ('bare', [ng]), PJ('shop', [I('state|9', P.path, '권장', [{ n: 2, text: 'x' }])]), PJ('calm', [])] };
+            common: { items: [], rules: 1, chars: 436, skills: 1, agents: 0 }, unseen: ['<i>rest</i>', 'old'], projects: [PJ('web', [rf, st, low]), PJ('bare', [ng], { talks: 0 }), PJ('shop', [I('state|9', P.path, '권장', [{ n: 2, text: 'x' }])]), PJ('calm', [])] };
           const sentL = [], marks = []; over.layoutView = async () => lv; over.feedbackMark = async (k, y) => { marks.push([k, y]); return { ok: true, view: { ready: true, why: { advice: '권하는 방법이 안 맞음' }, marks: [], auto: [] } }; };
           over.layout = async (op, a) => { sentL.push([op, a]); if (op === 'pick') lv = { ...lv, projects: lv.projects.map((p) => ({ ...p, items: p.items.map((x) => (x.key === a[0] ? { ...x, pick: a[1] === 'none' ? null : a[1] } : x)) })) }; return { ok: true, view: lv }; };
           dv = { ...dv, stale: [], docs: [G, P], same: [] }; await load(); go('docs'); sentD.length = 0;
@@ -712,6 +712,12 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           const t0 = tx('#ly-top'), l0 = tx('#ly-list'), b0 = box().querySelector('[data-lg=tidy]');
           ok('U225', '전체 구조: 제안이 있는 프로젝트 수와 제안 수(참고는 세지 않음), 전체 공통, 지금과 권하는 구조. 글 속 태그는 글자로', /프로젝트 4개 가운데 3개에 제안이 있습니다/.test(t0) && /제안 4가지/.test(t0) && /전체 공통/.test(l0) && /436자/.test(l0) && /권하는 구조/.test(box().textContent) && /docs\/STATUS\.md/.test(box().textContent) && /<b>지금 상태<\/b>/.test(l0) && b0.disabled && /제안이 없는 프로젝트 1개/.test(l0), [t0, l0.slice(0, 900)]);
           ok('U226', '메뉴 숫자는 같은 프로젝트를 문서 목록과 두 번 세지 않음', tx('#nav-dc') === '3', tx('#nav-dc'));
+          ok('U232', '맨 위 숫자가 무엇을 센 것인지 말함', /정리할 곳이 3가지/.test(tx('#dc-top')) && /프로젝트 3곳/.test(tx('#dc-top')), tx('#dc-top'));
+          ok('U233', '보지 않은 프로젝트를 말하고(태그는 글자로), 말한 대화가 없으면 대화 없음', /대화 기록이 없어 보지 않은 프로젝트 2개/.test(t0) && /<i>rest<\/i>/.test(t0) && /대화 없음/.test(at0('bare').textContent), [t0, at0('bare').textContent]);
+          const lv0 = lv, dv0 = dv, sm = I('same-in-projects|1', '/h/w/web/CLAUDE.md', '권장', [{ n: null, text: '같은 규칙' }], { go: null });
+          lv = { ...lv, rules: { ...lv.rules, 'same-in-projects': RL('여러 프로젝트에 똑같이 있음', '한 곳으로', '권장') }, common: { ...lv.common, hooks: 21, items: [sm] } }; dv = { ...dv, same: [{ key: 'same|1', text: '같은 규칙', more: 'web, shop', at: [{ path: '/h/w/web/CLAUDE.md', line: 3 }], skip: false }] }; await load(); go('docs');
+          ok('U234', '겹친 규칙을 전체 공통과 문서 목록에서 두 번 세지 않음. 전역 훅 수도 보임', tx('#nav-dc') === '4' && /전체 공통, 프로젝트 3곳/.test(tx('#dc-top')) && !/3곳, 겹친 규칙/.test(tx('#dc-top')) && /전역 훅 21개/.test(tx('#ly-list')), [tx('#nav-dc'), tx('#dc-top')]);
+          lv = lv0; dv = dv0; await load(); go('docs');
           await hit(0, 'take'); await hit(1, 'keep'); const l1 = box().textContent;
           await press('#ly-list .ly [data-lg=tidy]'); const ask = tx('#cl-text'); clClose();
           ok('U227', '담은 것만 맡기고, 사본을 먼저 남기며, 확인하기 전에는 고치지 말라고 함. 정한 것은 따로 모임', JSON.stringify(sentL) === JSON.stringify([['pick', ['ref|1', 'take']], ['pick', ['state|1', 'keep']]]) && JSON.stringify(sentD) === JSON.stringify([['snap', '/h/w/web/CLAUDE.md']]) && /아직 고치지 마/.test(ask) && /4번째 줄/.test(ask) && /docs\/none\.md/.test(ask) && !/상태 문서로/.test(ask) && /정한 것 1개/.test(l1), [sentL, sentD, ask, l1]);

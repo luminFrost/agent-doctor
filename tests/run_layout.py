@@ -53,11 +53,14 @@ class PC:
                     git(self.w + '/' + d, 'init', '-q', '-b', 'main')
                 self.talk(self.w + '/' + d, talks, old)
 
-    def talk(self, d, n, old=False):
+    def talk(self, d, n, old=False, say=True, at_first=None, **more):
+        """대화 기록. say: 사람이 말했나(아니면 열기만 한 창), at_first: 다른 폴더에서 시작해 옮겨 온 대화"""
         at = datetime.datetime.fromisoformat(NOW.replace('Z', '+00:00')).timestamp() - (200 if old else 5) * 86400
         for i in range(n):
-            p = '%s/projects/%s/%d.jsonl' % (self.cfg, re.sub(r'[^A-Za-z0-9]', '-', d), i)
-            put(p, json.dumps(dict(cwd=d)) + '\n')
+            f = '%s/projects/%s' % (self.cfg, re.sub(r'[^A-Za-z0-9]', '-', d))
+            p = '%s/%d.jsonl' % (f, len(os.listdir(f)) if os.path.isdir(f) else 0)
+            rows = [dict(type='attachment', cwd=at_first or d)] + [dict(dict(type='user', cwd=d, message=dict(role='user', content='결제 화면을 만들어 줘')), **more)] * say
+            put(p, ''.join(json.dumps(r) + '\n' for r in rows))
             os.utime(p, (at, at))
 
     def run(self, *a):
@@ -183,6 +186,38 @@ def whole():
     v = pc.run()
     ok('L18', '대화 기록이 없는 PC에서는 빈 결과', isinstance(v, dict) and v['projects'] == [] and v['common']['items'] == [], v)
     pc.done()
+    pc = PC({'quiet/a.md': '# a\n', 'auto/a.md': '# a\n', 'moved/a.md': '# a\n', 'from/a.md': '# a\n', 'rest/CLAUDE.md': '# 쉼\n', 'plain/a.md': '# a\n', 'known/CLAUDE.md': '# 앎\n'}, talks=0)
+    w = pc.w + '/'
+    git(w + 'known', 'add', '.')
+    git(w + 'known', 'commit', '-qm', 'a')
+    git(w + 'known', 'worktree', 'add', '-q', '-b', 'two', w + 'known-two')
+    shutil.rmtree(w + 'rest/.git')
+    pc.talk(w + 'known', 1)
+    pc.talk(w + 'quiet', 3, say=False)
+    pc.talk(w + 'auto', 3, promptSource='sdk', entrypoint='sdk-cli')
+    pc.talk(w + 'auto', 1, promptSource='sdk', entrypoint='claude-desktop', origin=dict(kind='human'))
+    pc.talk(w + 'moved', 3, at_first=w + 'from')
+    pc.talk(w + 'moved', 1, at_first=w + 'none')
+    v = pc.run()
+    pc.done()
+    n = {p['name']: (p['talks'], [x['rule'] for x in p['items']]) for p in v['projects']}
+    ok('L20', '대화 수는 사람이 말한 것만: 열기만 한 창과 프로그램이 띄운 것은 빼고, 데스크톱 앱에서 말한 것은 셈. 폴더를 옮긴 대화는 옮긴 곳에(시작한 폴더가 지워졌어도)', n == {'quiet': (0, []), 'auto': (1, []), 'moved': (4, ['no-guide']), 'from': (0, []), 'known': (1, [])}, n)
+    ok('L21', '지침이 있는데 대화 기록이 없어 보지 않은 이웃 프로젝트를 말함(지침이 없는 폴더, 이미 본 저장소의 다른 작업 폴더는 말하지 않음)', v['unseen'] == ['rest'], v.get('unseen'))
+    pc = PC({'one/CLAUDE.md': '# 하나\n', 'two/CLAUDE.md': '# 둘\n'}, repo=False)
+    git(pc.w, 'init', '-q', '-b', 'main')
+    v = pc.run()
+    pc.done()
+    ok('L21b', '위 폴더가 저장소여도 이미 본 프로젝트는 보지 않았다고 하지 않음', v['unseen'] == [] and len(v['projects']) == 2, v)
+    hk = lambda *c: json.dumps(dict(hooks=dict(PreToolUse=[dict(matcher='Bash', hooks=[dict(type='command', command=x) for x in c])])))
+    pc = PC({'shop/CLAUDE.md': keep, 'shop/.claude/settings.json': hk('a', 'b'), 'shop/.claude/hooks/a.sh': '# a\n', 'shop/.claude/settings.local.json': hk('c'), 'api/CLAUDE.md': keep.replace('짧게', '길게'), 'api/.claude/settings.json': '{깨짐', 'web/CLAUDE.md': keep.replace('짧게', '곱게'), 'web/.claude/settings.json': '{"hooks": {"Stop": [3, {"hooks": 1}]}}'})
+    v = pc.run()
+    pc.done()
+    h = {p['name']: [(x['p'], x['what']) for x in p['now'] if '훅' in x['what']] for p in v['projects']} if isinstance(v, dict) else v
+    ok('L22', '훅은 설정에 이어진 것을 셈. 설정이 깨졌거나 모양이 달라도 멈추지 않음', h == {'shop': [('.claude/settings.json', '훅 2개'), ('.claude/settings.local.json', '훅 1개')], 'api': [], 'web': []}, h)
+    pc = PC({'shop/CLAUDE.md': '## 지금 상태\n- 옛 코드는 태그에 있고 새 코드는 없다\n- 기획은 끝났고 다음은 결제 화면이다\n- 다시 지을 때 지킬 것: 상태는 한 곳 / 먼저 재기 /\n  화면을 먼저 보기\n- 끝난 일을 다시 묻지 않는다\n'})
+    x = items(pc.run(), 'state-in-rule')[0]
+    pc.done()
+    ok('L23', '상태 묶음에 섞인 규칙은 옮길 줄에서 빼고 몇 줄인지 말함', [l['n'] for l in x['lines']] == [1, 2, 3] and '3줄' in x['note'], x)
     ok('L19', '임시 폴더와 집 폴더는 프로젝트가 아님', not L.is_project('/private/tmp/x', '/Users') and not L.is_project('/a/me', '/a/me') and L.is_project('/a/me/w', '/a/me'))
 
 
