@@ -30,6 +30,7 @@ WINDOW = 14           # 바꾼 날 앞뒤로 견주는 날수
 ENOUGH = 3 * 3600     # 앞뒤 모두 이만큼은 일해야 견준다(초)
 ALL = '*'              # 실린 목록 전체의 글자 수를 담는 열쇠
 WAIT_MIN = 10          # 이보다 짧게 기다린 것은 세지 않는다(초)
+PAIRS = 3             # 같은 폴더에서 연 세션이 앞뒤로 이만큼씩은 있어야 열 때 읽는 양을 견준다
 SAME = 0.1            # 이 안의 차이는 "비슷함"
 CHANGES_MAX = 50
 EDIT_MIN = 300        # 돈 시간이 이보다 짧은 훅은 고쳐도 적지 않는다(초). 화면이 권하는 크기(app.js GN_SMALL)와 같게
@@ -304,6 +305,9 @@ def collect(pdir, begin, end, owner_of, runs=None):
             newest[day_of(rows[0][0])], d0['list'] = rows[0][0], on
         if first and not copied:
             d0['first'].append(first)
+            place = str(next((e['cwd'] for _, e in rows if e.get('cwd')), ''))
+            if place:                          # 폴더마다 읽는 문서가 달라, 앞뒤는 같은 폴더끼리만 견준다. 경로는 남기지 않는다
+                d0.setdefault('at', {}).setdefault(hashlib.sha1(place.encode()).hexdigest()[:10], []).append(first)
         by = defaultdict(dict)
         for k, v in iv.items():
             for d, w in split_days(v).items():
@@ -546,6 +550,22 @@ def side(store, days, key, until='', ran=False):
                 n=sum(v.get('n', 0) for v in c) - sum(v['n'] for v in gone if v) if key else None, start=int(statistics.median(first)) if first else None)
 
 
+def starts(store, before, after):
+    """열 때 읽는 양의 앞뒤: 같은 폴더에서 연 세션끼리만. 폴더마다 앞뒤에 같은 몫을 주어, 어디서 더 자주 열었는지로 달라 보이지 않게 한다. 모자라면 (None, None)"""
+    def by(days):
+        out = defaultdict(list)
+        for d in days:
+            for k, v in ((store['days'].get(d) or {}).get('at') or {}).items():
+                out[k] += v
+        return out
+    b, a = by(before), by(after)
+    part = {k: min(len(b[k]), len(a[k])) for k in b.keys() & a.keys()}
+    n = sum(part.values())
+    if n < PAIRS:
+        return None, None
+    return tuple(round(sum(statistics.median(x[k]) * w for k, w in part.items()) / n) for x in (b, a))
+
+
 def word(b, a):
     if b is None or a is None or not (b or a):
         return None
@@ -558,9 +578,11 @@ def compare(store, c, today):
     key = c['key'] if c['kind'] == 'mark' else 'hook|plugin:' + D.norm_server(c['name'])
     if not any(key in x['causes'] for x in store['days'].values()):
         key = None                      # 훅이 없는 플러그인: 읽는 양으로만 견준다
-    b = side(store, [at(k) for k in range(-WINDOW, 0)], key)
+    early, late = [at(k) for k in range(-WINDOW, 0)], [at(k) for k in range(1, WINDOW + 1) if at(k) <= today]      # 바꾼 날은 앞뒤가 섞여 뺀다
+    b = side(store, early, key)
     seen = c['kind'] == 'off'      # 끈 플러그인은 그 창에서 아직 도는지 기록으로 안다. 창을 연 날만 보고 옛 설정이라고 여기지 않는다
-    a = side(store, [at(k) for k in range(1, WINDOW + 1) if at(k) <= today], key, c['day'], seen)      # 바꾼 날은 앞뒤가 섞여 뺀다
+    a = side(store, late, key, c['day'], seen)
+    b['start'], a['start'] = starts(store, early, late)
     state = 'no_before' if b['act'] < ENOUGH else 'ok' if a['act'] >= ENOUGH else 'no_after' if today > at(WINDOW) else 'wait'
     others = sum(1 for x in store['changes'] if x['id'] != c['id'] and at(-WINDOW) <= x['day'] <= at(WINDOW))
     return dict(id=c['id'], auto=bool(c.get('auto')), old=a['away'], ran=seen and a['away'] > 0, kind=c['kind'], name=c['name'], day=c['day'], key=key, state=state, before=b, after=a, left=max(0, ENOUGH - a['act']), others=others,

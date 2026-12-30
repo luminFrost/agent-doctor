@@ -3,6 +3,7 @@
   python3 tests/run_gains.py   → 하나라도 틀리면 종료 코드 1"""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -196,7 +197,7 @@ def main():
     m, o = ch.get('mark') or {}, ch.get('off') or {}
     ok('G17', '옛 기록이 지워져도 앞서 잰 날은 남음', v.get('act') == 36000, (rc, err[-300:], v.get('act')))
     ok('G18', '표시한 원인: 10시간에 25분 → 5분, "줄었음"', m.get('state') == 'ok' and (m['before']['cause'], m['after']['cause'], m['words']['cause']) == (25.0, 5.0, 'less') and (m['before']['n'], m['after']['n']) == (10, 2), m)
-    ok('G19', '끈 플러그인: 끈 뒤에도 지난 훅의 주인을 알고, 바꾼 날은 목록에 마지막으로 뜬 날', o.get('name') == 'gate' and o['day'] == '2026-12-04' and c[KH]['off'] and (o['before']['cause'], o['after']['cause'], o['before']['start'], o['after']['start']) == (5.0, 0.0, 30000, 20000) and o['words']['start'] == 'less', o)
+    ok('G19', '끈 플러그인: 끈 뒤에도 지난 훅의 주인을 알고, 바꾼 날은 목록에 마지막으로 뜬 날', o.get('name') == 'gate' and o['day'] == '2026-12-04' and c[KH]['off'] and (o['before']['cause'], o['after']['cause'], o['before']['start'], o['after']['start'], o['words']['start']) == (5.0, 0.0, None, None, None), o)
     ok('G29', '꺼 둔 플러그인이 낸 막힘은 그 이름과 함께 이미 끈 것으로(다시 끄라고 하지 않게)', (c[KB]['plugin'], c[KB]['off']) == ('gate', True), c[KB])
     ok('G20', '가까운 때 바꾼 다른 것의 수를 알림', m.get('others') == 1 and o.get('others') == 1, (m, o))
     again = run('2026-12-06T21:00:00Z')[0]
@@ -227,6 +228,19 @@ def main():
     def f(L):
         L.human(0); L.call(10, 'a', command='build', run_in_background=True); typed(L, 20, '말'); L.result(60, 'a'); L.call(70, 'b', command='x'); typed(L, 80, '<task-notification>끝남'); L.add(82, type='queue-operation', operation='enqueue'); L.result(120, 'b'); L.call(130, 'c', 'Read', file_path='/a'); typed(L, 140, '말'); L.result(170, 'c'); L.call(180, 'd', command='y'); typed(L, 185, '말'); L.result(190, 'd')
     ok('G28', '뒤에서 도는 명령, 앱이 넣은 알림, 명령이 아닌 도구, 10초 안에 끝난 것은 세지 않음', W(run_one(f)[1]) == {}, W(run_one(f)[1]))
+    # 열 때 읽는 양: 같은 폴더에서 연 세션끼리만
+    ds = lambda *xs: {'2026-12-%02d' % d: dict(act=20000, lost=0, first=sum(at.values(), []), on=[], causes={}, **(dict(at=at) if known else {})) for d, at, known in xs}
+    two = lambda *xs: G.compare(dict(days=ds(*xs), changes=[]), dict(id='1', kind='off', name='gate', day='2026-12-10'), '2026-12-12')
+    got = lambda v: (v['before']['start'], v['after']['start'], v['words']['start'])
+    v = two((9, dict(a=[70000]), True), (11, dict(home=[50000] * 5, a=[60000] * 6), True))
+    ok('G65', '열 때 읽는 양: 다른 폴더에서 연 세션과는 견주지 않고, 같은 폴더의 세션이 앞뒤 3개씩 안 되면 값을 내지 않음', v['state'] == 'ok' and got(v) == (None, None, None), v)
+    v = two((9, dict(a=[70000] * 3, b=[10000] * 9), True), (11, dict(home=[50000] * 50, a=[60000] * 3), True))
+    ok('G66', '같은 폴더의 세션이 앞뒤 3개씩 있으면 그 폴더의 값으로만 견줌', got(v) == (70000, 60000, 'less'), v)
+    v = two((9, dict(a=[70000] * 9, b=[10000] * 3), True), (11, dict(a=[70000] * 3, b=[10000] * 9), True))
+    ok('G67', '폴더가 여럿이면 앞뒤에 같은 몫으로 섞음: 어느 폴더에서 더 자주 열었는지로 달라 보이지 않게', got(v) == (40000, 40000, 'same'), v)
+    ok('G68', '폴더를 모르는 옛 기록으로는 견주지 않음', got(two((9, dict(a=[70000] * 5), False), (11, dict(a=[50000] * 5), True))) == (None, None, None), '')
+    at = json.load(open(store, encoding='utf8'))['days'].get('2026-12-05', {}).get('at') or {}
+    ok('G69', '세션을 연 폴더는 지문으로만 남김', list(at.values()) == [[20000]] and all(re.fullmatch(r'[0-9a-f]{10}', k) for k in at), at)
     P = lambda **k: {'gate': dict(dict(ids=['gate@team'], enabled=True, user_on=True), **k)}
     st = dict(format=1, days={'2026-12-05': dict(act=1, lost=1, first=[], on=[], causes={'hook|plugin:gate': dict(s=1, x=1, n=1)})}, info={'hook|plugin:gate': dict(kind='hook', owner='plugin:gate')}, changes=[], keep=[])
     ids = [G.view(st, datetime(2026, 12, 6, tzinfo=timezone.utc), 30, p, [])['causes'][0]['id'] for p in (P(), P(user_on=False), P(ids=['gate@a', 'gate@b']), {})]

@@ -62,7 +62,9 @@ function dcGroupAsk(g) {
 const dcSameAsk = (xs) => `여러 프로젝트에 똑같이 적힌 규칙이 있어. 전역 규칙(~/.claude/CLAUDE.md) 한 곳으로 모으는 게 맞는지 규칙마다 먼저 판정해서 표로 보여 줘. 아직 고치지 마. 프레임워크나 설치 도구가 넣은 파일이면 고쳐도 되돌아가니 그대로 두자고 해 줘. 내가 확인하면 전역 규칙에 한 번만 적고 나머지에서는 빼 줘.\n\n${xs.map((x) => `- ${x.text}\n${x.at.map((p) => `  ${p.path} ${p.line}번째 줄`).join('\n')}`).join('\n')}`;
 const dcLinkAsk = (d) => `${d.path} 문서를 Claude Code가 저절로 읽지 않고 있어. 이 문서를 "${DC_ROLE[d.pick][0]}"(${DC_ROLE[d.pick][1]})로 쓰려고 해. 내용이 그 역할에 맞는지 먼저 보고, 규칙 문서에서 @로 이어 읽게 할지 .claude/rules로 옮길지 까닭과 함께 보여 준 뒤, 내가 확인하면 바꿔 줘.`;
 const dcBackAsk = (x) => `정리하기 전으로 되돌려 줘. 사본 ${x.copy} 의 내용을 ${x.path} 에 그대로 넣으면 돼. 지금 내용과 무엇이 다른지 먼저 보여 줘.`;
-const dcLostAsk = (x) => `${x.path} 문서를 정리하면서 사라진 것 같은 규칙이 있어. 다른 문서에 있는지 먼저 찾아보고, 없으면 어느 문서에 다시 넣는 게 맞는지 보여 준 뒤 내가 확인하면 넣어 줘.\n\n${dcGone(x).map((l) => `- ${l.text}`).join('\n')}`;
+const dcHot = () => (DC && DC.done ? DC.done.docs.filter((x) => dcGone(x).length) : []);
+const dcGoneN = () => dcHot().reduce((n, x) => n + dcGone(x).length, 0);
+const dcLostAsk = () => `문서를 정리한 뒤 글자로는 찾지 못한 규칙이 ${nf(dcGoneN())}줄 있어. 말을 바꿔 적었을 수 있으니 줄마다 뜻이 지금 문서에 남아 있는지 찾아 줘. 아직 고치지 마.\n1. 줄마다 판정을 표로 보여 줘(정리 전의 글, 남음 또는 빠짐, 남아 있는 문서와 그 글).\n2. 빠진 것이 있으면 일부러 뺀 이력이나 설명인지, 다시 넣을 규칙인지 나누고, 어느 문서에 넣는 게 맞는지 알려 줘. 내가 확인하면 넣어 줘.\n3. 모두 남아 있으면 앱의 문서 관리에서 “결과 닫기”를 누르면 된다고 알려 줘.\n\n${dcHot().map((x) => `${x.path} (정리 전 사본: ${x.copy})\n${dcGone(x).map((l) => `- ${l.line}번째 줄: ${l.text}`).join('\n')}`).join('\n\n')}`;
 
 function dcCard(d, i) {
   const [name, what] = DC_ROLE[dcRole(d)];
@@ -77,19 +79,23 @@ function dcCard(d, i) {
 }
 const dcGone = (x) => x.lost.filter((l) => l.must !== false && !l.near);      // 비슷한 줄도 없는 센 규칙만 알린다. 옛 자료에는 must가 없다
 const dcQuote = (l) => `<blockquote>${esc(l.text)}</blockquote>`;
-function dcDone() {      // 정리한 결과: 줄어든 양, 확인할 규칙, 말을 바꾼 것 같은 줄
+function dcDone() {      // 정리한 결과: 줄어든 양 → 뜻을 확인할 글(한 번에) → 문서마다의 결과
   const x = DC && DC.done;
+  if (!x) return '';
   const fold = (t, xs) => (xs.length ? `<details><summary>${t} ${nf(xs.length)}줄</summary>${xs.join('')}</details>` : '');
+  const sum = (k) => nf(x.docs.reduce((n, d) => n + d[k], 0));
   const card = (d, i) => {
     const gone = dcGone(d), near = d.lost.filter((l) => l.near), rest = d.lost.filter((l) => !l.near && !gone.includes(l));
     return `<article class="rp" data-i="${i}"><h3>${esc(d.path.split('/').slice(-2).join('/'))}</h3><p><b>${nf(d.before)}자 → ${nf(d.after)}자</b> · 남음 ${nf(d.kept)}줄, 옮김 ${nf(d.moved)}줄, 뺀 이력 ${nf(d.hist)}줄</p>`
-      + (gone.length ? `<p class="small bad">꼭 지킬 것처럼 적혀 있던 ${nf(gone.length)}줄과 비슷한 글을 찾지 못했습니다. 일부러 뺀 것이 아닌지 보세요.</p>${gone.map(dcQuote).join('')}` : `<p class="small">${d.lost.length ? '확인할 규칙이 없습니다.' : '사라진 규칙이 없습니다.'}</p>`)
-      + fold('말을 바꾼 것 같은 글', near.map((l) => `${dcQuote(l)}<p class="small">→ ${esc(l.near.text)} <span class="muted">${esc(l.near.path.split('/').slice(-2).join('/'))}</span></p>`)) + fold('설명처럼 보이는 빠진 글', rest.map(dcQuote))
-      + `<div class="row">${gone.length ? '<button class="btn" data-dd="lost">Claude Code로 확인</button>' : ''}<button class="btn g" data-dd="back">Claude Code로 되돌리기</button></div></article>`;
+      + fold('뜻을 확인할 글', gone.map(dcQuote)) + fold('말을 바꾼 것 같은 글', near.map((l) => `${dcQuote(l)}<p class="small">→ ${esc(l.near.text)} <span class="muted">${esc(l.near.path.split('/').slice(-2).join('/'))}</span></p>`)) + fold('설명처럼 보이는 빠진 글', rest.map(dcQuote))
+      + '<div class="row"><button class="btn g" data-dd="back">Claude Code로 되돌리기</button></div></article>';
   };
-  if (!x) return '';
-  const all = x.docs.map((d, i) => [d, i]), hot = all.filter(([d]) => dcGone(d).length), calm = all.filter(([d]) => !dcGone(d).length);
-  return hot.map((a) => card(...a)).join('') + (hot.length ? (calm.length ? `<details class="krest"><summary>확인할 규칙이 없는 문서 ${nf(calm.length)}개</summary>${calm.map((a) => card(...a)).join('')}</details>` : '') : calm.map((a) => card(...a)).join('')) + '<div class="row"><button class="btn g" data-dd="done">결과 닫기</button></div>';
+  const n = dcGoneN(), hot = dcHot();
+  return `<article class="rp"><h3>문서 ${nf(x.docs.length)}개를 정리했습니다</h3><p><b>${sum('before')}자 → ${sum('after')}자</b></p>`
+    + (n ? `<p>뜻이 남아 있는지 확인할 글이 ${nf(n)}줄 있습니다(문서 ${nf(hot.length)}개). 같은 글자로는 찾지 못했지만, 말을 바꿔 적었을 수 있습니다.</p><details><summary>글 보기</summary>${hot.map((d) => `<p class="small"><b>${esc(d.path.split('/').slice(-2).join('/'))}</b></p>${dcGone(d).map(dcQuote).join('')}`).join('')}</details>`
+      : '<p class="small">확인할 규칙이 없습니다.</p>')
+    + `<div class="row">${n ? '<button class="btn" data-dd="lost">Claude Code로 한 번에 확인</button>' : ''}<button class="btn g" data-dd="done">결과 닫기</button></div></article>`
+    + `<details class="krest"><summary>문서별 결과 ${nf(x.docs.length)}개</summary>${x.docs.map(card).join('')}</details>`;
 }
 function dcPlace() {
   if (!KP || !KP.place) return '<div class="note">홈에서 <b>지금 검사</b>를 먼저 누르세요.</div>';
@@ -148,8 +154,8 @@ function dcPlaceTask() {      // 쌓인 것을 치우기 전에 더 쌓이는 �
 }
 function dcTask() {      // 홈의 추천 작업에 넣을 정리 하나
   if (!DC) return null;
-  const lost = DC.done ? DC.done.docs.find((x) => dcGone(x).length) : null;
-  if (lost) return { k: `dclost|${DC.done.at}`, t: '정리하면서 사라진 것 같은 규칙이 있습니다', why: `꼭 지킬 것처럼 적혀 있던 ${nf(DC.done.docs.reduce((n, x) => n + dcGone(x).length, 0))}줄과 비슷한 글을 다른 문서에서 찾지 못했습니다.`, act: ['확인하기', () => go('docs')], more: [] };
+  const lost = dcGoneN();
+  if (lost) return { k: `dclost|${DC.done.at}`, t: `정리한 문서에서 뜻을 확인할 글이 ${nf(lost)}줄 있습니다`, why: '같은 글자로는 찾지 못했습니다. 말을 바꿔 적었는지 Claude가 한 번에 확인합니다.', act: ['확인하기', () => go('docs')], more: [] };
   const g = dcGroups().find((x) => x.docs.some(([d]) => !['hook', 'loose'].includes(d.role) && d.bad.length));
   if (!g) return null;
   const docs = g.docs.map(([d]) => d).filter((d) => d.role !== 'loose');
@@ -212,8 +218,7 @@ async function dcDoneClick(e) {
   const b = e.target.closest('[data-dd]');
   if (!b) return;
   if (b.dataset.dd === 'done') { const r = await dcCall('done'); if (!r.ok) dcSay(kpFail(r)); return; }
-  const x = DC.done.docs[+b.closest('.rp').dataset.i];
-  await clOpen({ text: b.dataset.dd === 'lost' ? dcLostAsk(x) : dcBackAsk(x), cwd: S.home, went: () => { dcSent = true; } });
+  await clOpen({ text: b.dataset.dd === 'lost' ? dcLostAsk() : dcBackAsk(DC.done.docs[+b.closest('.rp').dataset.i]), cwd: S.home, went: () => { dcSent = true; } });
 }
 async function dcPlaceClick(e) {
   const b = e.target.closest('[data-dp]');
@@ -237,8 +242,8 @@ async function dcBack() {      // Claude Code에서 돌아오면 사본과 견�
   const r = await dcCall('refresh');
   if (!r.ok || !DC.done) return;
   dcSent = false;
-  const lost = DC.done.docs.reduce((n, x) => n + dcGone(x).length, 0);
-  dcSay(lost ? `정리한 결과를 확인했습니다. 찾지 못한 규칙이 ${nf(lost)}줄 있습니다.` : '정리한 결과를 확인했습니다. 사라진 규칙이 없습니다.');
+  const lost = dcGoneN();
+  dcSay(lost ? `정리한 결과를 확인했습니다. 뜻이 남아 있는지 확인할 글이 ${nf(lost)}줄 있습니다.` : '정리한 결과를 확인했습니다. 사라진 규칙이 없습니다.');
 }
 document.querySelector('#dc-list').addEventListener('click', dcClick);
 document.querySelector('#dc-done').addEventListener('click', dcDoneClick);
