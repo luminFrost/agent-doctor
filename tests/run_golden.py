@@ -626,6 +626,7 @@ def main():
                  '{"type":"user","message":"str"}', '{"type":"attachment","attachment":{"type":"instructions","files":["a"]}}', '{"cwd":5}']
     put(os.path.join(tdirs[0], 'zz-bad-lines.jsonl'), '\n'.join(bad_lines) + '\n')                          # 깨진 줄 10, 읽을 줄이 없는 파일 1
     put(os.path.join(tdirs[0], 'zz-no-time.jsonl'), '{"type":"user","message":{"content":"hi"}}\n' * 2)     # 시각 없는 새 형식 파일 1
+    put(os.path.join(tdirs[0], 'zz-empty.jsonl'), '{"type":"mode","mode":"x"}\n{"type":"last-prompt"}\n')              # 창만 열고 닫은 기록: 읽지 못한 것이 아니다
     put(os.path.join(tdirs[0], 'zz-locked.jsonl'), '{"type":"user"}\n', 0)                                    # 읽을 수 없는 기록 1
     put(os.path.join(H, 'project', 'beta', '.claude', 'settings.local.json'), '{"hooks": {"Stop": ["echo hi"]}}')  # 모양이 다른 설정 1
     put(os.path.join(H, 'project', 'gamma', '.claude', 'settings.local.json'), '[]')                        # 모양이 다른 설정 1
@@ -638,7 +639,7 @@ def main():
     got = {k: sk.get(k, 0) - base_skip.get(k, 0) for k in want}
     results.append(('U53', '다른 PC', 'metric', '깨진 기록 줄·형식 모를 기록·읽을 수 없는 기록·모양이 다른 설정·읽을 수 없는 문서를 심어도 검사가 끝나고(종료 0), 건너뛴 수 = 심은 수',
                     rb.returncode == 0 and got == want, f'{rb.returncode} {got} {rb.stderr.strip()[-120:]}'))
-    results.append(('U53b', '다른 PC', 'metric', '형식 모를 기록은 적힌 형식 이름만 남기고 내용은 남기지 않음', plan_b.get('odd') == ['assistant', 'attachment', 'user'] and plan.get('odd') == [], f"{plan_b.get('odd')} {plan.get('odd')}"))
+    results.append(('U53b', '다른 PC', 'metric', '모양이 달라 건너뛴 기록 줄은 종류와 줄 수만 남기고 내용은 남기지 않음', plan_b.get('odd') == {'assistant': 2, 'attachment': 1, 'user': 3} and plan.get('odd') == {}, f"{plan_b.get('odd')} {plan.get('odd')}"))
     results.append(('U54', '다른 PC', 'metric', '심은 것 말고 나머지 결과(해결 계획 항목)는 심기 전과 같음', bool(prow0) and {r['id'] for r in plan_b.get('rows', [])} == {r['id'] for r in prow0}, f"{len(plan_b.get('rows', []))} vs {len(prow0)}"))
     results.append(('U55', '다른 PC', 'metric', '읽을 수 없는 문서를 "빈 파일"로 지적하지 않고, 요약 화면에 "읽지 못한" 수를 보임', bool(plan_b) and not any('zz-locked.md' in rd0(q) for q in glob.glob(os.path.join(outb, 'details', '*.csv')) + [os.path.join(outb, 'plan.json')]) and '읽지 못한' in rd0(os.path.join(outb, 'index.html')), ''))
     results.append(('U66', '다른 PC', 'metric', '읽지 못한 설정 파일의 이름을 결과에 남김(앱이 말할 수 있게), 켠 플러그인 이름도 남김',

@@ -692,10 +692,9 @@ const fbBook = () => { const b = readJSON(FB_STORE, null) || {}; return { marks:
 function fbData() {
   const st = state();
   const p = st.plan && st.plan.format === Verdict.PLAN_FORMAT ? st.plan : null;
-  const dg = st.diag && st.diag.dir ? { ...st.diag, uses: ((readJSON(path.join(st.diag.dir, 'result.json'), {}) || {}).scan || {}).uses || {} } : {};
   let err = ''; try { err = fs.readFileSync(ERR_FILE, 'utf8'); } catch { /* 오류 기록 없음 */ }
   const names = ((p && p.targets) || []).flatMap((t) => [t.name, path.basename(t.top || '')]);
-  return { home: homeDir(), user: require('os').userInfo().username, projects: [...new Set(names)], plan: p || {}, diag: dg, gains: readJSON(GN_VIEW, null), err, now: Date.now() };
+  return { home: homeDir(), user: require('os').userInfo().username, projects: [...new Set(names)], plan: p || {}, gains: readJSON(GN_VIEW, null), err, now: Date.now() };
 }
 function fbView() {
   const b = fbBook();
@@ -1239,6 +1238,10 @@ async function selftest(outFile) {
     ok('A20', '오류 기록 파일(last-error.txt)에 엔진이 낸 오류 전문이 남음', fs.existsSync(ERR) && fs.readFileSync(ERR, 'utf8').includes('올바른 JSON'), fs.existsSync(ERR) ? fs.readFileSync(ERR, 'utf8').slice(0, 120) : '파일 없음');
     // 의견: 가짜 받는 창구로 끝까지 보낸다. 경로·사용자 이름은 없어야 한다(마지막 오류 줄에 설정 파일 경로가 있었음 — A19)
     const leaky = (t) => t.includes(require('os').homedir()) || t.includes(require('os').userInfo().username) || /\/Users\/[^/…\s]/.test(t);
+    await js('document.querySelector(".side a[data-s=feedback]").click()'); await new Promise((r) => setTimeout(r, 400));
+    const known28 = await js('document.querySelector("#fb-items").textContent');      // 깨진 설정은 앱의 오류가 아니라 담지 않는다
+    fs.appendFileSync(ERR, `Traceback (most recent call last):\n  File "${require('os').homedir()}/x/agent_doctor.py", line 7, in main\nKeyError: 'z'\n`);
+    await js('document.querySelector(".side a[data-s=home]").click()');
     const fbGot = []; let fbSay = [200, { ok: true, pictures: 1 }];
     const fbSrv = require('http').createServer((q, r) => { let x = ''; q.on('data', (c) => { x += c; }); q.on('end', () => { fbGot.push(x); r.writeHead(fbSay[0], { 'content-type': 'application/json' }); r.end(JSON.stringify(fbSay[1])); }); });
     await new Promise((r) => fbSrv.listen(0, '127.0.0.1', r));
@@ -1250,7 +1253,7 @@ async function selftest(outFile) {
     await js('(async () => { const c = document.createElement("canvas"); c.width = 40; c.height = 30; const b = await new Promise((r) => c.toBlob(r, "image/png")); await fbAdd([b]); document.querySelector("#fb-text").value = "순서가 보이면 좋겠습니다"; fbLock(); document.querySelector("#fb-send").click(); })()');
     await wait('/보냈습니다|못했습니다/.test(document.querySelector("#fb-msg").textContent)', 10000);
     const g28 = JSON.parse(fbGot[0] || '{}'); const after28 = await js('document.querySelector("#fb-items").textContent');
-    ok('A28', '검사가 실패하면 의견 화면에 오류가 담기고, "보내기"를 눌러야 글·사진·오류가 받는 창구로 감. 경로·사용자 이름 없음, 보낸 것은 다시 담지 않음', none28 === 0 && fbGot.length === 1 && g28.app === app.getVersion() && g28.text === '순서가 보이면 좋겠습니다' && g28.pictures.length === 1 && g28.pictures[0].startsWith('/9j/') && g28.items.some((i) => i.kind === 'error' && /올바른 JSON/.test(i.lines.join())) && !leaky(JSON.stringify(g28.items) + seen28) && !/검사하다 멈춤/.test(after28), JSON.stringify([none28, fbGot.length, g28.items, after28.slice(0, 80)]).slice(0, 400));
+    ok('A28', '앱이 스스로 멈춘 오류만 의견 화면에 담기고(깨진 설정은 아님), "보내기"를 눌러야 글·사진·오류가 받는 창구로 감. 경로·사용자 이름 없음, 보낸 것은 다시 담지 않음', !/검사하다 멈춤/.test(known28) && none28 === 0 && fbGot.length === 1 && g28.app === app.getVersion() && g28.text === '순서가 보이면 좋겠습니다' && g28.pictures.length === 1 && g28.pictures[0].startsWith('/9j/') && g28.items.some((i) => i.kind === 'error' && /올바른 JSON/.test(i.lines.join())) && !leaky(JSON.stringify(g28.items) + seen28) && !/검사하다 멈춤/.test(after28), JSON.stringify([none28, fbGot.length, g28.items, after28.slice(0, 80)]).slice(0, 400));
     lastExternal = '';
     // 단추·안내 낱말이 동작과 같음(UX 라이터 점검 17곳, 사람 결정 2026-12-23 "추천대로")
     const T05 = await js(`(() => { const q = (x) => (document.querySelector(x) || {}).textContent || ''; return { see: q('#ctabs a[data-s=result]').replace(/[0-9]+$/, ''), hid: q('#ctabs a[data-s=ignore]').replace(/[0-9]+$/, '').trim(), rep: q('#report-btn'), hist: q('#ctabs a[data-s=history]'), histH: q('#history h2'), ver: q('.ver'), sub: q('#h-sub'), priv: q('#h-privacy'), dg: q('#diag-card') || document.body.innerText, scanLine: q('#scan .row .muted') }; })()`);

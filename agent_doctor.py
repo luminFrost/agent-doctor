@@ -83,7 +83,7 @@ AUDIT_RE = r'(?:agent_doctor|claude_audit)\.py|/(?:agent-doctor|claude-audit)-re
 PROGRESS = False  # --progress-json: 앱이 읽는 진행 상황(JSON 한 줄씩)
 PLAN_FORMAT = 1  # 결과 파일(plan.json) 형식 번호 — 앱·--ai-report가 읽는 칸을 바꾸면 올린다
 SKIP_KINDS = ('기록 파일', '형식 모를 기록', '기록 줄', '설정 파일', '문서')
-ODD = set()       # 형식 모를 기록에 적힌 형식 이름(type)만. 내용은 담지 않는다
+ODD = Counter()   # 모양이 달라 건너뛴 기록 줄: 종류(type)마다 줄 수만. 내용은 담지 않는다
 SKIP = Counter()  # 읽지 못하고 건너뛴 것(기록 파일·형식 모를 기록·기록 줄·설정 파일·문서) — 다른 PC의 이상한 파일 하나로 검사 전체가 멈추지 않게
 
 UNREAD = {}  # 읽지 못한 설정 파일의 자리 → 어디가 왜 깨졌나(앱이 말할 수 있게)
@@ -102,6 +102,12 @@ def _why_unread(path):
     if not isinstance(d, dict):
         return '맨 바깥이 { }가 아님'
     return '형식은 맞지만 ' + ('plugins' if path.endswith('installed_plugins.json') else 'enabledPlugins' if not isinstance(d.get('enabledPlugins') or {}, dict) else 'hooks') + ' 칸의 모양이 다름'
+
+
+def odd_line(e):
+    t = e.get('type')
+    if isinstance(t, str) and re.fullmatch(r'[A-Za-z][\w-]{1,40}', t):
+        ODD[t] += 1
 
 
 def skip_set(path):
@@ -274,7 +280,7 @@ def scan_transcripts(pdir, cpt, langs, extra_words=(), until=None, skip_audit=Tr
         cwd_now = None
         inj = prompts = errors = 0
         corr, blocks, loaded_here = [], Counter(), set()
-        audited, any_line, ts_seen, types = False, False, False, set()
+        audited, any_line, ts_seen, talk, plain = False, False, False, False, Counter()
         try:
             fh = open(f, encoding='utf8', errors='ignore')
         except OSError:
@@ -290,12 +296,13 @@ def scan_transcripts(pdir, cpt, langs, extra_words=(), until=None, skip_audit=Tr
                 continue
             if not isinstance(e, dict) or not isinstance(e.get('timestamp') or '', str) or not isinstance(e.get('cwd') or '', str):
                 SKIP['기록 줄'] += 1
+                if isinstance(e, dict):
+                    odd_line(e)
                 continue
             try:
                 ts = e.get('timestamp')
                 ts_seen = ts_seen or bool(ts)
-                if not ts_seen and len(types) < 5 and re.fullmatch(r'[A-Za-z][\w-]{1,40}', str(e.get('type') or '')):
-                    types.add(e['type'])
+                talk = talk or e.get('type') in ('user', 'assistant')
                 if until and ts and ts > until:  # 기준 시각 뒤 기록은 보지 않는다(같은 결과를 다시 내려고)
                     continue
                 if ts:
@@ -384,13 +391,16 @@ def scan_transcripts(pdir, cpt, langs, extra_words=(), until=None, skip_audit=Tr
                     for hi in e.get('hookInfos') or []:
                         if hi.get('command'):
                             G['hook_runs'][hi['command']] += 1
+                if not ts and t in ('user', 'assistant'):
+                    plain[t] += 1
             except (AttributeError, TypeError, ValueError, KeyError):  # 모양이 다른 줄(다른 Claude Code 판 등): 그 줄만 건너뛴다
                 SKIP['기록 줄'] += 1
+                odd_line(e)
         fh.close()
         if not any_line:
-            if not ts_seen:
-                ODD.update(types)
-                SKIP['형식 모를 기록'] += 1  # 빈 파일이 아닌데 읽을 수 있는 시각이 하나도 없음 — 기록 형식이 바뀌었을 수 있다
+            if not ts_seen and talk:      # 대화가 없으면 창만 열고 닫은 기록이다
+                ODD.update(plain)
+                SKIP['형식 모를 기록'] += 1  # 대화가 있는데 읽을 수 있는 시각이 하나도 없음 — 기록 형식이 바뀌었을 수 있다
             continue  # 기준 시각 뒤에만 기록이 있는 파일은 세지 않는다
         nfiles += 1
         if mytop and end:
@@ -2224,7 +2234,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     write_guides(out, prow)
     keep_k = ('id', 'kind', 'g', 'k', 'name', 'todo', 'how', 'show', 'n', 'ch', 's', 'tok', 'sure', 'sure_why', 'ev', 'todo_line', 'path', 'rec', 'apart', 'fails', 'sig', 'size', 'past', 'was_id',
               'title', 'where_short', 'problem', 'where_html', 'checks', 'steps', 'hints', 'cmds', 'ba', 'prompt', 'keep', 'doc', 'guide_html', 'guide_page')
-    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, back_ids=back, moved_ids=renamed, ignored_plugins=ign_plugins, same_file_ids=same_files(compare, prow, ign_ids), skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, odd=sorted(ODD)[:10], unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), watch=watch_list(files, G), plugtable=G.get('plugtable', []), counts={c: by_cat.get(c, 0) for c in CATS},
+    json.dump(dict(format=PLAN_FORMAT, version=VERSION, projects_dir=G.get('projects_dir', '').replace(HOME, '~'), now=now, until=until or '', S=S, days=days, ntr=ntr, groups=groups, ignored=n_ign, ignored_ids=ign_ids, back_ids=back, moved_ids=renamed, ignored_plugins=ign_plugins, same_file_ids=same_files(compare, prow, ign_ids), skipped={k: SKIP.get(k, 0) for k in SKIP_KINDS}, odd=dict(ODD.most_common(10)), unread=sorted(p.replace(HOME, '~') for p in UNREAD), unread_why={p.replace(HOME, '~'): w for p, w in UNREAD.items()}, plugins=on_plugins(plugins), watch=watch_list(files, G), plugtable=G.get('plugtable', []), counts={c: by_cat.get(c, 0) for c in CATS},
                    targets=[dict(name=x['name'], top=x['top'], included=x['included'], reason=x['reason']) for x in G.get('targets', [])],
                    rows=[{k: r.get(k) for k in keep_k} for r in prow]), open(os.path.join(out, 'plan.json'), 'w', encoding='utf8'), ensure_ascii=False, indent=1, sort_keys=True)
     open(os.path.join(out, 'ai-report.md'), 'w', encoding='utf8').write(ai_report_md(dict(now=now, ntr=ntr, targets=G.get('targets', [])), prow))  # AI에게 맡길 보고서(조치 필요·확인 권장)
@@ -2314,7 +2324,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.21.0'
+VERSION = '0.21.1'
 
 
 def fail(msg, code=2):
