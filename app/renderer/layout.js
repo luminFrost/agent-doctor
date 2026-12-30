@@ -26,8 +26,8 @@ function lyCard(p) {
   const live = lyLive(p), info = has.filter((x) => x.sure === '참고' && !done.includes(x)), took = [...live, ...info].filter((x) => x.pick === 'take');
   const table = (xs) => `<table class="dct ly-t"><thead><tr><th>찾은 것</th><th>제안</th><th>결정</th></tr></thead><tbody>${xs.map((x) => lyRow(p, x)).join('')}</tbody></table>`;
   return `<article class="rp ly" data-p="${esc(p.key)}"><h3>${esc(p.name)}${live.length ? `<span class="tagk some">제안 ${nf(live.length)}</span>` : '<span class="tagk good">이대로 좋음</span>'}</h3>`
-    + (p.dir ? `<p class="muted small">${esc(tilde(p.dir))} · 대화 ${nf(p.talks)}개${p.dirs.length > 1 ? ` · 폴더 ${nf(p.dirs.length)}개를 한 프로젝트로 봄` : ''}${p.memory ? ` · 메모리 ${nf(p.memory)}개` : ''}</p>`
-      : `<p>전역 규칙 ${nf(p.rules)}개(${nf(p.chars)}자) · 전역 skill ${nf(p.skills)}개 · 전역 agent ${nf(p.agents)}개</p>`)
+    + (p.dir ? `<p class="muted small">${esc(tilde(p.dir))} · ${p.talks ? `대화 ${nf(p.talks)}개` : '대화 없음'}${p.dirs.length > 1 ? ` · 폴더 ${nf(p.dirs.length)}개를 한 프로젝트로 봄` : ''}${p.memory ? ` · 메모리 ${nf(p.memory)}개` : ''}</p>`
+      : `<p>전역 규칙 ${nf(p.rules)}개(${nf(p.chars)}자) · 전역 skill ${nf(p.skills)}개 · 전역 agent ${nf(p.agents)}개${p.hooks ? ` · 전역 훅 ${nf(p.hooks)}개` : ''}</p>`)
     + (p.next.length ? `<div class="ly-two">${lyTree(p.now)}${lyTree(p.next, true)}</div>` : p.now.length ? `<details><summary>지금 구조 보기</summary>${lyTree(p.now)}</details>` : '')
     + (live.length ? table(live) : '') + (info.length ? `<details><summary>참고 ${nf(info.length)}개</summary>${table(info)}</details>` : '')
     + (live.length || took.length ? `<div class="row"><button class="btn" data-lg="tidy"${took.length ? '' : ' disabled'}>Claude Code로 정리</button><span class="muted small">${took.length ? `담은 것 ${nf(took.length)}개만 맡깁니다` : '맡길 것을 먼저 담으세요'}</span></div>` : '')
@@ -37,7 +37,7 @@ function lyCard(p) {
 function renderLayout() {
   const hot = lyHot(), n = hot.reduce((a, p) => a + lyLive(p).length, 0), ps = LY ? LY.projects : [], bad = hot.filter((p) => p.key).length;
   $('#ly-top').innerHTML = !LY ? '<div class="note">아직 본 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르세요.</div>'
-    : `<p><b>${!n ? `프로젝트 ${nf(ps.length)}개의 구조는 이대로 좋습니다` : bad ? `프로젝트 ${nf(ps.length)}개 가운데 ${nf(bad)}개에 제안이 있습니다` : '전체 공통에 제안이 있습니다'}</b>${n ? ` · 제안 ${nf(n)}가지` : ''}</p><p class="muted small">이 PC 안에서만 봤습니다. 사용량은 들지 않습니다. 말은 다르고 뜻이 같은 규칙은 찾지 못합니다.</p>`;
+    : `<p><b>${!n ? `프로젝트 ${nf(ps.length)}개의 구조는 이대로 좋습니다` : bad ? `프로젝트 ${nf(ps.length)}개 가운데 ${nf(bad)}개에 제안이 있습니다` : '전체 공통에 제안이 있습니다'}</b>${n ? ` · 제안 ${nf(n)}가지` : ''}</p><p class="muted small">이 PC 안에서만 봤습니다. 사용량은 들지 않습니다. 말은 다르고 뜻이 같은 규칙은 찾지 못합니다.</p>${(LY.unseen || []).length ? `<p class="muted small">대화 기록이 없어 보지 않은 프로젝트 ${nf(LY.unseen.length)}개: ${esc(LY.unseen.join(', '))}</p>` : ''}`;
   const busy = (p) => !p.key || p.items.length, calm = ps.filter((p) => !busy(p));
   $('#ly-list').innerHTML = lyAll().filter(busy).map(lyCard).join('') + (calm.length ? `<details class="krest"><summary>제안이 없는 프로젝트 ${nf(calm.length)}개</summary>${calm.map(lyCard).join('')}</details>` : '');
 }

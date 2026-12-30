@@ -46,5 +46,13 @@
  {"rule": "steps-in-rule", "name": "경로별 규칙에 든 절차", "hit": false, "files": {"shop/.claude/rules/web.md": "---\npaths: web/**\n---\n# 규칙\n\n## 배포\n1. `git pull --ff-only`로 받는다\n2. `npm test`를 돌린다\n3. 버전을 올린다\n4. `npm run deploy`로 올린다\n"}},
  {"rule": "one-folder", "name": "한 폴더 이야기만 모인 묶음", "hit": "참고", "files": {"shop/CLAUDE.md": "## 화면\n- `web/css/a.css`의 값만 쓴다\n- `web/js/b.js`에 새 함수를 두지 않는다\n- 그림은 `web/img/logo.svg`를 쓴다\n", "shop/web/css/a.css": "a\n", "shop/web/js/b.js": "1\n", "shop/web/img/logo.svg": "x\n"}},
  {"rule": "one-folder", "name": "여러 폴더가 섞임", "hit": false, "files": {"shop/CLAUDE.md": "## 구조\n- 화면은 `web/a.js`에 둔다\n- 서버는 `api/b.js`에 둔다\n- 시험은 `web/c.js`를 본다\n", "shop/web/a.js": "1\n", "shop/api/b.js": "1\n", "shop/web/c.js": "1\n"}},
- {"rule": "one-folder", "name": "문서 안내", "hit": false, "files": {"shop/CLAUDE.md": "## 읽을 것\n- 기준은 `docs/a.md`를 본다\n- 화면은 `docs/b.md`를 본다\n- 배포는 `docs/c.md`를 본다\n", "shop/docs/a.md": "a\n", "shop/docs/b.md": "b\n", "shop/docs/c.md": "c\n"}}
+ {"rule": "one-folder", "name": "문서 안내", "hit": false, "files": {"shop/CLAUDE.md": "## 읽을 것\n- 기준은 `docs/a.md`를 본다\n- 화면은 `docs/b.md`를 본다\n- 배포는 `docs/c.md`를 본다\n", "shop/docs/a.md": "a\n", "shop/docs/b.md": "b\n", "shop/docs/c.md": "c\n"}},
+ {"rule": "missing-cmd", "name": "package.json이 없는데 npm test", "hit": true, "files": {"shop/CLAUDE.md": "- 바꾼 뒤에는 `npm test`를 돌린다\n"}},
+ {"rule": "missing-cmd", "name": "없는 스크립트", "hit": true, "files": {"shop/CLAUDE.md": "- 올리기 전에 `npm run e2e`를 돌린다\n", "shop/package.json": "{\"scripts\": {\"test\": \"x\", \"lint\": \"y\"}}"}},
+ {"rule": "missing-cmd", "name": "있는 스크립트", "hit": false, "files": {"shop/CLAUDE.md": "- 바꾼 뒤에는 `npm test`와 `npm run lint`를 돌린다\n", "shop/package.json": "{\"scripts\": {\"test\": \"x\", \"lint\": \"y\"}}"}},
+ {"rule": "missing-cmd", "name": "아래 폴더의 package.json", "hit": false, "files": {"shop/CLAUDE.md": "- 화면은 `npm run lint`로 본다\n", "shop/web/package.json": "{\"scripts\": {\"test\": \"x\", \"lint\": \"y\"}}"}},
+ {"rule": "missing-cmd", "name": "쓰지 말라는 말", "hit": false, "files": {"shop/CLAUDE.md": "- `npm test`는 쓰지 않는다. 시험은 파이썬으로 한다\n"}},
+ {"rule": "missing-cmd", "name": "있을 때만", "hit": false, "files": {"shop/CLAUDE.md": "- package.json이 있으면 `npm test`를 돌린다\n"}},
+ {"rule": "missing-cmd", "name": "명령이 아닌 말", "hit": false, "files": {"shop/CLAUDE.md": "- npm testing 도구는 정하지 않았다 아직은\n"}},
+ {"rule": "state-in-rule", "name": "규칙만 모인 상태 묶음", "hit": false, "files": {"shop/CLAUDE.md": "## 진행 상황\n- 끝난 일을 다시 묻지 않는다\n- 고칠 때 지킬 것: 상태는 한 곳 / 먼저 재기\n"}}
 ]

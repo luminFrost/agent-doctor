@@ -37,7 +37,13 @@ const dcOld = () => (DC ? (DC.stale || []).filter((x) => !x.skip) : []);
 const dcPull = (x) => `git -C '${x.dir.replace(/'/g, "'\\''")}' pull --ff-only`;
 const dcSkill = (d) => (d.path.match(/^(.*\/skills\/([^/]+))\//) || []).slice(1);      // [skill 폴더, 이름]
 const dcLong = () => (DC ? DC.docs.map((d, i) => [d, i]).filter(([d]) => dcNeed(d) && !dcBad(d)) : []);
-const dcCount = () => new Set([...dcGroups().map((g) => g.key), ...lyHot().map((p) => p.repo || '')]).size + (dcSame().length ? 1 : 0) + (dcLong().length ? 1 : 0);      // 메뉴의 숫자: 문서 수가 아니라 할 일 수
+const dcPlaces = () => new Set([...dcGroups().map((g) => g.key), ...lyHot().map((p) => p.repo || '')]);
+const dcSame1 = () => dcSame().length > 0 && !lyHot().some((p) => !p.key && lyLive(p).some((x) => x.rule === 'same-in-projects'));      // 전체 공통에서 이미 센 것은 빼고
+const dcCount = () => dcPlaces().size + (dcSame1() ? 1 : 0) + (dcLong().length ? 1 : 0);      // 메뉴의 숫자: 문서 수가 아니라 할 일 수
+const dcWhat = () => {      // 그 숫자가 무엇을 센 것인지
+  const ps = dcPlaces(), top = ps.has(''), n = ps.size - (top ? 1 : 0);
+  return [top && '전체 공통', n && `프로젝트 ${nf(n)}곳`, dcSame1() && '겹친 규칙', dcLong().length && '긴 문서'].filter(Boolean).join(', ');
+};
 const dcKinds = (docs) => Object.values(DC_WHY).map(([name], i) => [name, docs.reduce((n, d) => n + d.bad.filter((b) => b.why === Object.keys(DC_WHY)[i]).length, 0)]).filter((x) => x[1]);
 const dcPlaceOn = () => !!(KP && KP.place && KP.place.limit);
 const dcPlaceWired = () => ['PreToolUse', 'UserPromptSubmit'].every((e) => KP.wired.includes(e));
@@ -131,7 +137,7 @@ const dcSkillCard = (s) => `<article class="rp dck" data-k="${esc(s.key)}"><h3>$
 function renderDocs() {
   const n = dcCount();
   $('#dc-top').innerHTML = !DC ? '<div class="note">아직 본 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르면 이 PC 안에서 봅니다. 사용량은 들지 않습니다.</div>'
-    : `<div class="kh ${n ? 'warn' : 'good'}"><b>${n ? `정리할 곳이 ${nf(n)}가지 있습니다` : `문서 ${nf(DC.docs.length)}개에서 자리가 맞지 않는 내용을 찾지 못했습니다`}</b><span>${n ? `문서 ${nf(DC.docs.length)}개를 봤습니다. ` : ''}앱은 이력, 겹친 규칙처럼 분명한 것만 찾습니다. 뜻을 봐야 하는 판정은 정리할 때 Claude가 합니다.</span></div>`;
+    : `<div class="kh ${n ? 'warn' : 'good'}"><b>${n ? `정리할 곳이 ${nf(n)}가지 있습니다` : `문서 ${nf(DC.docs.length)}개에서 자리가 맞지 않는 내용을 찾지 못했습니다`}</b><span>${n ? `${dcWhat()}. 문서 ${nf(DC.docs.length)}개를 봤습니다. ` : ''}앱은 이력, 겹친 규칙처럼 분명한 것만 찾습니다. 뜻을 봐야 하는 판정은 정리할 때 Claude가 합니다.</span></div>`;
   $('#dc-place').innerHTML = dcPlace();
   $('#dc-done-box').hidden = !(DC && DC.done);
   $('#dc-done').innerHTML = dcDone();
