@@ -700,12 +700,12 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
         delete over.docsView; delete over.docs; kv2 = kvD; }
       base.state = st0; delete over.keepView; delete over.keep; delete over.auto; await load();
       // 의견 보내기
-      { const WHYS = { num: '숫자가 다름', cause: '원인이 다름' }; let fv = { ready: true, why: WHYS, marks: [], auto: [{ id: 'a1', kind: 'mismatch', title: '끈 플러그인이 그 뒤에도 돎', lines: ['플러그인: mega', '끈 날: 12-20'] }] };
+      { const WHYS = { num: '숫자가 다름', cause: '원인이 다름' }; let fv = { ready: true, why: WHYS, marks: [], auto: [{ id: 'a1', kind: 'mismatch', title: '잃은 시간이 일한 시간보다 긺', lines: ['일한 시간 100초', '잃은 시간 200초'] }] };
         const wm = { key: 'cause:block|G', id: 'm1', kind: 'wrong', title: '잃은 시간: 훅이 도구를 막음', why: '원인이 다름', lines: ['42번'] };
         over.feedbackView = async () => fv; over.feedbackMark = async (k, y) => { fv = { ...fv, marks: y ? [{ ...wm, key: k, why: WHYS[y] }] : [] }; return { ok: true, view: fv }; };
         const q = (s) => document.querySelector(s); const T = (s) => (q(s) || {}).textContent || '';
         await load(); go('feedback'); await tick();
-        ok('U217', '의견 화면: 앱이 스스로 찾은 것이 근거와 함께 담겨 있고, 메뉴 숫자는 내가 표시한 것만', /끈 플러그인이 그 뒤에도 돎/.test(T('#fb-items')) && /12-20/.test(T('#fb-items')) && T('#fb-h').includes('1건') && q('#nav-fb').hidden, T('#fb-items'));
+        ok('U217', '의견 화면: 앱이 스스로 찾은 것이 근거와 함께 담겨 있고, 메뉴 숫자는 내가 표시한 것만', /잃은 시간이 일한 시간보다 긺/.test(T('#fb-items')) && /200초/.test(T('#fb-items')) && T('#fb-h').includes('1건') && q('#nav-fb').hidden, T('#fb-items'));
         document.querySelector('#gn-list').insertAdjacentHTML('beforeend', '<div id="fbt">' + fbBtn('cause:block|G') + '</div>');
         q('#fbt [data-fb-open]').click(); await tick(); const why = [...document.querySelectorAll('#fbt [data-why]')].map((b) => b.textContent).join(); q('#fbt [data-why="cause"]').click(); await tick(20);
         ok('U218', '틀림 → 까닭 고르기 → 담겼지만 아직 보내지 않았다고 말함, 메뉴 숫자 1', why === '숫자가 다름,원인이 다름' && /아직 보내지 않았습니다/.test(T('#fbt')) && /틀림: 원인이 다름/.test(T('#fbt')) && T('#nav-fb') === '1' && !calls.some((c) => c[0] === 'feedbackSend'), T('#fbt'));

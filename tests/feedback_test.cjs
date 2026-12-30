@@ -10,7 +10,7 @@ const row = { id: 'aaa111', kind: 'plugin', g: 1, k: '플러그인 mega-tools', 
 const file = { id: 'bbb222', kind: 'missing', g: 4, k: 'shop/CLAUDE.md', name: 'shop/CLAUDE.md', title: '없는 파일을 가리켜요', n: 0, tok: 0, sure: '확실', sure_why: '~/work/shop/docs/비밀.md 없음', ev: '', todo: '비밀.md 줄을 고치세요', problem: '원문: 비밀 규칙 문장', path: '~/work/shop/CLAUDE.md' };
 const base = () => ({
   home: HOME, user: 'hong', projects: ['shop', 'gate-api', 'app'],
-  plan: { now: '2026-12-30T10:43', scan: 's1', days: 51, rows: [row, file], skipped: { '형식 모를 기록': 0, '기록 줄': 0 }, odd: [], targets: [] },
+  plan: { now: '2026-12-30T10:43', scan: 's1', days: 51, rows: [row, file], skipped: { '형식 모를 기록': 0, '기록 줄': 0 }, odd: {}, targets: [] },
   diag: { plan_scan: 's1', days: 30, uses: { 'plugin:mega-tools': 0 } },
   gains: { days: 30, act: 100000, lost: 5000, causes: [
     { key: 'block|G', kind: 'block', title: 'Mega Gate', plugin: 'mega', off: true, s: 900, x: 800, n: 42, w: 40, last: '2026-12-20' },
@@ -22,24 +22,24 @@ const all = (d) => F.auto(d);
 const text = (xs) => JSON.stringify(xs);
 
 ok('F01', '값이 서로 맞고 오류가 없으면 스스로 찾은 것이 없음', all(base()).length === 0, all(base()));
-{ const d = base(); d.gains.causes[0].last = '2026-12-24'; d.gains.changes[0].old = 8540; ok('F02b', '이미 열려 있던 창에서만 돈 것은 어긋난 것이 아님(셈에서 이미 뺀 것)', all(d).length === 0, all(d)); d.gains.changes[0].after.n = 3; const x = all(d);
-  ok('F02', '끈 플러그인이 끈 날 뒤에도 돈 기록 → 두 날짜와 함께 한 건', x.length === 1 && x[0].kind === 'mismatch' && /12-20/.test(text(x)) && /12-24/.test(text(x)) && /mega/.test(text(x)), x); }
-{ const d = base(); d.diag.uses['plugin:mega-tools'] = 5; const x = all(d);
-  ok('F03', '검사는 한 번도 안 썼다는데 진단서 기록에는 쓴 적이 있음 → 한 건', x.length === 1 && x[0].kind === 'mismatch' && /5번/.test(text(x)), x);
-  d.diag.plan_scan = 's0'; ok('F04', '다른 검사로 만든 진단서와는 견주지 않음', all(d).length === 0, all(d));
-  d.diag.plan_scan = 's1'; d.plan.days = 7; ok('F05', '검사 기간이 진단서보다 짧으면 어긋난 것이 아님', all(d).length === 0, all(d)); }
+{ const d = base(); d.gains.causes[0].last = '2026-12-24'; d.gains.changes[0].after.n = 67;
+  ok('F02', '끈 플러그인이 그 뒤에도 돈 것은 담지 않음(프로젝트 설정에서 켜 둔 것일 수 있어 앱의 잘못이라고 확인할 수 없음)', all(d).length === 0, all(d)); }
+{ const d = base(); d.diag.uses['plugin:mega-tools'] = 5; ok('F03', '세는 것이 다른 두 값(검사는 skill만, 진단서는 도구까지)은 견주지 않음', all(d).length === 0, all(d)); }
 { const d = base(); d.gains.causes[1].x = 700; const a = all(d); const e = base(); e.gains.lost = 200000; const b = all(e); const f = base(); f.gains.lost = 500; const c = all(f);
   ok('F06', '있을 수 없는 시간(몫이 전체보다 큼, 잃은 시간이 일한 시간보다 김, 원인의 합이 잃은 시간보다 큼)을 찾음', [a, b, c].every((x) => x.length === 1 && x[0].kind === 'mismatch'), [a, b, c]); }
 { const d = base(); d.gains.changes[0].before.start = null; const x = all(d);
   ok('F07', '견줄 값이 없는데 줄었다고 함 → 한 건', x.length === 1 && /열 때 읽는 양/.test(text(x)), x);
   d.gains.changes[0].state = 'wait'; ok('F08', '아직 견주는 중인 것은 보지 않음', all(d).length === 0, all(d)); }
-{ const d = base(); d.plan.skipped['형식 모를 기록'] = 1; d.plan.odd = ['queue-state', `${HOME}/x y`]; const x = all(d);
-  ok('F09', '못 읽은 기록 → 형식 이름만(모양이 이름이 아닌 것은 뺌)', x.length === 1 && x[0].kind === 'error' && /queue-state/.test(text(x)) && !/x y/.test(text(x)), x); }
+{ const d = base(); d.plan.odd = { assistant: 3, [`${HOME}/x y`]: 2 }; const x = all(d);
+  ok('F09', '모양이 달라 앱이 건너뛴 기록 줄 → 종류와 줄 수만(이름 모양이 아닌 것은 뺌)', x.length === 1 && x[0].kind === 'error' && x[0].lines.join() === 'assistant 3줄', x);
+  d.plan.odd = ['mode', 'last-prompt']; d.plan.skipped = { '기록 파일': 1, '형식 모를 기록': 1, '기록 줄': 2, '설정 파일': 1, '문서': 3 };
+  ok('F09b', '옛 검사가 남긴 형식 이름, 권한이 없거나 깨진 파일의 수는 담지 않음', all(d).length === 0, all(d)); }
 { const d = base(); d.err = `2026-12-30T02:00:00.000Z 엔진 종료 코드 1\nTraceback (most recent call last):\n  File "${HOME}/work/shop/agent_doctor.py", line 12, in main\n    x = secret_line()\nKeyError: 'shop'\n`; const x = all(d);
   ok('F10', '검사 오류 → 단계·오류 문장·엔진 줄 번호, 집·사용자·프로젝트 이름과 코드 줄은 없음', x.length === 1 && x[0].kind === 'error' && /KeyError/.test(text(x)) && /agent_doctor\.py:12/.test(text(x)) && !/hong|shop|secret_line/.test(text(x)), x);
-  { const y = base(); y.err = '2026-12-30T02:00:00.000Z 엔진 종료 코드 2\n오류: 설정을 읽지 못함\n'; ok('F10b', '엔진이 붙인 "오류:"를 겹쳐 적지 않음', all(y)[0].lines.includes('오류: 설정을 읽지 못함'), all(y)); }
+  { const y = base(); y.err = `2026-12-30T02:00:00.000Z 엔진 종료 코드 1\n오류: 점검 중 예상하지 못한 문제\nTraceback (most recent call last):\n  File "${HOME}/a/gains.py", line 3, in f\nValueError: x\n`; ok('F10b', '엔진이 붙인 "오류:"를 겹쳐 적지 않음', all(y).length === 1 && all(y)[0].lines.includes('오류: 점검 중 예상하지 못한 문제'), all(y));
+    y.err = '2026-12-30T02:00:00.000Z 엔진 종료 코드 2\n오류: 설정 파일이 올바른 JSON이 아닙니다\n'; ok('F10c', '앱이 까닭을 알고 안내한 멈춤(설정이 깨짐 등)은 앱의 오류가 아니라 담지 않음', all(y).length === 0, all(y)); }
   d.now += 40 * 864e5; ok('F11', '오래된 오류(2주 넘음)는 보내지 않음', all(d).length === 0, all(d)); }
-{ const d = base(); d.diag.review_error = `로그인이 필요합니다 ${MAIL}`; const x = all(d); ok('F12', '진단서 분석 오류도 담고 메일은 가림', x.length === 1 && !text(x).includes(MAIL) && /로그인/.test(text(x)), x); }
+{ const d = base(); d.diag.review_error = `로그인이 필요합니다 ${MAIL}`; d.diag.measure_error = '시간이 다 됨'; ok('F12', '진단서 분석·실측 실패는 로그인·연결 때문일 수 있어 담지 않음', all(d).length === 0, all(d)); }
 
 { const x = F.wrong(base(), 'row:aaa111', 'num');
   ok('F13', '틀림(개선 항목): 앱이 한 말·숫자·기간·근거·확신과 고른 까닭', x.kind === 'wrong' && x.why === '숫자가 다름' && /쓰지 않는 기능 7개/.test(x.title) && ['한 번도 안 씀', '51일', '아마도', 'mega-tools'].every((w) => text(x).includes(w)), x); }
@@ -54,7 +54,7 @@ ok('F01', '값이 서로 맞고 오류가 없으면 스스로 찾은 것이 없�
 ok('F16', '없는 항목이나 모르는 까닭이면 만들지 않음', F.wrong(base(), 'row:zzz', 'num') === null && F.wrong(base(), 'row:aaa111', 'zzz') === null && F.wrong(base(), 'etc', 'num') === null, 0);
 { const m = F.mask(base(), `shop 폴더 ${HOME}/work/x.md ~/work/y hong gate-api application ${MAIL} ghp_abcdefghijklmnopqrstuvwxyz0123456789`);
   ok('F17', '가리기: 경로·이름·프로젝트·메일·열쇠. 짧은 프로젝트 이름(app)은 낱말 속까지 건드리지 않음', !/shop|hong|gate-api|ghp_|work/.test(m) && !m.includes(MAIL) && /application/.test(m), m); }
-{ const d = base(); d.gains.changes[0].after.n = 3; d.gains.causes[0].last = '2026-12-24'; const a = all(d)[0].id; const b = all(d)[0].id; d.gains.causes[0].last = '2026-12-25'; ok('F18', '같은 내용은 같은 번호, 내용이 바뀌면 다른 번호(보낸 것을 되풀이하지 않게)', a === b && a !== all(d)[0].id, a); }
+{ const d = base(); d.gains.lost = 200000; const a = all(d)[0].id; const b = all(d)[0].id; d.gains.lost = 200001; ok('F18', '같은 내용은 같은 번호, 내용이 바뀌면 다른 번호(보낸 것을 되풀이하지 않게)', a === b && a !== all(d)[0].id, a); }
 
 (async () => {
   const W = (await import(pathToFileURL(path.join(__dirname, '..', 'relay', 'worker.js')).href)).default;

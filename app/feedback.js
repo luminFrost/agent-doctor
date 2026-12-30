@@ -5,7 +5,6 @@ const crypto = require('crypto');
 const WHY = { num: '숫자가 다름', cause: '원인이 다름', fixed: '이미 고침', advice: '권하는 방법이 안 맞음', unclear: '무슨 말인지 모르겠음' };
 const KEEP_DAYS = 14;        // 이보다 오래된 오류는 보내지 않는다
 const DAY = 864e5;
-const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const plugOf = (r) => (r.kind === 'plugin' ? String(r.name || '').replace(/^플러그인 /, '') : '');
 
 function mask(d, t) {
@@ -27,6 +26,7 @@ function item(d, kind, title, lines, why) {
 // 오류 전문에서 보낼 것만: 언제, 어느 단계, 오류 문장, 앱 엔진의 어느 줄. 코드 줄은 뺀다
 function errItem(d) {
   const ls = String(d.err || '').split('\n');
+  if (!/^Traceback \(most recent call last\)/m.test(String(d.err))) return null;      // 앱이 까닭을 알고 안내한 멈춤(깨진 설정 등)은 앱의 오류가 아니다
   const at = Date.parse(ls[0].split(' ')[0]);
   if (!at || d.now - at > KEEP_DAYS * DAY) return null;
   const last = ls.find((l) => l.startsWith('오류:')) || ls.filter((l) => /^\S/.test(l)).slice(1).pop() || '';
@@ -34,16 +34,12 @@ function errItem(d) {
   return item(d, 'error', /진단 엔진/.test(ls[0]) ? '진단서를 만들다 멈춤' : '검사하다 멈춤', [`난 때: ${ls[0].slice(0, 10)}`, `오류: ${last.replace(/^오류:\s*/, '')}`, where.length && `자리: ${where.join(' → ')}`]);
 }
 
-// 앱이 스스로 찾는 것: 서로 맞아야 하는 두 값이 어긋난 것, 오류, 못 읽은 기록
+// 앱이 스스로 찾는 것: 앱의 잘못이라고 여기 있는 값만으로 확인되는 것만. 사용자의 설정·권한·로그인·연결 때문일 수 있는 것은 담지 않는다
 function auto(d) {
-  const out = []; const p = d.plan || {}; const g = d.gains; const dg = d.diag || {};
+  const out = []; const p = d.plan || {}; const g = d.gains;
   const add = (...a) => out.push(item(d, ...a));
   if (g) {
     for (const c of g.changes || []) {
-      if (c.kind === 'off' && !c.edit && (c.after || {}).n > 0) {      // after.n은 끈 뒤에 연 창에서 돈 횟수. 이미 열려 있던 창에서 돈 것은 셈에서 뺀 것이라 어긋난 것이 아니다
-        const later = (g.causes || []).filter((x) => x.last > c.day && (x.key === c.key || (x.plugin && norm(x.plugin) === norm(c.name))));
-        if (later.length) add('mismatch', '끈 플러그인이 그 뒤에도 돎', [`플러그인: ${c.name}`, `끈 날(변경 내역): ${c.day}`, `끈 뒤 새로 연 창에서 돈 횟수: ${c.after.n}`, `마지막으로 돈 날(기록): ${later.map((x) => x.last).sort().pop()}`, c.old ? `끈 뒤 옛 창에서 일한 시간: ${c.old}초` : '']);
-      }
       const w = c.words || {};
       const none = c.state === 'ok' ? [['cause', '이 원인으로 잃은 시간'], ['lost', '잃은 시간 모두'], ['start', '열 때 읽는 양']].filter(([k]) => w[k] && (((c.before || {})[k] ?? null) === null || ((c.after || {})[k] ?? null) === null)) : [];
       if (none.length) add('mismatch', '견줄 값이 없는데 결론을 냄', none.map(([k, name]) => `${name}: 결론 ${w[k]}, 앞 ${c.before[k] ?? '없음'}, 뒤 ${c.after[k] ?? '없음'}`));
@@ -54,17 +50,9 @@ function auto(d) {
     if (g.lost > g.act + 1) add('mismatch', '잃은 시간이 일한 시간보다 긺', [`일한 시간 ${g.act}초`, `잃은 시간 ${g.lost}초`]);
     else if (sum > g.lost + 60 + (g.causes || []).length) add('mismatch', '원인마다의 몫을 더하면 잃은 시간보다 큼', [`몫의 합 ${sum}초`, `잃은 시간 ${g.lost}초`]);
   }
-  if (dg.plan_scan && dg.plan_scan === p.scan && p.days >= dg.days) {
-    for (const r of p.rows || []) {
-      const name = plugOf(r); const used = name && !r.n ? Number((dg.uses || {})[`plugin:${name}`] || 0) : 0;
-      if (used) add('mismatch', '검사는 안 썼다고 하고 진단서는 썼다고 함', [`플러그인: ${name}`, `검사: ${p.days}일 동안 0번`, `진단서: ${dg.days}일 동안 ${used}번`]);
-    }
-  }
   const e = errItem(d); if (e) out.push(e);
-  const sk = Object.entries(p.skipped || {}).filter(([, k]) => k);
-  const odd = (p.odd || []).filter((t) => /^[a-z][a-z0-9_-]{1,40}$/i.test(t));
-  if (sk.length) add('error', '읽지 못한 기록이 있음', [...sk.map(([k, c]) => `${k}: ${c}개`), odd.length && `모르는 형식: ${odd.join(', ')}`]);
-  for (const [k, name] of [['review_error', '내용 분석'], ['measure_error', '실측']]) if (dg[k]) add('error', `진단서 ${name}이 실패함`, [`오류: ${dg[k]}`]);
+  const odd = Object.entries(p.odd || {}).filter(([t]) => /^[a-z][a-z0-9_-]{1,40}$/i.test(t));      // 옛 검사가 남긴 목록은 번호가 열쇠라 여기서 빠진다(확인되지 않은 것)
+  if (odd.length) add('error', '모양이 달라 앱이 건너뛴 기록 줄이 있음', odd.map(([t, k]) => `${t} ${k}줄`));
   return out;
 }
 
