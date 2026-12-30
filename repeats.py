@@ -378,20 +378,25 @@ def view(store, config, now, cwds=()):
     return dict(at=store['at'], made=now.isoformat(timespec='seconds'), asks=len(store['asks']), new=len(new), hints=[a for a in new if HINT.search(a['text'])][::-1], groups=groups)
 
 
-def cwds_of(pdir):
-    """지금도 있는 작업 폴더(규칙 문서를 찾을 곳)"""
-    out = set()
+def talks_of(pdir):
+    """대화 기록마다 (파일, 작업 폴더). 지금도 있는 폴더만"""
     for f in glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl')):
         try:
             with open(f, encoding='utf8', errors='replace') as fh:
                 for _, line in zip(range(40), fh):
                     m = re.search(r'"cwd":\s*"((?:[^"\\]|\\.)*)"', line)
                     if m:
-                        out.add(json.loads('"%s"' % m.group(1)))
+                        c = json.loads('"%s"' % m.group(1))
+                        if os.path.isdir(c):
+                            yield f, c
                         break
         except (OSError, ValueError):
             continue
-    return sorted(c for c in out if os.path.isdir(c))
+
+
+def cwds_of(pdir):
+    """지금도 있는 작업 폴더(규칙 문서를 찾을 곳)"""
+    return sorted({c for _, c in talks_of(pdir)})
 
 
 def main(argv=None):

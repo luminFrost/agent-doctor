@@ -62,7 +62,7 @@ const COMMON = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'SKILL.md', 'MEMORY
 const docKind = (p) => { const b = String(p || '').split('/').pop(); return COMMON.includes(b) ? b : (b.match(/\.[a-z0-9]{1,8}$/i) || [''])[0]; };      // 내가 지은 이름은 확장자만
 const LV = ['조치 필요', '확인 권장', '확인 권장'];
 
-// 사람이 "틀림"을 누른 것 하나: 앱이 한 말과 그 근거. 번호는 row:·cause:·change: 뒤에 붙는다
+// 사람이 "틀림"을 누른 것 하나: 앱이 한 말과 그 근거. 번호는 row:·cause:·change:·layout: 뒤에 붙는다
 function wrong(d, key, why) {
   if (!Object.hasOwn(WHY, why)) return null;
   const i = String(key).indexOf(':'); const [t, id] = [String(key).slice(0, i), String(key).slice(i + 1)];
@@ -85,6 +85,13 @@ function wrong(d, key, why) {
     const pub = ['off', 'on'].includes(c.kind) || String(c.key || '').startsWith('hook|plugin:');
     const v = (s) => (s ? `잃은 시간 ${s.lost ?? '-'}분, 이 원인 ${s.cause ?? '-'}분, 열 때 ${s.start ?? '-'}, 일한 시간 ${s.act ?? '-'}초` : '-');
     return item(d, 'wrong', `변경 효과: ${{ off: '플러그인 끔', on: '플러그인 켬' }[c.kind] || '원인을 바꿈'}`, [pub && `플러그인: ${c.name}`, `바꾼 날: ${c.day} · 상태: ${c.state}${c.edit ? ` · 훅 ${c.edit}, 한 번에 ${c.was}초 → ${c.took ?? '-'}초(${c.runs}번)` : ''}`, `앞: ${v(c.before)}`, `뒤: ${v(c.after)}`, `앱의 결론: ${JSON.stringify(c.words || {})}`], WHY[why]);
+  }
+  if (t === 'layout') {      // 전체 구조의 제안. 문서의 글은 담지 않는다
+    const l = d.layout || {};
+    const x = [l.common, ...(l.projects || [])].flatMap((s) => (s && s.items) || []).find((y) => y.key === id);
+    const r = x && (l.rules || {})[x.rule];
+    if (!r) return null;
+    return item(d, 'wrong', `전체 구조: ${r.name}`, [`기준: ${x.rule} · 기준표 ${l.version} · ${x.sure}`, `앱의 제안: ${r.to}`, docKind(x.path) && `문서 종류: ${docKind(x.path)}`, `찾은 줄: ${x.lines.length}줄`], WHY[why]);
   }
   return null;
 }

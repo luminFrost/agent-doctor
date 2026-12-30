@@ -697,6 +697,33 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
         kv2 = { ...kvD, rules: ['wait', 'good', 'use', 'mend'].map((state, i) => ({ ...kvD0, key: 'o' + i, name: '규칙' + state, state, caught: 0 })) }; await load(); go('repeats');
         ok('U209', '결과가 있는 규칙부터, 기록이 없는 규칙은 맨 뒤', [...document.querySelectorAll('#kp-list .kp')].map((x) => x.dataset.key).join() === 'o1,o3,o2,o0', [...document.querySelectorAll('#kp-list .kp')].map((x) => x.dataset.key));
         delete over.copy;
+        { // 전체 구조(0.22.0)
+          const RL = (name, to, sure) => ({ name, to, why: '까닭', sure, low: false, source: { url: 'https://example.com', seen: '2026-12-30' } });
+          const I = (key, path, sure, lines, more) => ({ key, rule: key.split('|')[0], path, sure, note: '', go: { p: 'docs/STATUS.md', what: '지금 상태' }, pick: null, lines, ...more });
+          const PJ = (name, items, more) => ({ key: '/h/w/' + name, name, dir: '/h/w/' + name, repo: '/h/w/' + name, dirs: ['/h/w/' + name], talks: 3, memory: 0, items, now: [{ p: 'CLAUDE.md', what: '프로젝트 규칙', mark: items.length ? 'out' : '' }], next: items.length ? [{ p: 'CLAUDE.md', what: '지킬 것만', mark: 'mod' }, { p: 'docs/STATUS.md', what: '지금 상태', mark: 'new' }] : [], ...more });
+          const st = I('state|1', '/h/w/web/CLAUDE.md', '권장', [{ n: 11, text: '<b>지금 상태</b>' }]), rf = I('ref|1', '/h/w/web/CLAUDE.md', '확실', [{ n: 4, text: 'docs/none.md' }]), low = I('one|1', '/h/w/web/CLAUDE.md', '참고', [{ n: 30, text: '화면' }], { go: null });
+          const ng = I('no-guide|1', '/h/w/bare', '권장', [], { note: '최근 90일에 대화 3번', go: { p: 'CLAUDE.md', what: '코드만 봐서는 모르는 것' } });
+          let lv = { format: 1, made: '2026-12-30T00:00:00+00:00', version: 1, rules: { state: RL('지금 상태가 규칙 문서에 있음', '상태 문서로 옮기기', '권장'), ref: RL('없는 파일을 가리킴', '줄을 지우거나 새 위치로 고치기', '확실'), one: RL('한 폴더 이야기', 'paths 규칙으로', '참고'), 'no-guide': RL('지침 문서가 없음', 'CLAUDE.md 만들기', '권장') },
+            common: { items: [], rules: 1, chars: 436, skills: 1, agents: 0 }, projects: [PJ('web', [rf, st, low]), PJ('bare', [ng]), PJ('shop', [I('state|9', P.path, '권장', [{ n: 2, text: 'x' }])]), PJ('calm', [])] };
+          const sentL = [], marks = []; over.layoutView = async () => lv; over.feedbackMark = async (k, y) => { marks.push([k, y]); return { ok: true, view: { ready: true, why: { advice: '권하는 방법이 안 맞음' }, marks: [], auto: [] } }; };
+          over.layout = async (op, a) => { sentL.push([op, a]); if (op === 'pick') lv = { ...lv, projects: lv.projects.map((p) => ({ ...p, items: p.items.map((x) => (x.key === a[0] ? { ...x, pick: a[1] === 'none' ? null : a[1] } : x)) })) }; return { ok: true, view: lv }; };
+          dv = { ...dv, stale: [], docs: [G, P], same: [] }; await load(); go('docs'); sentD.length = 0;
+          const at0 = (n) => document.querySelector(`#ly-list .ly[data-p="/h/w/${n}"]`), box = () => at0('web'), row = (n) => box().querySelectorAll('tr[data-k]')[n], hit = async (n, v) => { row(n).querySelector(`[data-ly=${v}]`).click(); await tick(20); };
+          const t0 = tx('#ly-top'), l0 = tx('#ly-list'), b0 = box().querySelector('[data-lg=tidy]');
+          ok('U225', '전체 구조: 제안이 있는 프로젝트 수와 제안 수(참고는 세지 않음), 전체 공통, 지금과 권하는 구조. 글 속 태그는 글자로', /프로젝트 4개 가운데 3개에 제안이 있습니다/.test(t0) && /제안 4가지/.test(t0) && /전체 공통/.test(l0) && /436자/.test(l0) && /권하는 구조/.test(box().textContent) && /docs\/STATUS\.md/.test(box().textContent) && /<b>지금 상태<\/b>/.test(l0) && b0.disabled && /제안이 없는 프로젝트 1개/.test(l0), [t0, l0.slice(0, 900)]);
+          ok('U226', '메뉴 숫자는 같은 프로젝트를 문서 목록과 두 번 세지 않음', tx('#nav-dc') === '3', tx('#nav-dc'));
+          await hit(0, 'take'); await hit(1, 'keep'); const l1 = box().textContent;
+          await press('#ly-list .ly [data-lg=tidy]'); const ask = tx('#cl-text'); clClose();
+          ok('U227', '담은 것만 맡기고, 사본을 먼저 남기며, 확인하기 전에는 고치지 말라고 함. 정한 것은 따로 모임', JSON.stringify(sentL) === JSON.stringify([['pick', ['ref|1', 'take']], ['pick', ['state|1', 'keep']]]) && JSON.stringify(sentD) === JSON.stringify([['snap', '/h/w/web/CLAUDE.md']]) && /아직 고치지 마/.test(ask) && /4번째 줄/.test(ask) && /docs\/none\.md/.test(ask) && !/상태 문서로/.test(ask) && /정한 것 1개/.test(l1), [sentL, sentD, ask, l1]);
+          box().querySelector('[data-ly=none]').click(); await tick(20); await hit(1, 'wrong'); const m1 = tx('#dc-msg'); box().querySelector('[data-ly=none]').click(); await tick(20);
+          ok('U228', '틀림은 의견에 담고(아직 보내지 않음), 되돌리면 의견에서도 뺌', JSON.stringify(marks) === JSON.stringify([['layout:state|1', 'advice'], ['layout:state|1', null]]) && /아직 보내지 않았습니다/.test(m1) && !/정한 것/.test(box().textContent), [marks, m1]);
+          sentD.length = 0; at0('bare').querySelector('[data-ly=take]').click(); await tick(20); at0('bare').querySelector('[data-lg=tidy]').click(); await tick(20); const a2 = tx('#cl-text'), at = tx('#cl-at'); clClose();
+          ok('U229', '지침이 없는 프로젝트: 사본 없이 그 폴더에서 열고, 코드로 알 수 있는 것은 적지 않게 함', !sentD.length && at.includes('/h/w/bare') && /확인 명령/.test(a2) && /코드를 보면 알 수 있는 것은 적지 마/.test(a2), [sentD, at, a2]);
+          dv = { ...dv, docs: [G] }; kv2 = { ...kv2, rules: [], tidy: [] }; await load(); const ht = lyTask();
+          ok('U230', '홈에서 권하고, 모두 정하면 사라짐', ht && /web/.test(ht.t) && homeTasks().some((x) => x.k === ht.k), ht);
+          lv = { ...lv, projects: [PJ('calm', [])] }; await load(); go('docs');
+          ok('U231', '제안이 없으면 이대로 좋다고 말함', /이대로 좋습니다/.test(tx('#ly-top')) && lyTask() === null && !document.querySelector('#ly-list .ly [data-ly]'), tx('#ly-top'));
+          delete over.layoutView; delete over.layout; delete over.feedbackMark; }
         delete over.docsView; delete over.docs; kv2 = kvD; }
       base.state = st0; delete over.keepView; delete over.keep; delete over.auto; await load();
       // 의견 보내기
@@ -737,8 +764,8 @@ def main():
         return 1
     page = open(os.path.join(UI, 'index.html'), encoding='utf8').read()
     page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', page)
-    app = open(os.path.join(UI, 'verdict.js'), encoding='utf8').read() + open(os.path.join(UI, 'week.js'), encoding='utf8').read() + open(os.path.join(UI, 'keep.js'), encoding='utf8').read() + open(os.path.join(UI, 'docs.js'), encoding='utf8').read() + open(os.path.join(UI, 'feedback.js'), encoding='utf8').read() + open(os.path.join(UI, 'app.js'), encoding='utf8').read()
-    page = page.replace('<script src="verdict.js"></script>', '').replace('<script src="week.js"></script>', '').replace('<script src="keep.js"></script>', '').replace('<script src="docs.js"></script>', '').replace('<script src="feedback.js"></script>', '')
+    app = open(os.path.join(UI, 'verdict.js'), encoding='utf8').read() + open(os.path.join(UI, 'week.js'), encoding='utf8').read() + open(os.path.join(UI, 'keep.js'), encoding='utf8').read() + open(os.path.join(UI, 'docs.js'), encoding='utf8').read() + open(os.path.join(UI, 'layout.js'), encoding='utf8').read() + open(os.path.join(UI, 'feedback.js'), encoding='utf8').read() + open(os.path.join(UI, 'app.js'), encoding='utf8').read()
+    page = page.replace('<script src="verdict.js"></script>', '').replace('<script src="week.js"></script>', '').replace('<script src="keep.js"></script>', '').replace('<script src="docs.js"></script>', '').replace('<script src="layout.js"></script>', '').replace('<script src="feedback.js"></script>', '')
     page = page.replace('<script src="app.js"></script>', '<script>%s</script><script>%s</script><script>%s</script>' % (STUB, app, 'const APP_SAID_SRC = %s;' % json.dumps(repeats.APP_SAID.pattern) + TEST))
     with tempfile.TemporaryDirectory(prefix='ad-ui-') as d:
         f = os.path.join(d, 'ui.html')
