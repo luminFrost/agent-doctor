@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('api', {
   gains: (op, arg) => ipcRenderer.invoke('gains', op, arg),
   docsView: () => ipcRenderer.invoke('docs-view'),
   docs: (op, arg) => ipcRenderer.invoke('docs', op, arg),
+  layoutView: () => ipcRenderer.invoke('layout-view'),
+  layout: (op, arg) => ipcRenderer.invoke('layout', op, arg),
   keepView: () => ipcRenderer.invoke('keep-view'),
   keep: (op, arg) => ipcRenderer.invoke('keep', op, arg),
   auto: (op) => ipcRenderer.invoke('auto', op),

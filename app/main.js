@@ -30,6 +30,9 @@ const KP_VIEW = path.join(DATA, 'keep-view.json');
 const DC_ENGINE = path.join(path.dirname(ENGINE), 'docs.py');
 const DC_STORE = path.join(DATA, 'docs.json');          // 문서 관리: 사용자가 정한 역할과 마지막 사본 목록(이 PC에만)
 const DC_VIEW = path.join(DATA, 'docs-view.json');
+const LY_ENGINE = path.join(path.dirname(ENGINE), 'layout.py');
+const LY_STORE = path.join(DATA, 'layout.json');        // 전체 구조: 제안마다 사용자가 정한 것(이 PC에만)
+const LY_VIEW = path.join(DATA, 'layout-view.json');
 const DC_COPIES = path.join(DATA, 'doc-copies');        // 정리하기 전 문서 사본
 const KP_GUARD = path.join(DATA, 'guard');              // 막는 장치. Claude Code 설정에는 사람이 건다
 const WK_ENGINE = path.join(path.dirname(ENGINE), 'worklog.py');
@@ -497,6 +500,24 @@ ipcMain.handle('docs', withLock(async (_e, op, arg) => {
   [DC_VIEW, DC_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
   return { ok: true, view: v };
 }));
+// ---------- 전체 구조: refresh(읽어서 견주기) · pick(제안을 담기·그대로 두기·틀림·되돌리기). 읽기만 하고 밖으로 보내지 않음
+ipcMain.handle('layout-view', () => readJSON(LY_VIEW, null));
+ipcMain.handle('layout', withLock(async (_e, op, arg) => {
+  if (!['refresh', 'pick'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
+  diagCancelled = false;
+  fs.mkdirSync(DATA, { recursive: true });
+  const env = await engineEnv();
+  if (diagCancelled) return { ok: false, cancelled: true };
+  const r = await runPy([LY_ENGINE, '--watch-stdin', '--store', LY_STORE, '--docs', DC_STORE, ...untilArgs(), ...(op === 'pick' ? ['--pick', ...(Array.isArray(arg) ? arg : []).slice(0, 2).map(String)] : [])], env);
+  if (diagCancelled) return { ok: false, cancelled: true };
+  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  let v;
+  try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  writeJSON(LY_VIEW, v);
+  [LY_VIEW, LY_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
+  return { ok: true, view: v };
+}));
 // 자동 확인: macOS가 하루 한 번 앱을 창 없이 열어 세고 닫는다. 사람이 설정에서 켤 때만 등록한다
 const AUTO_ID = 'local.agent-doctor.keep';
 const AUTO_HOUR = 10;
@@ -694,7 +715,7 @@ function fbData() {
   const p = st.plan && st.plan.format === Verdict.PLAN_FORMAT ? st.plan : null;
   let err = ''; try { err = fs.readFileSync(ERR_FILE, 'utf8'); } catch { /* 오류 기록 없음 */ }
   const names = ((p && p.targets) || []).flatMap((t) => [t.name, path.basename(t.top || '')]);
-  return { home: homeDir(), user: require('os').userInfo().username, projects: [...new Set(names)], plan: p || {}, gains: readJSON(GN_VIEW, null), err, now: Date.now() };
+  return { home: homeDir(), user: require('os').userInfo().username, projects: [...new Set(names)], plan: p || {}, gains: readJSON(GN_VIEW, null), layout: readJSON(LY_VIEW, null), err, now: Date.now() };
 }
 function fbView() {
   const b = fbBook();
@@ -1934,6 +1955,13 @@ async function selftest(outFile) {
     const pD0 = await js('window.api.keep("place", 0)');
     ok('E27', '저장 위치 확인: "기억해줘"에는 자리를 먼저 정하게 하고, 규칙 문서에 이력을 적으면 막으며, 끄면 끼어들지 않음', pD.ok && sayD.includes('전역 규칙') && noD.includes('"deny"') && pD0.ok && askD({ hook_event_name: 'UserPromptSubmit', prompt: '이거 기억해줘' }) === '', [pD.error, sayD, noD].join(' | ').slice(0, 600));
     await js('window.api.docs("done")');
+    const cL = calls().length, mL = fs.readFileSync(mdE, 'utf8');
+    fs.writeFileSync(mdE, '# 규칙\n\n## 지금 상태\n- 결제 화면을 만드는 중이고 주문은 끝났다\n- 다음은 배송 화면을 만든다\n');
+    const rL = await js('window.api.layout("refresh")'), xL = (((rL.view || {}).common || {}).items || []).find((x) => x.rule === 'state-in-rule') || {};
+    const pL = await js(`window.api.layout("pick", [${JSON.stringify(xL.key || '')}, "take"])`), oL = (((pL.view || {}).common || {}).items || []).find((x) => x.key === xL.key) || {};
+    await js('load().then(() => go("docs"))');
+    ok('E28', '전체 구조: claude를 부르지 않고 전역 규칙에 섞인 지금 상태를 찾아 화면에 보이고, 정한 것이 남으며, 모르는 것은 거절하고, 저장한 것은 나만 읽음', rL.ok && xL.path === mdE && oL.pick === 'take' && (await js('document.querySelector("#ly-list").textContent')).includes('지금 상태가 규칙 문서에 있음') && calls().length === cL && [LY_STORE, LY_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && (await js('window.api.layout("rm")')).ok === false && (await js('window.api.layout("pick", ["x|1", "take"])')).ok === false, JSON.stringify([rL.error, xL, pL.error]).slice(0, 600));
+    fs.writeFileSync(mdE, mL);
     if (mdK === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdK);
     fs.rmSync(path.dirname(logK), { recursive: true, force: true });
     // 잃은 시간: 막힌 기록 하나 → 재기 → 바꿨다고 표시 → 지난 검사에서 끈 플러그인

@@ -7,7 +7,7 @@
 |---|---|
 | 점검 엔진(파이썬 표준 라이브러리만, 3.9 이상) | `agent_doctor.py`, `structure.py` |
 | 규칙 관리·막는 장치 | `repeats.py`(되풀이한 요청), `keep.py`(지킴 세기), `guard.py`(Claude Code 훅으로 막기) |
-| 문서 관리 | `docs.py` |
+| 문서 관리 | `docs.py`, `layout.py`(전체 구조), `layout_rules.json`(전체 구조의 기준표) |
 | 시간 분석·작업 기록 | `gains.py`, `worklog.py` |
 | 진단서 | `diagnose.py`, `report.py` |
 | Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/since.js`(마지막 검사 뒤 바뀐 것), `app/tidy.js`(용량·정리), `app/renderer/` |
@@ -67,11 +67,18 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 
 한계: 토큰은 추정, 사람이 편집기로 연 문서는 "읽음"으로 세지 못함, 기록 형식은 Claude Code 판마다 바뀔 수 있음(모양이 다른 줄·파일은 건너뛰고 "읽지 못한 것"으로 센다).
 
+## 전체 구조의 기준 고치기
+기준은 `layout_rules.json`에 한 줄씩 있습니다. 찾는 법(`find`)은 `layout.py`의 `FIND`에 있는 함수이고, `how`는 정규식·알고리즘·AI 중 무엇으로 찾는지, `sure`는 확신도(확실·권장·참고), `source`는 출처와 확인한 날입니다.
+1. 틀린 결과를 알게 되면 지어낸 예로 바꿔 `tests/layout_cases.json`에 더합니다. 실제 이름과 글은 넣지 않습니다.
+2. 기준이나 찾는 법을 고치고 `python3 tests/run_layout.py`를 돌립니다. 다른 예를 새로 틀리면 실패합니다. 아직 가리지 못하는 예는 `"miss": true`로 적어 둡니다.
+3. 기준을 바꾸면 `version`을 올립니다. 의견에 이 번호가 함께 옵니다.
+
 ## 시험
 | 명령 | 무엇을 |
 |---|---|
 | `python3 tests/run_all.py [이름]` | 저장소 상태와 창 없는 시험 전부(약 2분). 작업을 시작할 때와 끝낼 때 돌려 "정상"인지 본다 |
 | `python3 tests/run_docs.py` | 문서 관리(`docs.py`) — 이력·겹친 규칙·긴 문서 찾기, 정리한 뒤 줄마다 견주기, 저장 위치 확인 |
+| `python3 tests/run_layout.py` | 전체 구조(`layout.py`) — 기준마다 맞힘·헛짚음·놓침, 지금 구조와 권하는 구조, 정한 것 저장. `--sources`는 출처를 확인한 지 90일이 넘은 기준을 알림 |
 | `python3 tests/run_golden.py` | 정답 시험 — 가짜 PC(`tests/build_fixture.py`)에 문제를 심어 잡는지, 반복 실행이 같은지, 항목 번호(`tests/expected_ids.txt`), AI 보고서, 이상한 입력 |
 | `python3 tests/e2e_install.py` | 명령줄 판: 만들기 → 설치 → 실행 → 고치기 → 다시 검사 → Mac 기본 파이썬 |
 | `python3 tests/run_ui.py` | 화면 시험(1초쯤) — 앱 화면을 헤드리스 Chrome에서 가짜 응답으로 눌러 봄(단추 잠금·계획·공유 시트). 앱 창·클립보드를 쓰지 않음 |

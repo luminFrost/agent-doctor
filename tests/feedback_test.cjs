@@ -51,6 +51,9 @@ ok('F01', '값이 서로 맞고 오류가 없으면 스스로 찾은 것이 없�
 { const d = base(); d.gains.changes.push({ id: 'c2', kind: 'mark', name: '우리 회사 검사', key: 'hook|settings/우리 회사 검사', day: '2026-12-20', state: 'ok', before: { lost: 1 }, after: { lost: 1 }, words: {} }); const x = F.wrong(d, 'change:c2', 'num');
   ok('F15b', '바꾼 것이 내 훅이면 그 이름을 담지 않음', x && !/우리 회사/.test(text(x)) && /12-20/.test(text(x)), x); }
 { const d = { ...base(), home: '/data/u1' }; const m = F.mask(d, '/data/u1/메모.md'); ok('F17b', '집 폴더가 흔한 자리가 아니어도 경로를 가림', m === '(경로)', m); }
+{ const d = base(); d.layout = { version: 1, rules: { state: { name: '지금 상태가 규칙 문서에 있음', to: '상태 문서로 옮기기' } }, common: { items: [] }, projects: [{ name: 'shop', items: [{ key: 'state|ab', rule: 'state', path: `${HOME}/work/shop/CLAUDE.md`, sure: '권장', note: 'shop 비밀', lines: [{ n: 1, text: '비밀 문장' }, { n: 2, text: 'x' }] }] }] };
+  const x = F.wrong(d, 'layout:state|ab', 'advice');
+  ok('F30', '틀림(전체 구조): 기준 이름·번호·확신도·줄 수만. 문서의 글과 프로젝트 이름은 담지 않음', x && /지금 상태가 규칙 문서에 있음/.test(x.title) && /2줄/.test(text(x)) && /CLAUDE\.md/.test(text(x)) && !/비밀|shop|work/.test(text(x)) && F.wrong(d, 'layout:zzz', 'advice') === null && F.wrong(base(), 'layout:state|ab', 'advice') === null, x); }
 ok('F16', '없는 항목이나 모르는 까닭이면 만들지 않음', F.wrong(base(), 'row:zzz', 'num') === null && F.wrong(base(), 'row:aaa111', 'zzz') === null && F.wrong(base(), 'etc', 'num') === null, 0);
 { const m = F.mask(base(), `shop 폴더 ${HOME}/work/x.md ~/work/y hong gate-api application ${MAIL} ghp_abcdefghijklmnopqrstuvwxyz0123456789`);
   ok('F17', '가리기: 경로·이름·프로젝트·메일·열쇠. 짧은 프로젝트 이름(app)은 낱말 속까지 건드리지 않음', !/shop|hong|gate-api|ghp_|work/.test(m) && !m.includes(MAIL) && /application/.test(m), m); }

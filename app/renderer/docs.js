@@ -37,7 +37,7 @@ const dcOld = () => (DC ? (DC.stale || []).filter((x) => !x.skip) : []);
 const dcPull = (x) => `git -C '${x.dir.replace(/'/g, "'\\''")}' pull --ff-only`;
 const dcSkill = (d) => (d.path.match(/^(.*\/skills\/([^/]+))\//) || []).slice(1);      // [skill 폴더, 이름]
 const dcLong = () => (DC ? DC.docs.map((d, i) => [d, i]).filter(([d]) => dcNeed(d) && !dcBad(d)) : []);
-const dcCount = () => dcGroups().length + (dcSame().length ? 1 : 0) + (dcLong().length ? 1 : 0);      // 메뉴의 숫자: 문서 수가 아니라 할 일 수
+const dcCount = () => new Set([...dcGroups().map((g) => g.key), ...lyHot().map((p) => p.repo || '')]).size + (dcSame().length ? 1 : 0) + (dcLong().length ? 1 : 0);      // 메뉴의 숫자: 문서 수가 아니라 할 일 수
 const dcKinds = (docs) => Object.values(DC_WHY).map(([name], i) => [name, docs.reduce((n, d) => n + d.bad.filter((b) => b.why === Object.keys(DC_WHY)[i]).length, 0)]).filter((x) => x[1]);
 const dcPlaceOn = () => !!(KP && KP.place && KP.place.limit);
 const dcPlaceWired = () => ['PreToolUse', 'UserPromptSubmit'].every((e) => KP.wired.includes(e));
