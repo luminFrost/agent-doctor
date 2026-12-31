@@ -358,6 +358,21 @@ def whole():
     ok('L44', '답 속의 줄 번호는 사람이 알아볼 규칙 글로 바꿈. 보내지 않은 번호와 다른 낱말은 그대로', g['say'] == '“시험을 먼저 쓰고 일부러…”과 같다' and g['why'] == '“실패하는 시험부터 만든다”의 만들기는 남긴다. r99, bar1, r1x는 그대로', g)
     ok('L41', '뺀 규칙은 아직 보지 않은 것으로 셈', pc.run()['ai']['new'] == 1, pc.run()['ai'])
     pc.done()
+    hook = json.dumps(dict(hooks=dict(UserPromptSubmit=[dict(hooks=[dict(type='command', command='node "$CLAUDE_PROJECT_DIR/hooks/pre.js"'), dict(type='command', command='grep -A9 규칙 docs/plan.md')])])))
+    pc = PC({'shop/CLAUDE.md': '# shop\n\n## 작업 방식\n- 색은 토큰만 쓴다 언제나\n\n## 확인 명령\n- 시험: `npm test`\n', 'shop/.claude/settings.json': hook, 'shop/docs/plan.md': '# 계획\n', 'shop/docs/a.md': '# a\n', 'shop/docs/b.md': '# b\n', 'shop/docs/c.md': '# c\n', 'shop/.claude/rules/web.md': '- 화면은 넓게 쓴다 언제나\n',
+             'shop/hooks/pre.js': "// CLAUDE.md의 확인 명령: read('docs/a.md') ## 확인 명령\nconst read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');\nconst m = /##\\s*작업 방식\\s*\\n/.exec(read('CLAUDE.md'));\n",
+             'shop/tests/rules.test.ts': "for (const f of ['CLAUDE.md', 'README.md']) {\n  const text = readFileSync(join(ROOT, f), 'utf8');\n}\n",
+             'shop/tools/check.py': 'RULE = ROOT / ".claude/rules/web.md"\nPLAN = ROOT / "docs/a.md"\n\ndef go():\n    return RULE.read_text(), PLAN.exists()\n',
+             'shop/tools/no.py': "print('docs/b.md를 보세요')\nopen('docs/b.md', 'w').write('x')\nopen(os.path.join(tmp, 'CLAUDE.md')).read()\nopen(os.path.join(HOME, '.claude', 'CLAUDE.md')).read()\nos.path.isfile('docs/b.md')\nd = seen[os.path.join(A, 'CLAUDE.md')]; open(d)\nput('x', \"read('docs/b.md')\")\n",
+             'shop/tools/list.ts': "const ALL = tracked.filter((f) => f === '.claude/rules/web.md');\nconst n = 1;\nfor (const f of ALL) {\n  expect(readFileSync(join(ROOT, f), 'utf8')).toBe(n);\n}\n", 'shop/tools/start.py': 'S = ROOT / "docs" / "c.md"\nif S.exists():\n    for line in S.read_text().splitlines():\n        print(line)\n',
+             'shop/dist/big.js': "read('docs/b.md');\n" + 'x' * 400001,
+             'shop/tools/join.py': "x = open(os.path.join(ROOT, 'docs', 'c.md')).read()\n", 'api/CLAUDE.md': '- 응답은 표로 정리해 보여 준다\n'})
+    v = pc.run()
+    got = [(r['doc'], r['by'], r['n'], r['kind'], r['heads']) for r in proj(v, 'shop')['readers']]
+    ok('L45', '문서를 읽는 코드: 훅, 시험, 도구가 몇 번째 줄에서 읽고 어떤 제목을 찾는지', got == [('docs/plan.md', '.claude/settings.json', 0, 'hook', []), ('CLAUDE.md', 'hooks/pre.js', 3, 'hook', ['작업 방식']), ('.claude/rules/web.md', 'tools/check.py', 1, 'code', []), ('docs/c.md', 'tools/join.py', 1, 'code', []), ('.claude/rules/web.md', 'tools/list.ts', 1, 'code', []), ('docs/c.md', 'tools/start.py', 1, 'code', []), ('CLAUDE.md', 'tests/rules.test.ts', 1, 'test', [])], got)
+    ok('L46', '주석, 안내 글, 쓰기, 있는지만 보는 것, 다른 폴더의 같은 이름은 아님', not [g for g in got if g[1] == 'tools/no.py' or g[0] in ('docs/a.md', 'docs/b.md')] and proj(v, 'api')['readers'] == [], got)
+    ok('L47', '문서의 절대 경로도 함께(걸친 제안과 맞대려고). 제안의 수는 늘지 않음', all(r['path'] == pc.w + '/shop/' + r['doc'] for r in proj(v, 'shop')['readers']) and not [x for x in proj(v, 'shop')['items'] if 'read' in x['rule']], v)
+    pc.done()
     ok('L19', '임시 폴더와 집 폴더는 프로젝트가 아님', not L.is_project('/private/tmp/x', '/Users') and not L.is_project('/a/me', '/a/me') and L.is_project('/a/me/w', '/a/me'))
 
 

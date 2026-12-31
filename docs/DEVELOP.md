@@ -7,7 +7,7 @@
 |---|---|
 | 점검 엔진(파이썬 표준 라이브러리만, 3.9 이상) | `agent_doctor.py`, `structure.py` |
 | 규칙 관리·막는 장치 | `repeats.py`(되풀이한 요청), `keep.py`(지킴 세기), `guard.py`(Claude Code 훅으로 막기) |
-| 문서 관리 | `docs.py`, `layout.py`(전체 구조), `habits.py`(대화 기록에서 되풀이한 절차와 역할), `meaning.py`(규칙 뜻 분석: 보낼 글과 답 거르기), `layout_rules.json`(전체 구조의 기준표) |
+| 문서 관리 | `docs.py`, `layout.py`(전체 구조), `habits.py`(대화 기록에서 되풀이한 절차와 역할), `meaning.py`(규칙 뜻 분석: 보낼 글과 답 거르기), `readers.py`(문서를 읽는 훅·시험·도구 찾기), `layout_rules.json`(전체 구조의 기준표) |
 | 시간 분석·작업 기록 | `gains.py`, `worklog.py` |
 | 진단서 | `diagnose.py`, `report.py` |
 | Mac 앱(Electron 45) — 엔진을 `python3`로 돌리고 결과를 보여 줌 | `app/main.js`, `app/preload.js`, `app/since.js`(마지막 검사 뒤 바뀐 것), `app/tidy.js`(용량·정리), `app/renderer/` |
@@ -80,7 +80,7 @@ python3 agent_doctor.py --ai-report <결과 폴더> --scope red|yellow|gray|all|
 |---|---|
 | `python3 tests/run_all.py [이름]` | 저장소 상태와 창 없는 시험 전부(약 2분). 작업을 시작할 때와 끝낼 때 돌려 "정상"인지 본다 |
 | `python3 tests/run_docs.py` | 문서 관리(`docs.py`) — 이력·겹친 규칙·긴 문서 찾기, 정리한 뒤 줄마다 견주기, 저장 위치 확인 |
-| `python3 tests/run_layout.py` | 전체 구조(`layout.py`) — 기준마다 맞힘·헛짚음·놓침, 지금 구조와 권하는 구조, 되풀이한 절차와 역할, 규칙 뜻 분석(동의한 것만 보내기, 답 거르기. 가짜 claude), 정한 것 저장. `--sources`는 출처를 확인한 지 90일이 넘은 기준을 알림 |
+| `python3 tests/run_layout.py` | 전체 구조(`layout.py`) — 기준마다 맞힘·헛짚음·놓침, 지금 구조와 권하는 구조, 되풀이한 절차와 역할, 규칙 뜻 분석(동의한 것만 보내기, 답 거르기. 가짜 claude), 문서를 읽는 프로그램, 정한 것 저장. `--sources`는 출처를 확인한 지 90일이 넘은 기준을 알림 |
 | `python3 tests/run_golden.py` | 정답 시험 — 가짜 PC(`tests/build_fixture.py`)에 문제를 심어 잡는지, 반복 실행이 같은지, 항목 번호(`tests/expected_ids.txt`), AI 보고서, 이상한 입력 |
 | `python3 tests/e2e_install.py` | 명령줄 판: 만들기 → 설치 → 실행 → 고치기 → 다시 검사 → Mac 기본 파이썬 |
 | `python3 tests/run_ui.py` | 화면 시험(1초쯤) — 앱 화면을 헤드리스 Chrome에서 가짜 응답으로 눌러 봄(단추 잠금·계획·공유 시트). 앱 창·클립보드를 쓰지 않음 |
