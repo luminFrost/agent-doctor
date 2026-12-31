@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""전체 구조: 이 PC의 지침·skill·agent·산출물을 프로젝트마다 모아, 지금 구조와 권하는 구조를 나란히 만든다.
+"""전체 구조: 이 PC의 지침·skill·agent·산출물과 되풀이한 일을 프로젝트마다 모아, 지금 구조와 권하는 구조를 나란히 만든다.
 무엇을 찾아 어디로 권할지는 layout_rules.json(기준표)이 정하고, 여기에는 찾는 법만 둔다. 파일은 읽기만 하고 밖으로 보내지 않는다."""
 import argparse
 import hashlib
@@ -17,6 +17,7 @@ import agent_doctor as A
 import diagnose as D
 import docs as M
 import guard as U
+import habits as H
 import repeats as R
 
 FORMAT = 1
@@ -98,9 +99,9 @@ def hooks(path):
     return sum(len(g['hooks']) for gs in (h.values() if isinstance(h, dict) else ()) if isinstance(gs, list) for g in gs if isinstance(g, dict) and isinstance(g.get('hooks'), list))
 
 
-def item(rule, path, lines, note='', go=None, sure=None):
-    """찾은 것 하나. 열쇠에 글의 지문이 들어, 글이 바뀌면 사람에게 다시 묻는다"""
-    seed = json.dumps([path, [t for _, t in lines]], ensure_ascii=False)
+def item(rule, path, lines, note='', go=None, sure=None, seed=None):
+    """찾은 것 하나. 열쇠에 글의 지문이 들어, 글이 바뀌면 사람에게 다시 묻는다. seed: 글 대신 지문으로 삼을 것(셀 때마다 조금씩 달라지는 것)"""
+    seed = json.dumps([path, seed or [t for _, t in lines]], ensure_ascii=False)
     return dict(key='%s|%s' % (rule['id'], hashlib.sha1(seed.encode()).hexdigest()[:10]), rule=rule['id'], path=path, sure=sure or rule['sure'], note=note, go=go,
                 lines=[dict(n=n, text=R.one_line(R.mask(M.MARK.sub('', t)), TEXT)) for n, t in lines])
 
@@ -142,14 +143,21 @@ def missing(p, rule):
     return out
 
 
-def command(p, rule):
-    """규칙이 돌리라고 한 npm 명령이 어느 package.json에도 없음"""
-    out, names = [], set()
-    for f in {f for f in p['files'] if os.path.basename(f) == 'package.json'} | {'package.json'} if p['dir'] else ():
+def scripts(p):
+    """npm 명령의 이름 → 하는 일(여러 package.json에 있으면 이어 붙임)"""
+    out = defaultdict(str)
+    for f in sorted({f for f in p['files'] if os.path.basename(f) == 'package.json'} | {'package.json'}):
         for b in p['every']:
             s = D.load_json(os.path.join(b, f))
             s = s.get('scripts') if isinstance(s, dict) else None
-            names |= set(s) if isinstance(s, dict) else set()
+            for k, v in s.items() if isinstance(s, dict) else ():
+                out[k] += ' ; %s' % v
+    return dict(out)
+
+
+def command(p, rule):
+    """규칙이 돌리라고 한 npm 명령이 어느 package.json에도 없음"""
+    out, names = [], scripts(p) if p['dir'] else {}
     for x in p['docs'] if p['dir'] else ():
         gone = []
         for n, t in enumerate(M.plain(M.read(x['path'])), 1) if x['role'] in M.RULES else ():
@@ -272,7 +280,121 @@ def same(p, rule):
     return out + [item(rule, sorted(at.values())[0], [(None, name)], ', '.join(sorted(at))) for (name, _), at in sorted(have.items()) if len(at) > 1]
 
 
-FIND = dict(missing=missing, command=command, state=state, history=history, no_guide=no_guide, open_agent=open_agent, steps=steps, one_folder=one_folder, same=same)
+# ---------- 대화 기록에서: 되풀이한 절차와 역할
+def owner(ps, works, home):
+    """폴더 → (프로젝트, 그 작업 폴더의 맨 위). 더 깊은 것이 먼저. 지금은 지운 작업 폴더(worktree)도 기록에 만든 명령이 있으면 안다"""
+    own = {d: (p, d) for p in ps for d in [p['key'], *p['dirs']]}
+
+    def of(d):
+        while d and d not in own and os.path.dirname(d) != d:
+            d = os.path.dirname(d)
+        return own.get(d, (None, None))
+    for here, to, kind in [r for w in works for r in w['runs'] if r[2] == 'tree']:
+        if to not in own and to != home and of(here)[0]:
+            own[to] = (of(here)[0], to)
+    return own, of
+
+
+def habits(ps, works, home):
+    """일마다 돌린 명령과 부른 agent를 그 일을 한 프로젝트에 나눈다: 연 폴더가 아니라 돌린 파일과 폴더로. p['did'] = [(날, [명령])], p['called'] = [(일 번호, 날, 이름, 시킨 글)]"""
+    (own, of), npm = owner(ps, works, home), {p['key']: scripts(p) for p in ps}
+    names = {re.sub(r'[^A-Za-z0-9]', '-', d): p for d, (p, _) in own.items()}
+    for p in ps:
+        p['did'], p['called'] = [], []
+    for i, w in enumerate(works):
+        by, most = defaultdict(list), Counter()
+        for d, name, kind in w['runs']:
+            p, top = of(d if kind == 'cmd' else name)
+            if not p or kind == 'tree':
+                continue
+            most[p['key']] += 1
+            if kind == 'file':      # 지금도 있는 파일만. 폴더를 옮겨 가며 돌렸으면 뒤쪽 경로로 찾는다
+                name, base = os.path.relpath(name, top), top if os.path.isdir(top) else p['dir']
+                while '/' in name and not os.path.isfile(os.path.join(base, name)):
+                    name = name.split('/', 1)[1]
+                if not os.path.isfile(os.path.join(base, name)):
+                    continue
+            m = re.match(r'(?:npm|pnpm|yarn|bun) (?:run )?(\S+)', name) if kind == 'cmd' else None
+            if m and m.group(1) not in npm[p['key']]:
+                continue
+            if name not in by[p['key']]:
+                by[p['key']].append(name)
+        for p in ps:
+            if by[p['key']]:
+                p['did'].append((w['day'], by[p['key']]))
+        for folder, d, name, text in w['calls']:      # 시킨 글이 말한 폴더 → 그 일에서 명령을 가장 많이 돌린 곳 → 대화가 든 폴더
+            spots = [os.path.normpath(home + x[1:] if x[0] == '~' else x) for x in re.findall(r'(?<![\w./-])(?:~|%s)/[\w.@/-]*\w' % re.escape(home), text)]
+            spots = [x for x in spots if '/.' not in x[len(home):]]      # 설정 폴더는 어느 프로젝트의 것도 아니다
+            said = Counter(p['key'] for x in spots for p in [of(x)[0]] if p)
+            if spots and not said:
+                continue      # 이 PC에 이제 없는 프로젝트의 일
+            top = (said or most).most_common(1)
+            p = next(p for p in ps if p['key'] == top[0][0]) if top else names.get(folder) or of(d)[0]
+            if p:
+                p['called'].append((i, w['day'], name, text))
+
+
+def inside_of(p, step):
+    """이 명령이 저절로 돌리는 다른 명령인지 가리는 함수: npm 명령이 부르는 npm 명령까지 따라간다"""
+    npm, seen, todo = p['npm'], set(), [step]
+    while todo:
+        m = re.match(r'(?:npm|pnpm|yarn|bun) (?:run )?(\S+)', todo.pop())
+        if m and m.group(1) not in seen:
+            seen.add(m.group(1))
+            todo += re.findall(r'(?:npm|pnpm|yarn|bun) (?:run [\w:.-]+|test)', npm.get(m.group(1), ''))
+    body = ' ; '.join(npm.get(k, '') for k in seen)
+    return lambda s: s != step and bool(body) and bool(re.search(r'(?<![\w./-])%s(?![\w:-])' % re.escape(re.sub(r'^(?:npx|bunx) ', '', s)), body))
+
+
+def in_order(text, steps):
+    """글 한곳(스무 줄 안)에 이 명령들이 차례대로 적혀 있나"""
+    lines = text.split('\n')
+    for a in range(len(lines)):
+        if steps[0] in lines[a]:
+            part, at = '\n'.join(lines[a:a + 20]), 0
+            for s in steps:
+                at = part.find(s, at) + len(s) if part.find(s, at) >= 0 else -1
+                if at < 0:
+                    break
+            if at >= 0:
+                return True
+    return False
+
+
+def habit_steps(p, rule):
+    if not p['dir']:
+        return []
+    p['npm'] = scripts(p)
+    git_only = re.compile(r'(?:git|gh) ')
+    has = {s: inside_of(p, s) for _, seq in p['did'] for s in seq}
+    seqs = [(day, [s for s in seq if not any(has[t](s) for t in seq)]) for day, seq in p['did']]      # 다른 명령이 이미 돌리는 것은 뺀다
+    got = H.chain(seqs, rule['least'], rule['times'], rule['days'], lambda pat: sum(not git_only.match(s) for s in pat) >= rule['own'])
+    if not got:
+        return []
+    steps, at = got
+    own = [os.path.basename(s) if re.search(r'\.\w+$', s) else s for s in steps if not git_only.match(s)]
+    if any(in_order(M.read(x['path']), own) for x in p['docs'] + p['wide'] if x['role'] in (*M.RULES, 'skill', 'command')):
+        return []
+    told = next((f for f in p['told'] if in_order(M.read(os.path.join(p['dir'], f)), own)), None)
+    count = Counter(s for _, seq in seqs for s in set(seq))
+    anchor = max((s for s in steps if not git_only.match(s)), key=lambda s: (count[s], s))
+    return [item(rule, p['dir'], [(None, ' → '.join(steps))], '대화 기록에서 %d일 동안 %d번%s' % (len({seqs[i][0] for i in at}), len(at), ' · 차례가 %s에 적혀 있음' % told if told else ''), go=dict(p='.claude/skills/', what='되풀이한 절차의 skill'), seed=[anchor])]
+
+
+def habit_roles(p, rule):
+    out, rx = [], re.compile(rule['from'])
+    heads = [re.sub(r'\s+', ' ', M.read(x['path'])[:2000]) for x in p['docs'] + p['wide'] if x['role'] == 'agent'] if p['dir'] else []
+    for g in H.roles(p['called'], rule['times'], rule['days'], rule['chars'], rule['alike']) if p['dir'] else ():
+        if any(g['name'] in h for h in heads):
+            continue      # 이미 그 일을 하는 agent가 있다
+        plug = 2 * sum(bool(rx.search(t)) for t in g['texts']) > g['n']
+        out.append(item(rule, p['dir'], [(None, ', '.join(g['names'][:6]) + (' 외 %d' % (len(g['names']) - 6) if len(g['names']) > 6 else ''))],
+                        '%s: 시킨 일 %d번에서 %d번 부름 · 부를 때마다 약 %s자%s' % (g['name'], g['works'], g['n'], format(int(g['chars']), ','), ' · 쓰고 있는 plugin이 시킨 일로 보임' if plug else ''),
+                        go=dict(p='.claude/agents/', what='되풀이한 역할의 agent'), sure='참고' if plug else None, seed=[g['name']]))
+    return out
+
+
+FIND = dict(habit_steps=habit_steps, habit_roles=habit_roles, missing=missing, command=command, state=state, history=history, no_guide=no_guide, open_agent=open_agent, steps=steps, one_folder=one_folder, same=same)
 
 
 # ---------- 지금 구조와 권하는 구조
@@ -307,14 +429,54 @@ def target(now, items, rel, files):
             src.update(mark='mod', what='지킬 것만')
         hit = next((r for r in out if r['p'] == x['go']['p']), None)
         if hit:
-            hit.update(mark='mod', what=x['go']['what'] if hit['mark'] != 'mod' else hit['what'])
+            hit.update(mark='new' if hit['mark'] == 'new' else 'mod', what=x['go']['what'] if not hit['mark'] else hit['what'])
         else:
             at = next((i + 1 for i, r in enumerate(out) if r['p'].endswith('/') and x['go']['p'].startswith(r['p'])), 0 if x['go']['p'] == 'CLAUDE.md' else len(out))      # 든 폴더 바로 아래
             out.insert(at, dict(p=x['go']['p'], what=x['go']['what'], mark='mod' if x['go']['p'] in files else 'new'))
     return out
 
 
-def view(config, store, skip, rules, now, home):
+def inside(p, items, parts):
+    """섞인 줄이 있는 규칙 문서마다, 있는 줄을 네 칸(정본·확인 명령·규칙·자주 틀리는 것)에 나눈다. 새 글은 만들지 않고, 빈 칸은 비워 둔다"""
+    out = []
+    for x in p['docs']:
+        mine = [i for i in items if i['path'] == x['path'] and i['sure'] != '참고' and i['pick'] not in ('keep', 'wrong')]
+        if x['role'] != 'project' or not any(i['rule'] in ('state-in-rule', 'history-in-rule', 'steps-in-rule') for i in mine):
+            continue
+        away = {l['n'] for i in mine if i['rule'] in ('state-in-rule', 'steps-in-rule') for l in i['lines']}      # 다른 문서로 갈 줄
+        old, dead = ({l['n'] for i in mine if i['rule'] == k for l in i['lines']} for k in ('history-in-rule', 'missing-cmd'))
+        lines, head, blocks = M.plain(M.read(x['path'])), '', []      # blocks: [칸, 첫 줄, 끝 줄]. 목록 하나와 그 이어진 줄이 한 덩이
+        for n, t in enumerate(lines, 1):
+            h = re.match(r'#{1,6}\s+(.+?)\s*#*$', t)
+            if h:
+                head = h.group(1)
+            elif not re.search(r'\w', t) or n in away or t.lstrip().startswith(('|', '@')):
+                continue
+            elif blocks and blocks[-1][2] == n - 1 and not re.match(r'\s*(?:[-*+]|\d+[.)])\s', t):
+                blocks[-1][2] = n
+            else:
+                kind = next((q['id'] for q in parts if re.search(q['head'], head, re.I)), None) or next((q['id'] for q in parts if re.search(q['re'], M.MARK.sub('', t).strip(), re.I)), None)
+                kind = kind or ('rule' if re.match(r'\s*(?:[-*+]|\d+[.)])\s', t) else None)
+                blocks.append([kind, n, n])
+        rows = []
+        for k, name in [('source', None), ('cmd', None), ('rule', '지킬 규칙'), ('trap', None)]:
+            name = name or next(q['name'] for q in parts if q['id'] == k)
+            runs = []      # 다른 칸이 끼지 않고 이어진 자리
+            for i, (kind, a, b) in enumerate(blocks):
+                if kind == k:
+                    if runs and blocks[i - 1][0] == k:
+                        runs[-1][1] = b
+                    else:
+                        runs.append([a, b])
+            at = {n for a, b in runs for n in range(a, b + 1)}
+            to = '비워 둠. 억지로 채우지 않아도 됩니다' if not runs else ' '.join(['그대로' if len(runs) == 1 else '한곳에 모으기'] + ['· 지난 일은 이력 문서로'] * bool(at & old) + ['· 없는 명령은 빼기'] * (k == 'cmd' and bool(at & dead)))
+            rows.append(dict(name=name, now=', '.join('%d~%d' % (a, b) if b > a else str(a) for a, b in runs), to=to.replace('그대로 · ', '')))
+        out.append(dict(path=x['path'], rows=rows))
+    return out
+
+
+def view(config, store, skip, rules, now, home, again=False):
+    """again: 되풀이한 일은 지난번에 찾은 것을 쓴다(단추를 누를 때마다 대화 기록을 다시 읽지 않게)"""
     talks = list(R.talks_of(os.path.join(config, 'projects')))
     ps = projects(talks, home)
     docs = M.find_docs(config, [p['dir'] for p in ps] + [d for p in ps for d in p['dirs'] if d.startswith(p['dir'] + '/')])
@@ -327,8 +489,8 @@ def view(config, store, skip, rules, now, home):
     rx = [(r['id'], re.compile(r['re'], re.I)) for r in rules['roles']]
     for p in ps:
         d, mine = p['dir'], set(p['dirs'])
-        inside = lambda x: x['dir'] and (x['dir'] == d or x['dir'].startswith(d + '/') and x['dir'] in mine)
-        p['all'], p['docs'] = [x for x in docs if inside(x)], [x for x in seen if inside(x)]
+        ours = lambda x: x['dir'] and (x['dir'] == d or x['dir'].startswith(d + '/') and x['dir'] in mine)
+        p['all'], p['docs'] = [x for x in docs if ours(x)], [x for x in seen if ours(x)]
         p['files'], p['every'] = files_of(d), [d, *(x for x in p['dirs'] if x != d)]
         p['hooks'] = [(f, n) for f in ('.claude/settings.json', '.claude/settings.local.json') for n in [hooks(os.path.join(d, f))] if n]
         p['rel'] = lambda f, d=d: os.path.relpath(f, d)
@@ -338,12 +500,21 @@ def view(config, store, skip, rules, now, home):
             k = next((i for i, r in rx if r.search(f)), None) if f not in known and DOCS.match(f) else None
             if k:
                 art[k].append(f)
+        p['told'] = sorted(named | {f for f in p['files'] if f.endswith('.md') and f not in known and DOCS.match(f)}, key=lambda f: (f.count('/'), f))[:500]
         p['art'], p['at'] = art, {k: v[0] for k, v in art.items() if k == 'state' or k == 'log' and '/archive/' not in '/' + v[0]}
         p['recent'] = lambda days, mine=mine: sum(c in mine and end - days * 86400 <= at <= end for c, at in when)
         p['bad'], p['top'] = bad, os.path.realpath(os.path.join(config, 'CLAUDE.md'))
         mem = os.path.join(config, 'projects', re.sub(r'[^A-Za-z0-9]', '-', d), 'memory')
         p['memory'] = len([f for f in os.listdir(mem) if f.endswith('.md') and f != 'MEMORY.md']) if os.path.isdir(mem) else 0
     top = dict(dir=None, docs=[x for x in seen if not x['dir']], bad=bad, same=twice, others=ps, at={}, rel=lambda f: f)
+    wide = [x for x in seen if not x['dir']]
+    habit = [r for r in rules['rules'] if r['find'].startswith('habit_')]
+    old = store.get('habits') if again else None
+    if not old or old.get('version') != rules['version']:
+        for p in ps:
+            p['wide'] = wide
+        habits(ps, H.works(os.path.join(config, 'projects'), max(r['span'] for r in habit), D.parse_ts(now), re.compile(next(r['run'] for r in habit if 'run' in r)), home), home)
+        old = store['habits'] = dict(version=rules['version'], found={p['key']: [x for r in habit for x in FIND[r['find']](p, r)] for p in ps})
     picks, info = store['picks'], {}
     for r in rules['rules']:
         said = [v for k, v in picks.items() if k.split('|')[0] == r['id']]
@@ -351,7 +522,7 @@ def view(config, store, skip, rules, now, home):
         info[r['id']] = dict(name=r['name'], to=r['to'], why=r['why'], sure=r['sure'], source=r['source'], low=n >= LOW and 2 * n > len(said))
 
     def find(p):
-        out = [x for r in rules['rules'] if r['find'] in FIND for x in FIND[r['find']](p, r)]
+        out = [x for r in rules['rules'] if r['find'] in FIND and r not in habit for x in FIND[r['find']](p, r)] + [dict(x) for x in old['found'].get(p.get('key'), ())]
         for x in out:
             x['pick'] = picks.get(x['key'])
             if info[x['rule']]['low']:
@@ -362,7 +533,7 @@ def view(config, store, skip, rules, now, home):
     for p in ps:
         got, rows = find(p), tree(p, rules['roles'])
         nxt = target(rows, got, p['rel'], {*p['files'], *(f for fs in p['art'].values() for f in fs)})
-        out.append(dict({k: p[k] for k in ('key', 'name', 'dir', 'repo', 'dirs', 'talks', 'memory')}, items=got, now=rows, next=nxt))
+        out.append(dict({k: p[k] for k in ('key', 'name', 'dir', 'repo', 'dirs', 'talks', 'memory')}, items=got, now=rows, next=nxt, inside=inside(p, got, rules['parts'])))
     out.sort(key=lambda p: (-sum(x['sure'] != '참고' for x in p['items']), -len(p['items']), p['name']))
     return dict(format=FORMAT, made=now, version=rules['version'], rules=info, projects=out, unseen=unseen(ps, home),
                 common=dict(items=find(top), rules=sum(x['role'] == 'global' for x in common), chars=sum(len(M.read(x['path'])) for x in common if x['role'] == 'global'),
@@ -372,7 +543,8 @@ def view(config, store, skip, rules, now, home):
 def load(path):
     s = D.load_json(path)
     s = s if isinstance(s, dict) and s.get('format') == FORMAT and isinstance(s.get('picks'), dict) else {}
-    return dict(format=FORMAT, picks={k: v for k, v in s.get('picks', {}).items() if v in PICKS})
+    h = s.get('habits')
+    return dict(format=FORMAT, picks={k: v for k, v in s.get('picks', {}).items() if v in PICKS}, habits=h if isinstance(h, dict) and isinstance(h.get('found'), dict) else None)
 
 
 def save(path, s):
@@ -399,7 +571,7 @@ def main(argv=None):
     with open(RULES_FILE, encoding='utf8') as fh:
         rules = json.load(fh)
     store, skip = load(a.store), set(M.load(a.docs)['skip'] if a.docs else ())
-    v = view(a.config, store, skip, rules, now, home)
+    v = view(a.config, store, skip, rules, now, home, bool(a.pick))
     if a.pick:
         key, what = a.pick
         if what not in (*PICKS, 'none') or key not in {x['key'] for g in [v['common'], *v['projects']] for x in g['items']}:
@@ -407,7 +579,7 @@ def main(argv=None):
         store['picks'].pop(key, None)
         if what != 'none':
             store['picks'][key] = what
-        v = view(a.config, store, skip, rules, now, home)
+        v = view(a.config, store, skip, rules, now, home, True)
     save(a.store, store)
     print(json.dumps(v, ensure_ascii=False))
 

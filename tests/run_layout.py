@@ -15,6 +15,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
+import habits as H
 import layout as L
 RULES = json.load(open(os.path.join(ROOT, 'layout_rules.json'), encoding='utf8'))
 CASES = json.load(open(os.path.join(HERE, 'layout_cases.json'), encoding='utf8'))
@@ -63,6 +64,19 @@ class PC:
             put(p, ''.join(json.dumps(r) + '\n' for r in rows))
             os.utime(p, (at, at))
 
+    def work(self, day, d, cmds=(), calls=(), at=None, sdk=False, kind='general-purpose', copy=1, hour=3):
+        """사람이 시킨 일 하나: 돌린 명령과 부른 agent. at: 그때 있던 폴더, copy: 이어서 연 대화에 같은 줄이 또 있음"""
+        self.n = getattr(self, 'n', 0) + 1
+        when = '%sT%02d:%02d:00.000Z' % (day, hour, self.n % 60)
+        said = dict(type='user', timestamp=when, cwd=d, message=dict(role='user', content='다음 일을 해 줘 %d' % self.n), **(dict(promptSource='sdk', entrypoint='sdk-cli') if sdk else {}))
+        use = lambda i, name, x: dict(type='assistant', timestamp=when, cwd=at or d, message=dict(role='assistant', content=[dict(type='tool_use', id='t%d-%d' % (self.n, i), name=name, input=x)]))
+        rows = [said] + [use(i, 'Bash', dict(command=c)) for i, c in enumerate(cmds)] + [use(100 + i, 'Agent', dict(description=c['name'], prompt=c['text'], subagent_type=kind)) for i, c in enumerate(calls)]
+        rows += [dict(type='progress', message=x['message']) for x in rows[1:]]      # 같은 것이 다른 종류의 줄에도 든다
+        for i in range(copy):
+            f = '%s/projects/%s/w%d-%d.jsonl' % (self.cfg, re.sub(r'[^A-Za-z0-9]', '-', d), self.n, i)
+            put(f, ''.join(json.dumps(r) + '\n' for r in rows))
+            os.utime(f, (datetime.datetime.fromisoformat(NOW.replace('Z', '+00:00')).timestamp() - 5 * 86400,) * 2)
+
     def run(self, *a):
         p = subprocess.run([sys.executable, '-B', ROOT + '/layout.py', '--config', self.cfg, '--store', self.root + '/layout.json', '--docs', self.root + '/docs.json', '--until', NOW, *a], capture_output=True, text=True, env=dict(ENV, HOME=self.root + '/me'))
         return json.loads(p.stdout) if p.returncode == 0 else p.stderr
@@ -88,6 +102,8 @@ def table():
     wrong = []
     for c in CASES:
         pc = PC(c['files'], c.get('talks', 1), c.get('old', False))
+        for w in c.get('works', ()):
+            pc.work(w['day'], pc.w + '/' + w['p'], w.get('cmds', ()), w.get('calls', ()), sdk=w.get('sdk', False), kind=w.get('kind', 'general-purpose'))
         try:
             v = pc.run()
             got = [x['sure'] for x in items(v, c['rule'])] if isinstance(v, dict) else [v]
@@ -218,6 +234,63 @@ def whole():
     x = items(pc.run(), 'state-in-rule')[0]
     pc.done()
     ok('L23', '상태 묶음에 섞인 규칙은 옮길 줄에서 빼고 몇 줄인지 말함', [l['n'] for l in x['lines']] == [1, 2, 3] and '3줄' in x['note'], x)
+    rx, home = re.compile(next(r['run'] for r in RULES['rules'] if 'run' in r)), '/me'
+    say = lambda c: [(d, n) for d, n, _ in H.runs(c, '/w/shop', rx, home)]
+    want = {'cd app && npm run dist > log 2>&1; echo $?': [('/w/shop/app', 'npm run dist')], 'npm --prefix app run dist': [('/w/shop/app', 'npm run dist')], 'git -C ~/api push -u origin a': [('/me/api', 'git push')],
+            'CI=1 timeout 60 python3 -B tests/a.py --x': [('/w/shop', '/w/shop/tests/a.py')], 'python3 ~/api/a.py': [('/me/api', '/me/api/a.py')], './tools/a.sh && npx -y vitest run': [('/w/shop', '/w/shop/tools/a.sh'), ('/w/shop', 'npx vitest')],
+            'grep "npm test" a.md; echo npm test': [], 'node --check app/main.js': [], 'python3 -m pytest -q': [('/w/shop', 'pytest')], "python3 -c 'import a' tests/a.py": [], '# npm test\nls': [], 'cd $X && npm test': [], 'cd "$(pwd)/a b" && npm test; cd /w/api; npm test': [('/w/api', 'npm test')],
+            'git commit -m "npm test; git push"': [('/w/shop', 'git commit')], 'git status && git log': [], 'for i in 1 2; do npm test; done': [('/w/shop', 'npm test')], "it's 'broken": []}
+    bad = {c: say(c) for c, w in want.items() if say(c) != w}
+    ok('L24', '명령 읽기: 폴더를 옮기거나 지정한 것은 그 폴더로, 글 속의 명령·읽기만 한 것·모르는 폴더는 세지 않음', not bad, bad)
+    days = ['2026-12-0%d' % i for i in range(1, 6)]
+    cmds = ['python3 tests/unit.py', 'bash tools/pack.sh', 'git push', 'gh pr create']
+    pc = PC({'shop/CLAUDE.md': keep, 'shop/tests/unit.py': '1\n', 'shop/tools/pack.sh': '1\n', 'api/CLAUDE.md': keep.replace('짧게', '길게'), 'api/docs/ship.md': '# 올리기\n1. tests/unit.py\n2. tools/pack.sh\n'})
+    shop, api, gone = pc.w + '/shop', pc.w + '/api', pc.w + '/shop-1.2'
+    pc.work(days[0], api, ['cd ../shop && ' + ' && '.join(cmds)], copy=3)
+    pc.work(days[1], api, ['cd %s' % shop, 'git -C %s worktree add -b two ../shop-1.2 main' % shop] + ['cd %s && %s' % (gone, c) for c in cmds])
+    for d in days[2:4]:
+        pc.work(d, shop, cmds)
+    four = [proj(pc.run(), n)['items'] for n in ('shop', 'api')]
+    pc.work(days[4], shop, cmds)
+    v = pc.run()
+    x = (proj(v, 'shop')['items'] or [{}])[0]
+    ok('L25', '되풀이한 절차: 창을 연 곳이 아니라 돌린 곳에 세고, 지금은 지운 작업 폴더의 것도 그 저장소에, 이어서 연 대화의 복사본은 한 번만', four == [[], []] and x.get('rule') == 'repeat-steps' and '5일 동안 5번' in x['note'] and x['lines'][0]['text'] == 'tests/unit.py → tools/pack.sh → git push → gh pr create' and not proj(v, 'api')['items'], [four, v['projects']])
+    ok('L26', '권하는 구조에 새 skill 자리가 생기고, 지금 문서에는 옮김 표시가 없음', [(r['p'], r['mark']) for r in proj(v, 'shop')['next']] == [('CLAUDE.md', ''), ('.claude/skills/', 'new')] and {r['mark'] for r in proj(v, 'shop')['now']} == {''}, proj(v, 'shop'))
+    pc.work('2026-12-06', shop, cmds + ['git tag v1'])
+    pc.run('--pick', x['key'], 'keep')
+    y = proj(pc.run(), 'shop')['items'][0]
+    ok('L27', '한 번 더 되풀이해도 정한 것이 남음', y['pick'] == 'keep' and '6번' in y['note'], y)
+    shutil.rmtree(pc.cfg + '/projects/' + re.sub(r'[^A-Za-z0-9]', '-', api))
+    put(shop + '/docs/ship.md', '# 올리기\n1. `tests/unit.py`\n2. `tools/pack.sh`\n')
+    z = proj(pc.run('--pick', x['key'], 'none'), 'shop')['items'][0]
+    ok('L28', '단추를 누를 때는 대화 기록을 다시 읽지 않고 지난번에 찾은 것을 씀', '6번' in z['note'] and z['pick'] is None, z)
+    st = json.load(open(pc.root + '/layout.json'))
+    put(pc.root + '/layout.json', json.dumps(dict(st, habits=dict(version=1, found=3))))
+    ok('L28b', '적어 둔 것이 깨졌거나 기준표가 바뀌었으면 다시 읽음', '5번' not in str(z) and isinstance(pc.run('--pick', x['key'], 'none'), str), z)
+    pc.work(days[0], shop, cmds)
+    pc.work(days[1], shop, cmds)
+    w = proj(pc.run(), 'shop')['items'][0]
+    ok('L29', '차례가 다른 문서에 적혀 있으면 그 문서를 말함', '차례가 docs/ship.md에 적혀 있음' in w['note'], w)
+    pc.done()
+    role = next(c for c in CASES if c['rule'] == 'repeat-role' and c['hit'] is True)['works'][0]['calls'][0]['text']
+    pc = PC({'shop/CLAUDE.md': '## 지금 상태\n- 로그인은 끝났고 결제는 반쯤 했다\n- 다음은 주문 응답을 만든다\n', 'shop/.claude/skills/a/SKILL.md': '---\nname: a\ndescription: x\n---\n- 가\n', 'api/CLAUDE.md': keep})
+    for i, d in enumerate(days[:3]):
+        pc.work(d, pc.w + '/api', calls=[dict(name='%d회차 화면 후기 %s' % (i + 1, k), text=role + ' 대상: ~/w/shop/docs') for k in 'AB'] + [dict(name='옛 것 검토', text='%s 대상: %s/none/a.py' % (role[::-1], pc.w))])
+    v = pc.run()
+    x = [x for x in proj(v, 'shop')['items'] if x['rule'] == 'repeat-role']
+    ok('L30', '되풀이한 역할: 시킨 글이 말한 프로젝트에 세고, 이제 없는 프로젝트의 일은 세지 않음', len(x) == 1 and '화면 후기: 시킨 일 3번에서 6번 부름' in x[0]['note'] and not proj(v, 'api')['items'], v['projects'])
+    ok('L31', '설명이 긴 만큼 글자 수를 말함', x and '약 %s자' % format(int(round(len(role) + 16, -1)), ',') in x[0]['note'], [x, len(role) + 16])
+    pc.done()
+    pc = PC({'shop/CLAUDE.md': '# shop\n\n1. `docs/spec.md` — 무엇을 만드나\n   눌러 보는 그림\n\n## 지금 상태\n- 결제 화면을 만드는 중이고 주문은 끝났다\n- 다음은 배송 화면을 만든다\n\n## 규칙\n- 답은 짧게 쓴다 언제나 그렇게 한다(10/21에 실제로 그랬다)\n- 바꾼 뒤에는 `npm test`\n- 색은 토큰만 쓴다 언제나\n\n## 함정\n- 숨긴 창은 그려지지 않는다\n', 'shop/docs/spec.md': '# 1\n',
+             'api/CLAUDE.md': '- 답은 길게 쓴다 언제나 그렇게 한다\n- 바꾼 뒤에는 `make test`\n- 색은 토큰만 쓴다 늘\n'})
+    v = pc.run()
+    pc.done()
+    r = [(x['name'], x['now'], x['to']) for x in (proj(v, 'shop')['inside'] or [dict(rows=[])])[0]['rows']]
+    ok('L32', '문서 안 구조: 섞인 줄이 있는 문서만, 있는 줄을 네 칸에 나누고 옮길 줄은 뺌', r == [('정본 문서', '3~4', '그대로'), ('확인 명령', '12', '없는 명령은 빼기'), ('지킬 규칙', '11, 13', '한곳에 모으기 · 지난 일은 이력 문서로'), ('자주 틀리는 것', '16', '그대로')] and proj(v, 'api')['inside'] == [], r)
+    q = PC({'shop/CLAUDE.md': '## 지금 상태\n- 결제 화면을 만드는 중이고 주문은 끝났다\n- 다음은 배송 화면을 만든다\n', 'shop/.claude/rules/b.md': '## 진행 상황\n- 로그인은 끝났고 결제는 반쯤 했다\n- 다음은 주문 응답을 만든다\n'})
+    n = proj(q.run(), 'shop')['next']
+    q.done()
+    ok('L33', '새 문서 하나로 여러 제안이 가도 새로 만드는 것으로 표시', [x['mark'] for x in n if x['p'] == 'docs/STATUS.md'] == ['new'], n)
     ok('L19', '임시 폴더와 집 폴더는 프로젝트가 아님', not L.is_project('/private/tmp/x', '/Users') and not L.is_project('/a/me', '/a/me') and L.is_project('/a/me/w', '/a/me'))
 
 
