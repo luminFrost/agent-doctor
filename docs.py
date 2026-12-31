@@ -259,16 +259,16 @@ def view(store, config, cwds, limit, now):
 
 
 # ---------- 사본과 견주기
-def snap(folder, docs, path, now):
+def snap(folder, docs, paths, now):
     """정리하기 전 사본. 옮길 곳까지 견줄 수 있게 같은 범위의 문서를 함께 남긴다"""
-    x = next((x for x in docs if x['path'] == path), None)
-    if not x:
+    xs = [x for x in docs if x['path'] in paths]
+    if not xs or len({x['path'] for x in xs}) < len(set(paths)):
         sys.exit('오류: 문서를 찾지 못했습니다')
     to = os.path.join(folder, re.sub(r'\D', '', now)[:14])
     os.makedirs(to, mode=0o700, exist_ok=True)
     os.chmod(folder, 0o700)
-    files, home = [], x['dir'] and repo(x['dir'])
-    dirs = sorted({y['dir'] for y in docs if home and y['dir'] and repo(y['dir']) == home})
+    files, homes = [], {repo(x['dir']) for x in xs if x['dir']}
+    dirs = sorted({y['dir'] for y in docs if homes and y['dir'] and repo(y['dir']) in homes})
     for y in docs:
         if y['role'] != 'hook' and y['dir'] in (None, *dirs):
             c = os.path.join(to, hashlib.sha1(y['path'].encode()).hexdigest()[:10] + '.md')
@@ -277,7 +277,7 @@ def snap(folder, docs, path, now):
             files.append(dict(path=y['path'], copy=c, role=y['role']))
     for old in sorted(d for d in os.listdir(folder) if re.fullmatch(r'\d{14}', d))[:-COPIES]:
         shutil.rmtree(os.path.join(folder, old))
-    return dict(at=now, path=path, dirs=dirs, files=files)
+    return dict(at=now, path=paths[0], dirs=dirs, files=files)
 
 
 def md_under(d):
@@ -373,7 +373,7 @@ def main(argv=None):
     ap.add_argument('--store', required=True)
     ap.add_argument('--copies', required=True, help='정리하기 전 사본을 두는 폴더')
     ap.add_argument('--limit', type=int, default=U.LIMIT, help='규칙 문서 하나의 글자 상한')
-    ap.add_argument('--snap', help='이 문서를 정리하기 전에 사본을 남긴다')
+    ap.add_argument('--snap', action='append', default=[], help='이 문서들을 정리하기 전에 사본을 남긴다')
     ap.add_argument('--role', nargs=2, metavar=('문서', '역할'), help='읽히지 않는 문서의 역할을 정한다')
     ap.add_argument('--skip', action='append', default=[], help='이 문서나 겹친 규칙을 목록에서 뺀다')
     ap.add_argument('--unskip', action='append', default=[], help='뺀 것을 되돌린다')

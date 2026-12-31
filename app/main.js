@@ -245,7 +245,7 @@ async function whileMarked(kind, fn) {
 }
 function readStopped() {
   const r = readJSON(RUNNING, null);
-  stopped = r && ['measure', 'review', 'repeats'].includes(r.kind) ? { kind: r.kind, at: String(r.at || '') } : null;
+  stopped = r && ['measure', 'review', 'repeats', 'layout'].includes(r.kind) ? { kind: r.kind, at: String(r.at || '') } : null;
 }
 ipcMain.handle('stopped', (_e, op) => { if (op === 'close' && stopped) { stopped = null; fs.rmSync(RUNNING, { force: true }); } return stopped; });
 // 저장 공간: 재기 · 정리(지난 검사의 자세한 파일만)
@@ -490,7 +490,7 @@ ipcMain.handle('docs', withLock(async (_e, op, arg) => {
   const env = await engineEnv();
   if (diagCancelled) return { ok: false, cancelled: true };
   const limit = ((readJSON(KP_VIEW, null) || {}).place || {}).limit;
-  const more = op === 'snap' ? [`--snap=${String(arg)}`] : op === 'role' ? ['--role', ...(Array.isArray(arg) ? arg.slice(0, 2).map(String) : [])] : op === 'done' ? ['--done'] : op === 'skip' || op === 'unskip' ? (Array.isArray(arg) ? arg : []).map((x) => `--${op}=${String(x)}`) : [];
+  const more = op === 'snap' ? [].concat(arg).map((x) => `--snap=${String(x)}`) : op === 'role' ? ['--role', ...(Array.isArray(arg) ? arg.slice(0, 2).map(String) : [])] : op === 'done' ? ['--done'] : op === 'skip' || op === 'unskip' ? (Array.isArray(arg) ? arg : []).map((x) => `--${op}=${String(x)}`) : [];
   const r = await runPy([DC_ENGINE, '--watch-stdin', '--store', DC_STORE, '--copies', DC_COPIES, ...(limit ? [`--limit=${limit}`] : []), ...untilArgs(), ...more], env);
   if (diagCancelled) return { ok: false, cancelled: true };
   if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
@@ -500,20 +500,39 @@ ipcMain.handle('docs', withLock(async (_e, op, arg) => {
   [DC_VIEW, DC_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
   return { ok: true, view: v };
 }));
-// ---------- 전체 구조: refresh(읽어서 견주기) · pick(제안을 담기·그대로 두기·틀림·되돌리기). 읽기만 하고 밖으로 보내지 않음
+// ---------- 전체 구조: refresh(읽어서 견주기) · pick(제안을 담기·그대로 두기·틀림·되돌리기) · plan(규칙 뜻 분석에서 보낼 것 보기) · run(동의한 것만 Claude로 보내기). run만 밖으로 보낸다
 ipcMain.handle('layout-view', () => readJSON(LY_VIEW, null));
 ipcMain.handle('layout', withLock(async (_e, op, arg) => {
-  if (!['refresh', 'pick'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (!['refresh', 'pick', 'plan', 'run'].includes(op)) return { ok: false, error: '모르는 요청' };
   if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
   diagCancelled = false;
+  let more = [], pick = [];
+  if (op === 'pick') more = ['--pick', ...(Array.isArray(arg) ? arg : []).slice(0, 2).map(String)];
+  else if (op === 'plan') {
+    const { exclude } = arg || {};
+    pick = (Array.isArray(exclude) ? exclude.filter((x) => typeof x === 'string') : []).map((x) => `--exclude=${x}`);
+    more = ['--plan-json', ...pick];
+  } else if (op === 'run') {
+    const consent = planShown.layout;
+    if (!consent) return { ok: false, error: '계획을 먼저 보고 동의해야 합니다' };
+    delete planShown.layout;   // 동의 한 번에 실행 한 번
+    if (Date.now() - consent.at > CONSENT_MS) return { ok: false, expired: true, error: '계획을 본 지 시간이 지나 보내지 않았습니다. 계획을 다시 보세요' };
+    more = ['--run', '--yes', '--expect', consent.digest, ...consent.pick];
+  }
   fs.mkdirSync(DATA, { recursive: true });
   const env = await engineEnv();
   if (diagCancelled) return { ok: false, cancelled: true };
-  const r = await runPy([LY_ENGINE, '--watch-stdin', '--store', LY_STORE, '--docs', DC_STORE, ...untilArgs(), ...(op === 'pick' ? ['--pick', ...(Array.isArray(arg) ? arg : []).slice(0, 2).map(String)] : [])], env);
+  const go = () => runPy([LY_ENGINE, '--watch-stdin', '--store', LY_STORE, '--docs', DC_STORE, ...untilArgs(), ...more], env);
+  const r = op === 'run' ? await whileMarked('layout', go) : await go();
   if (diagCancelled) return { ok: false, cancelled: true };
-  if (r.code !== 0) return { ok: false, error: errLine(r.err, r.code) };
+  if (r.code !== 0) return { ok: false, planChanged: r.code === 3, error: errLine(r.err, r.code) };
   let v;
   try { v = JSON.parse(r.out.trim().split('\n').pop()); } catch { return { ok: false, error: '엔진 출력을 읽지 못했습니다' }; }
+  if (op === 'plan') {
+    const canRun = !!v.claude && v.n > 1;
+    if (canRun) planShown.layout = { digest: v.digest, at: Date.now(), pick }; else delete planShown.layout;
+    return { ok: true, canRun, ...v };
+  }
   writeJSON(LY_VIEW, v);
   [LY_VIEW, LY_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
   return { ok: true, view: v };
@@ -592,7 +611,7 @@ ipcMain.handle('work', withLock(async () => {
   try { fs.chmodSync(WK_VIEW, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ }
   return { ok: true, view: v };
 }));
-ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; delete planShown.repeats; return true; });  // 계획 창에서 취소하면 동의도 지운다
+ipcMain.handle('diag-plan-clear', () => { delete planShown.measure; delete planShown.review; delete planShown.repeats; delete planShown.layout; return true; });  // 계획 창에서 취소하면 동의도 지운다
 ipcMain.handle('diag-open', (_e, anchor) => {
   const d = lastDiag();
   if (!d) return false;
@@ -1907,6 +1926,7 @@ async function selftest(outFile) {
     const unE = await wait('!!document.querySelector("#rp-list .rp [data-op=like]") && !document.querySelector("#rp-list .rp .like")', 60000);
     fs.writeFileSync(mdE, `${mdWas || ''}\n- 가짜 규칙 한 줄을 지킨다.\n`);
     const rf2 = await js('window.api.repeats("refresh")');
+    const c04 = calls().length;   // 뒤의 시험도 claude를 부르므로 여기서 센다
     if (mdWas === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdWas);
     fs.rmSync(path.dirname(logE), { recursive: true, force: true });
     // 규칙 지킴: 검사가 센 것 → 막기 켜기(걸 내용만 만들고 Claude 설정은 바꾸지 않음) → 끄기, 자동 확인 등록과 해제
@@ -1961,6 +1981,15 @@ async function selftest(outFile) {
     const pL = await js(`window.api.layout("pick", [${JSON.stringify(xL.key || '')}, "take"])`), oL = (((pL.view || {}).common || {}).items || []).find((x) => x.key === xL.key) || {};
     await js('load().then(() => go("docs"))');
     ok('E28', '전체 구조: claude를 부르지 않고 전역 규칙에 섞인 지금 상태를 찾아 화면에 보이고, 정한 것이 남으며, 모르는 것은 거절하고, 저장한 것은 나만 읽음', rL.ok && xL.path === mdE && oL.pick === 'take' && (await js('document.querySelector("#ly-list").textContent')).includes('지금 상태가 규칙 문서에 있음') && calls().length === cL && [LY_STORE, LY_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && (await js('window.api.layout("rm")')).ok === false && (await js('window.api.layout("pick", ["x|1", "take"])')).ok === false, JSON.stringify([rL.error, xL, pL.error]).slice(0, 600));
+    // 규칙 뜻 분석: 동의 없이는 거절 → 계획 → 동의하면 한 번
+    fs.writeFileSync(mdE, '- 고치기 전에는 언제나 먼저 묻는다\n- 묻지 않고 알아서 정하고 진행한다\n');
+    await js('window.api.layout("refresh").then(load).then(() => go("docs"))');
+    const noL = await js('window.api.layout("run")');
+    await js('document.querySelector("#ly-plan").click()');
+    const shL = await wait('!document.querySelector("#ly-sheet").hidden', 60000), sentLy = await js('document.querySelector("#ly-text").textContent'), cN = calls().length;
+    await js('document.querySelector("#ly-yes").click()');
+    const doneL = await wait('document.querySelector("#ly-list").textContent.includes("가짜 까닭")', 60000), againL = await js('window.api.layout("run")');
+    ok('E29', '규칙 뜻 분석: 계획을 보지 않은 요청은 거절, 보낼 글이 그대로 보이고 홈 경로가 없으며, 동의하면 claude를 한 번 부르고 같은 동의로 다시 보내지 못함', noL.ok === false && !noL.busy && shL && sentLy.includes('묻지 않고 알아서') && !/\/Users\/\w/.test(sentLy) && cN === cL && doneL && calls().length === cL + 1 && againL.ok === false && !againL.busy, JSON.stringify([noL, shL, sentLy.slice(-200), cN - cL, calls().length - cL, againL, await js('document.querySelector("#dc-msg").textContent')]).slice(0, 700));
     fs.writeFileSync(mdE, mL);
     if (mdK === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdK);
     fs.rmSync(path.dirname(logK), { recursive: true, force: true });
@@ -2047,7 +2076,7 @@ async function selftest(outFile) {
     ok('E07', '작업 기록: claude를 부르지 않고 저장소에서 끝낸 일을 찾아 화면·보고 글·홈에 보이며, 저장 파일은 나만 읽고 홈 경로가 없음', refW.ok && calls().length === cW && txtW.split('|').length === 3 && txtW.split('|').slice(0, 2).every((x) => x.includes('시험용으로 끝낸 일')) && /끝낸 일 1건/.test(txtW) && (fs.statSync(WK_VIEW).mode & 0o777) === 0o600 && !fs.readFileSync(WK_VIEW, 'utf8').includes(homeRP), `${txtW} ${JSON.stringify(refW).slice(0, 300)}`);
     fs.rmSync(repoW, { recursive: true, force: true }); fs.rmSync(path.dirname(logW), { recursive: true, force: true });
     ok('E14', '규칙 줄도 보낼 글에 보이고 "규칙은 빼고 보내기"를 켜면 빠지며, 동의해 보낸 뒤 비슷한 규칙의 자리와 바꿀 말이 나오고 "이 규칙이 아님"으로 뗌', sentR.includes('견줄 규칙') && noR && sentE === sentR && /CLAUDE\.md \d+번째 줄/.test(likeE) && /골라 두지 않음\|Claude Code로 바꾸기/.test(likeE) && unE, likeE);
-    ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && calls().length === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
+    ok('E04', '사람이 규칙을 CLAUDE.md에 넣으면 다음에 모을 때 알아보고, claude는 더 부르지 않음', !!(((rf2.view || {}).groups || [])[0] || {}).added && c04 === cE + 1, JSON.stringify(((rf2.view || {}).groups || [])[0] || rf2).slice(0, 300));
     await js('document.querySelector(".side a[data-s=home]").click()');
     const priv = await js('document.querySelector("#h-privacy").textContent');
     ok('D25', '홈 안내: 밖으로 보내지 않음, 인터넷은 업데이트·의견 보내기와 동의한 내용 분석·실측 때만(앞뒤가 어긋나지 않음)', priv.includes('밖으로 보내지 않습니다') && priv.includes('동의할 때') && !priv.includes('누를 때만 인터넷을 씁니다'), priv);

@@ -18,6 +18,7 @@ import diagnose as D
 import docs as M
 import guard as U
 import habits as H
+import meaning as N
 import repeats as R
 
 FORMAT = 1
@@ -268,7 +269,7 @@ def same(p, rule):
     """전체 공통에서만 본다: 여러 저장소에 똑같은 규칙·skill·agent"""
     if p['dir']:
         return []
-    out = [item(rule, s['at'][0]['path'], [(None, s['text'])], s['more']) for s in p['same']]
+    out = [dict(item(rule, s['at'][0]['path'], [(None, s['text'])], s['more']), paths=[x['path'] for x in s['at']]) for s in p['same']]
     have = defaultdict(dict)
     for q in p['others']:
         for x in q['docs']:
@@ -277,7 +278,7 @@ def same(p, rule):
                 body = R.norm(re.sub(r'\A---\n.*?\n---', '', M.read(x['path']), flags=re.S))
                 if body:
                     have['skill ' + m.group(1) if m.group(1) else 'agent ' + m.group(2), body][q['name']] = x['path']
-    return out + [item(rule, sorted(at.values())[0], [(None, name)], ', '.join(sorted(at))) for (name, _), at in sorted(have.items()) if len(at) > 1]
+    return out + [dict(item(rule, sorted(at.values())[0], [(None, name)], ', '.join(sorted(at))), paths=sorted(at.values())) for (name, _), at in sorted(have.items()) if len(at) > 1]
 
 
 # ---------- 대화 기록에서: 되풀이한 절차와 역할
@@ -394,7 +395,20 @@ def habit_roles(p, rule):
     return out
 
 
-FIND = dict(habit_steps=habit_steps, habit_roles=habit_roles, missing=missing, command=command, state=state, history=history, no_guide=no_guide, open_agent=open_agent, steps=steps, one_folder=one_folder, same=same)
+def meaning(p, rule):
+    """Claude가 답한 것 가운데 지금도 원문에 있는 것. 여러 프로젝트에 걸치면 전체 공통에서, 아니면 그 프로젝트에서 말한다"""
+    out = []
+    for g in p['ai']:
+        where = {r['project'] for r in g['rows']} - {''}
+        if g['kind'] != rule['kind'] or (where.pop() if len(where) == 1 else '') != p.get('key', ''):
+            continue
+        names = sorted({p['names'][r['project']] for r in g['rows']})
+        x = item(rule, g['rows'][0]['path'], [(r['n'], r['text']) for r in g['rows']], ' · '.join(t for t in (', '.join(names) if len(names) > 1 else '', g['why']) if t))
+        out.append(dict(x, say=g['say'], paths=sorted({r['path'] for r in g['rows']}), lines=[dict(l, at=r['path']) for l, r in zip(x['lines'], g['rows'])]))
+    return out
+
+
+FIND = dict(meaning=meaning, habit_steps=habit_steps, habit_roles=habit_roles, missing=missing, command=command, state=state, history=history, no_guide=no_guide, open_agent=open_agent, steps=steps, one_folder=one_folder, same=same)
 
 
 # ---------- 지금 구조와 권하는 구조
@@ -475,14 +489,21 @@ def inside(p, items, parts):
     return out
 
 
-def view(config, store, skip, rules, now, home, again=False):
-    """again: 되풀이한 일은 지난번에 찾은 것을 쓴다(단추를 누를 때마다 대화 기록을 다시 읽지 않게)"""
+def gather(config, skip, home):
+    """(대화들, 프로젝트들, 모든 문서, 볼 문서, 규칙 줄)"""
     talks = list(R.talks_of(os.path.join(config, 'projects')))
     ps = projects(talks, home)
     docs = M.find_docs(config, [p['dir'] for p in ps] + [d for p in ps for d in p['dirs'] if d.startswith(p['dir'] + '/')])
     late = {f for _, _, fs in M.behind(docs) for f in fs}      # 새 커밋에서 바뀐 옛 문서는 받은 뒤에 본다
     docs = [x for x in docs if x['role'] != 'loose']
     seen = [x for x in docs if x['path'] not in late and x['path'] not in skip]
+    lines = N.pool(seen, lambda x: next((p['key'] for p in ps if x['dir'] and (x['dir'] == p['dir'] or x['dir'] in p['dirs'])), ''))
+    return talks, ps, docs, seen, lines
+
+
+def view(config, store, skip, rules, now, home, again=False):
+    """again: 되풀이한 일은 지난번에 찾은 것을 쓴다(단추를 누를 때마다 대화 기록을 다시 읽지 않게)"""
+    talks, ps, docs, seen, lines = gather(config, skip, home)
     bad, twice = M.judge(seen)
     end = D.parse_ts(now).timestamp()
     when = [(os.path.realpath(c), os.path.getmtime(f)) for f, c, said in talks if said]
@@ -515,6 +536,10 @@ def view(config, store, skip, rules, now, home, again=False):
             p['wide'] = wide
         habits(ps, H.works(os.path.join(config, 'projects'), max(r['span'] for r in habit), D.parse_ts(now), re.compile(next(r['run'] for r in habit if 'run' in r)), home), home)
         old = store['habits'] = dict(version=rules['version'], found={p['key']: [x for r in habit for x in FIND[r['find']](p, r)] for p in ps})
+    ai = store['ai'] or dict(at=None, groups=[], seen=[])
+    for p in [top, *ps]:
+        p['ai'], p['names'] = list(N.still(ai['groups'], lines)), {'': '전역', **{q['key']: q['name'] for q in ps}}
+    known = set(ai['seen'])
     picks, info = store['picks'], {}
     for r in rules['rules']:
         said = [v for k, v in picks.items() if k.split('|')[0] == r['id']]
@@ -535,7 +560,7 @@ def view(config, store, skip, rules, now, home, again=False):
         nxt = target(rows, got, p['rel'], {*p['files'], *(f for fs in p['art'].values() for f in fs)})
         out.append(dict({k: p[k] for k in ('key', 'name', 'dir', 'repo', 'dirs', 'talks', 'memory')}, items=got, now=rows, next=nxt, inside=inside(p, got, rules['parts'])))
     out.sort(key=lambda p: (-sum(x['sure'] != '참고' for x in p['items']), -len(p['items']), p['name']))
-    return dict(format=FORMAT, made=now, version=rules['version'], rules=info, projects=out, unseen=unseen(ps, home),
+    return dict(format=FORMAT, made=now, version=rules['version'], rules=info, projects=out, unseen=unseen(ps, home), ai=dict(at=ai['at'], lines=len(lines), new=sum(N.mark(x) not in known for x in lines)),
                 common=dict(items=find(top), rules=sum(x['role'] == 'global' for x in common), chars=sum(len(M.read(x['path'])) for x in common if x['role'] == 'global'),
                             skills=sum(x['path'].endswith('/SKILL.md') for x in common), agents=sum(x['role'] == 'agent' for x in common), hooks=hooks(os.path.join(config, 'settings.json'))))
 
@@ -544,7 +569,8 @@ def load(path):
     s = D.load_json(path)
     s = s if isinstance(s, dict) and s.get('format') == FORMAT and isinstance(s.get('picks'), dict) else {}
     h = s.get('habits')
-    return dict(format=FORMAT, picks={k: v for k, v in s.get('picks', {}).items() if v in PICKS}, habits=h if isinstance(h, dict) and isinstance(h.get('found'), dict) else None)
+    ai = s.get('ai')
+    return dict(format=FORMAT, ai=ai if isinstance(ai, dict) and isinstance(ai.get('groups'), list) and isinstance(ai.get('seen'), list) else None, picks={k: v for k, v in s.get('picks', {}).items() if v in PICKS}, habits=h if isinstance(h, dict) and isinstance(h.get('found'), dict) else None)
 
 
 def save(path, s):
@@ -561,17 +587,43 @@ def main(argv=None):
     ap.add_argument('--store', required=True, help='사람이 정한 것을 두는 파일')
     ap.add_argument('--docs', help='문서 관리의 저장 파일: 목록에서 뺀 문서를 여기서도 뺀다')
     ap.add_argument('--pick', nargs=2, metavar=('열쇠', '정한것'), help='take 담기 · keep 그대로 두기 · wrong 틀림 · none 되돌리기')
+    ap.add_argument('--plan-json', action='store_true', help='뜻 견주기에서 무엇을 보낼지만 보인다(보내지 않음)')
+    ap.add_argument('--run', action='store_true', help='뜻 견주기: 규칙 줄을 Claude에게 보낸다(사용량이 듦)')
+    ap.add_argument('--yes', action='store_true', help='--run에서 계획을 보고 동의함')
+    ap.add_argument('--expect', help='계획의 digest. 보낼 글이 다르면 보내지 않고 종료 코드 3')
+    ap.add_argument('--exclude', action='append', default=[], help='보내지 않을 프로젝트 이름')
     ap.add_argument('--until')
     ap.add_argument('--watch-stdin', action='store_true')
     a = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     if a.watch_stdin:
         D.watch_parent()
+    if a.run and not (a.yes and a.expect):
+        sys.exit('오류: 뜻 견주기는 계획(--plan-json)을 보고 --yes와 --expect를 함께 줄 때만 합니다')
     now = (D.parse_ts(a.until) if a.until else datetime.now(timezone.utc)).isoformat(timespec='seconds')
     with open(RULES_FILE, encoding='utf8') as fh:
         rules = json.load(fh)
     store, skip = load(a.store), set(M.load(a.docs)['skip'] if a.docs else ())
-    v = view(a.config, store, skip, rules, now, home, bool(a.pick))
+    if a.plan_json or a.run:
+        _, ps, _, _, lines = gather(a.config, skip, home)
+        rows, left = N.pick(lines, {p['key'] for p in ps if p['name'] in a.exclude})
+        text = N.prompt(rows)
+        if a.plan_json:
+            count, exe = Counter(x['project'] for x in lines), D.find_claude()
+            print(json.dumps(dict(n=len(rows), files=len({r['path'] for r in rows}), left=left, chars=len(text), est_tokens=len(text) + 4000 + 20000, digest=D.digest(text), text=text,
+                                  projects=[dict(name=p['name'], n=count[p['key']]) for p in ps if count[p['key']]], common=count[''], claude=exe, claude_error=None if exe else D.no_claude_msg()), ensure_ascii=False))
+            return
+        if D.digest(text) != a.expect:
+            sys.stderr.write('오류: 계획을 본 뒤 보낼 글이 바뀌어 보내지 않았습니다. 계획을 다시 보세요\n')
+            sys.exit(3)
+        if len(rows) < 2:
+            sys.exit('오류: 견줄 규칙이 없습니다')
+        try:
+            groups = N.read(D.review_runner(text) or '', rows)
+        except (RuntimeError, ValueError) as ex:
+            sys.exit('오류: %s' % ex)      # 저장하지 않으므로 다시 보낼 수 있다
+        store['ai'] = dict(at=now, groups=groups, seen=[N.mark(r) for r in rows])
+    v = view(a.config, store, skip, rules, now, home, bool(a.pick or a.run))
     if a.pick:
         key, what = a.pick
         if what not in (*PICKS, 'none') or key not in {x['key'] for g in [v['common'], *v['projects']] for x in g['items']}:
