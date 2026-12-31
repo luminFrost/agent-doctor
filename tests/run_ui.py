@@ -725,6 +725,17 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           ok('U228', '틀림은 의견에 담고(아직 보내지 않음), 되돌리면 의견에서도 뺌', JSON.stringify(marks) === JSON.stringify([['layout:state|1', 'advice'], ['layout:state|1', null]]) && /아직 보내지 않았습니다/.test(m1) && !/정한 것/.test(box().textContent), [marks, m1]);
           sentD.length = 0; at0('bare').querySelector('[data-ly=take]').click(); await tick(20); at0('bare').querySelector('[data-lg=tidy]').click(); await tick(20); const a2 = tx('#cl-text'), at = tx('#cl-at'); clClose();
           ok('U229', '지침이 없는 프로젝트: 사본 없이 그 폴더에서 열고, 코드로 알 수 있는 것은 적지 않게 함', !sentD.length && at.includes('/h/w/bare') && /확인 명령/.test(a2) && /코드를 보면 알 수 있는 것은 적지 마/.test(a2), [sentD, at, a2]);
+          { const lvR = lv, hs = I('repeat-steps|1', '/h/w/web', '권장', [{ n: null, text: 'a.py → <i>b.sh</i> → git push' }], { note: '대화 기록에서 5일 동안 8번', go: { p: '.claude/skills/', what: 'skill' } }), hr = I('repeat-role|1', '/h/w/web', '권장', [{ n: null, text: '화면 후기 A, 화면 후기 B' }], { note: '화면 후기: 시킨 일 3번에서 6번 부름', go: { p: '.claude/agents/', what: 'agent' } });
+            const IN = [{ path: '/h/w/web/CLAUDE.md', rows: [{ name: '정본 문서', now: '3~4', to: '그대로' }, { name: '지킬 규칙', now: '11, 13', to: '한곳에 모으기' }, { name: '자주 틀리는 것', now: '', to: '비워 둠' }] }];
+            lv = { ...lv, rules: { ...lv.rules, 'repeat-steps': RL('같은 절차를 되풀이함', 'skill로 만들기', '권장'), 'repeat-role': RL('같은 역할을 매번 새로 설명함', 'agent로 만들기', '권장') }, projects: [PJ('web', [hs, hr], { inside: IN }), PJ('two', [{ ...st, key: 'state|7', path: '/h/w/two/CLAUDE.md' }], { inside: [{ path: '/h/w/two/CLAUDE.md', rows: IN[0].rows }] })] }; await load(); go('docs');
+            const bx = box().textContent;
+            ok('U235', '되풀이한 절차와 역할: 며칠에 몇 번인지, 무엇을 했는지 보이고 태그는 글자로', /5일 동안 8번/.test(bx) && /<i>b\.sh<\/i>/.test(bx) && /3번에서 6번/.test(bx) && !/번째 줄 · a\.py/.test(bx), bx.slice(0, 700));
+            ok('U236', '문서 안 구조: 문서마다 네 칸의 지금 자리와 권하는 모습. 빈 칸은 없음', /문서 안 구조/.test(bx) && /3~4번째 줄/.test(bx) && /11, 13번째 줄/.test(bx) && /자주 틀리는 것없음비워 둠/.test(bx.replace(/\s*\n\s*/g, '')), bx.slice(-500));
+            sentD.length = 0; await hit(0, 'take'); await press('#ly-list .ly [data-lg=tidy]'); const a3 = tx('#cl-text'); clClose(); await hit(1, 'take'); await press('#ly-list .ly [data-lg=tidy]'); const a4 = tx('#cl-text'); clClose();
+            ok('U237', 'skill을 맡길 때: 문서 사본 없이 열고, 차례를 그대로 적어 주며, 되돌리기 어려운 단계는 먼저 묻게 함. agent는 담았을 때만 말함', !sentD.length && /a\.py → <i>b\.sh/.test(a3) && /되돌리기 어려운 단계/.test(a3) && /이미 있는 skill/.test(a3) && !/공통/.test(a3) && /공통/.test(a4) && /화면 후기 A/.test(a4), [sentD, a3, a4]);
+            at0('two').querySelector('[data-ly=take]').click(); await tick(20); at0('two').querySelector('[data-lg=tidy]').click(); await tick(20); const a5 = tx('#cl-text'); clClose();
+            ok('U238', '섞인 문서를 맡길 때 남는 글의 차례를 말하고 새 글을 지어내지 말라고 함. 문서가 없는 제안에는 말하지 않음', /정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 차례로/.test(a5) && /지어내지 마/.test(a5) && !/차례로 모아/.test(a4) && JSON.stringify(sentD) === JSON.stringify([['snap', '/h/w/two/CLAUDE.md']]), [a5, sentD]);
+            lv = lvR; await load(); go('docs'); }
           dv = { ...dv, docs: [G] }; kv2 = { ...kv2, rules: [], tidy: [] }; await load(); const ht = lyTask();
           ok('U230', '홈에서 권하고, 모두 정하면 사라짐', ht && /web/.test(ht.t) && homeTasks().some((x) => x.k === ht.k), ht);
           lv = { ...lv, projects: [PJ('calm', [])] }; await load(); go('docs');

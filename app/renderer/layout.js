@@ -14,6 +14,9 @@ function lyTree(rows, next) {
   const mark = { out: '<span class="ly-out">→ 옮기거나 고치기</span>', new: '<span class="tagk good">새로</span>', mod: '<span class="tagk use">고침</span>' };
   return `<div><b>${next ? '권하는 구조' : '지금'}</b><ul class="ly-tree">${rows.map((r) => `<li><code>${esc(r.p)}</code> <span class="muted small">${esc(r.what)}</span> ${mark[r.mark] || ''}</li>`).join('')}</ul></div>`;
 }
+function lyInside(p) {      // 문서 하나를 어떤 차례로 쓸지. 있는 줄을 네 칸에 나눈 것
+  return (p.inside || []).map((d) => `<details><summary>문서 안 구조: ${esc(lyDoc(p, d))}</summary><table class="dct"><thead><tr><th>칸</th><th>지금</th><th>권하는 모습</th></tr></thead><tbody>${d.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.now ? `${esc(r.now)}번째 줄` : '없음'}</td><td>${esc(r.to)}</td></tr>`).join('')}</tbody></table></details>`).join('');
+}
 function lyRow(p, x) {
   const r = LY.rules[x.rule];
   const line = (l) => `<div class="muted small">${l.n ? `${nf(l.n)}번째 줄 · ` : ''}${esc(l.text)}</div>`;
@@ -29,7 +32,7 @@ function lyCard(p) {
     + (p.dir ? `<p class="muted small">${esc(tilde(p.dir))} · ${p.talks ? `대화 ${nf(p.talks)}개` : '대화 없음'}${p.dirs.length > 1 ? ` · 폴더 ${nf(p.dirs.length)}개를 한 프로젝트로 봄` : ''}${p.memory ? ` · 메모리 ${nf(p.memory)}개` : ''}</p>`
       : `<p>전역 규칙 ${nf(p.rules)}개(${nf(p.chars)}자) · 전역 skill ${nf(p.skills)}개 · 전역 agent ${nf(p.agents)}개${p.hooks ? ` · 전역 훅 ${nf(p.hooks)}개` : ''}</p>`)
     + (p.next.length ? `<div class="ly-two">${lyTree(p.now)}${lyTree(p.next, true)}</div>` : p.now.length ? `<details><summary>지금 구조 보기</summary>${lyTree(p.now)}</details>` : '')
-    + (live.length ? table(live) : '') + (info.length ? `<details><summary>참고 ${nf(info.length)}개</summary>${table(info)}</details>` : '')
+    + lyInside(p) + (live.length ? table(live) : '') + (info.length ? `<details><summary>참고 ${nf(info.length)}개</summary>${table(info)}</details>` : '')
     + (live.length || took.length ? `<div class="row"><button class="btn" data-lg="tidy"${took.length ? '' : ' disabled'}>Claude Code로 정리</button><span class="muted small">${took.length ? `담은 것 ${nf(took.length)}개만 맡깁니다` : '맡길 것을 먼저 담으세요'}</span></div>` : '')
     + (done.length ? `<details><summary>정한 것 ${nf(done.length)}개</summary>${done.map((x) => `<p class="row" data-k="${esc(x.key)}"><span>${esc(LY.rules[x.rule].name)} <span class="muted small">${LY_PICK[x.pick]}</span></span><button class="btn g" data-ly="none">되돌리기</button></p>`).join('')}</details>` : '')
     + '</article>';
@@ -43,23 +46,26 @@ function renderLayout() {
 }
 
 function lyAsk(p, xs) {
-  const bare = xs.some((x) => x.rule === 'no-guide');
+  const has = (id) => xs.some((x) => x.rule === id), mixed = (p.inside || []).filter((d) => xs.some((x) => x.path === d.path));
   const list = xs.map((x) => {
     const r = LY.rules[x.rule], ns = x.lines.filter((l) => l.n).map((l) => l.n);
-    const gone = x.rule === 'missing-ref' || x.sure === '확실' ? ` (${[...new Set(x.lines.map((l) => l.text))].join(', ')})` : '';
+    const gone = x.rule === 'missing-ref' || x.sure === '확실' || x.rule.startsWith('repeat-') ? ` (${[...new Set(x.lines.map((l) => l.text))].join(', ')})` : '';
     return `- ${r.name}: ${x.path}${ns.length ? ` ${ns.join(', ')}번째 줄` : ''}${gone}\n  제안: ${r.to}${x.go && x.go.p !== lyDoc(p, x) ? ` → ${x.go.p}` : ''}${x.note ? `\n  앱이 본 것: ${x.note}` : ''}`;
   }).join('\n');
   return `${p.dir || '전역 설정(~/.claude)'}의 문서 구조를 정리하려고 해. 아래에서 고른 것만 해 줘.\n\n`
     + '1. 먼저 항목마다 원문을 읽고 제안이 맞는지 판정해서 표로 보여 줘(내용, 판정, 까닭, 갈 곳). 앱이 틀렸을 수 있어. 아직 고치지 마.\n'
     + '2. 내가 확인하면 그대로 해 줘. 같은 역할의 문서가 이미 있으면 새로 만들지 말고 그 문서에 넣어. 한 줄에 규칙과 지난 일이 섞였으면 규칙은 남겨.\n'
     + '3. 고르지 않은 것은 건드리지 마. 옮긴 문서는 CLAUDE.md에서 한 줄로 가리켜 줘.\n4. 끝나면 옮긴 것과 지운 것을 알려 줘.\n'
-    + (bare ? '\nCLAUDE.md를 새로 만들 때는 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 네 가지만 짧게 적어. 코드를 보면 알 수 있는 것은 적지 마. 모르는 것은 지어내지 말고 나에게 물어봐.\n' : '')
+    + (has('repeat-steps') ? '\nskill을 만들 때는 이미 있는 skill과 문서에 같은 차례가 있는지 먼저 봐. 언제 쓰는지, 단계의 차례, 실패하면 어디서 멈추는지만 짧게 적고, 다른 문서에 있는 글은 옮겨 적지 말고 가리켜. 올리기, 병합, 내보내기처럼 되돌리기 어려운 단계는 먼저 묻게 하고, 사람이 부를 때만 돌게 할지 나에게 물어봐.\n' : '')
+    + (has('repeat-role') ? '\nagent를 만들 때는 지난 대화 기록에서 그 이름으로 시킨 글을 찾아 공통인 것만 agent에 적고, 부를 때마다 달라지는 것은 부르는 말로 넘겨. 하는 일에 필요한 도구만 줘.\n' : '')
+    + (mixed.length ? `\n${mixed.map((d) => lyDoc(p, d)).join(', ')}에 남는 글은 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 차례로 모아 줘. 있는 글만 옮기고 새 글은 지어내지 마. 넣을 것이 없는 칸은 만들지 마.\n` : '')
+    + (has('no-guide') ? '\nCLAUDE.md를 새로 만들 때는 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 네 가지만 짧게 적어. 코드를 보면 알 수 있는 것은 적지 마. 모르는 것은 지어내지 말고 나에게 물어봐.\n' : '')
     + `\n고른 것:\n${list}`;
 }
 async function lyTidy(p) {
   const xs = p.items.filter((x) => x.pick === 'take' && x.rule in LY.rules);
   if (!xs.length) return;
-  const doc = xs.find((x) => x.rule !== 'no-guide');
+  const doc = xs.find((x) => x.path !== p.dir);      // 새로 만들기만 하면 남길 사본이 없다
   if (doc) { const r = await dcCall('snap', doc.path); if (!r.ok) { dcSay(kpFail(r)); return; } }      // 같은 저장소의 문서를 함께 남긴다
   await clOpen({ text: lyAsk(p, xs), cwd: p.dir || S.home, went: () => { lySent = { key: p.key, was: lyMark(p) }; } });
 }
