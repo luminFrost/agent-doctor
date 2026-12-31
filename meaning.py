@@ -14,8 +14,8 @@ KINDS = ('same', 'clash')
 
 
 def pool(docs, name):
-    """규칙 줄 [dict(path, n, text, project)]. project: 적용되는 프로젝트의 열쇠, 전역이면 ''. name: 문서 → 프로젝트 열쇠"""
-    return [dict(path=x['path'], n=n, text=t, project=name(x)) for x in docs if x['role'] in M.RULES for n, t in R.rule_lines(x['path'], LINE)]
+    """규칙 줄 [dict(path, n, text, project, always)]. project: 적용되는 프로젝트의 열쇠, 전역이면 ''. always: 대화마다 읽나(paths가 있으면 필요할 때만). name: 문서 → 프로젝트 열쇠"""
+    return [dict(path=x['path'], n=n, text=t, project=name(x), always=x['role'] != 'task') for x in docs if x['role'] in M.RULES for n, t in R.rule_lines(x['path'], LINE)]
 
 
 def pick(lines, exclude=()):
@@ -51,6 +51,14 @@ def fits(kind, rows):
     if kind == 'same':
         return len({r['path'] for r in rows}) > 1
     return len(rows) == 2 and (rows[0]['project'] == rows[1]['project'] or '' in (rows[0]['project'], rows[1]['project']))
+
+
+def weight(rows, enough):
+    """같은 뜻의 묶음을 고칠 만한가 → 참고로 둘 까닭, 권할 것이면 ''. 한 대화에서 함께 읽히는 문서 두 곳이나, 프로젝트 enough곳 이상이면 권한다"""
+    where = {r['project'] for r in rows} - {''}
+    if len(where) >= enough or any(len({r['path'] for r in rows if r['always'] and r['project'] in ('', p)}) > 1 for p in where or {''}):
+        return ''
+    return '두 프로젝트에만 있어 옮겨도 얻는 것이 적음' if len(where) > 1 else '필요할 때만 읽는 문서가 있어 일부러 두 번 적었을 수 있음'
 
 
 def words(t, by, limit):
