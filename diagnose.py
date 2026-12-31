@@ -1080,7 +1080,8 @@ def review_runner(prompt):
     if not exe:
         raise RuntimeError(no_claude_msg())
     cwd = tempfile.mkdtemp(prefix='ad-review-')
-    cmd = [exe, '-p', '--output-format', 'json', '--no-session-persistence', '--settings', json.dumps({'disableAllHooks': True})]
+    # MCP는 잇지 않는다: 글만 보내고 받는 데 쓸 일이 없고, 이으면 MCP가 켜는 앱의 창이 열린다
+    cmd = [exe, '-p', '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--settings', json.dumps({'disableAllHooks': True})]
     try:
         p = subprocess.run(cmd, input=prompt, cwd=cwd, capture_output=True, text=True, timeout=900, env=safe_env())
         if p.returncode != 0:
