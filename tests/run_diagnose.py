@@ -387,6 +387,14 @@ def main():
     stj = json.loads(seen['cmd'][seen['cmd'].index('--settings') + 1])
     cases.append(('M05', '실측 실행: hook 모두 끔·기록 안 남김·감싸는 앱 변수 없음·임시 폴더 지움', stj.get('disableAllHooks') is True and stj['enabledPlugins'] == {'plain@mkt': False}
                   and '--no-session-persistence' in seen['cmd'] and 'ORCA_PANE_KEY' not in seen['env'] and not os.path.exists(seen['cwd']) and D.first_usage(out) == 5000))
+    # 글만 보내고 답을 받는 실행은 MCP를 잇지 않는다(이으면 MCP가 켜는 앱의 창이 열린다). 실측은 MCP가 쓰는 양까지 재야 하므로 그대로 잇는다
+    mcmd = seen['cmd']
+    D.subprocess.run, D.shutil.which = spy, (lambda n: '/usr/bin/claude')
+    try:
+        D.review_runner('글')
+    finally:
+        D.subprocess.run, D.shutil.which = real_run, real_which
+    cases.append(('M05b', 'AI 리뷰·분석 실행은 MCP를 하나도 잇지 않고, 실측 실행은 평소처럼 이음', '--strict-mcp-config' in seen['cmd'] and '--mcp-config' not in seen['cmd'] and '--strict-mcp-config' not in mcmd))
     called = []
     D.shutil.which, D.subprocess.run = (lambda n: None), (lambda *a, **k: called.append(a))
     os.environ['AD_CLAUDE'] = os.path.join(root, 'no-claude')   # 이 PC의 ~/.local/bin/claude를 찾지 않게
