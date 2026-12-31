@@ -163,7 +163,7 @@ function openRow(id) { setFilter('all'); go('result'); showDetail(id); const el 
 async function openFile(p) { const x = await window.api.openPath(p); if (!x.ok) $('#dg-msg').textContent = '파일을 열지 못했습니다: ' + (x.error || ''); }
 const SN_MAX = 4;
 const FIX_MAX = 3;   // 고친 것은 홈에 셋까지 이름으로
-const STOP_NAME = { measure: '실측', review: '내용 분석', repeats: '반복 요청 분석' };
+const STOP_NAME = { measure: '실측', review: '내용 분석', repeats: '반복 요청 분석', layout: '규칙 뜻 분석' };
 const localIso = (z) => { const d = new Date(z); return Number.isNaN(+d) ? '' : new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const snText = (x) => ({ on: `${x.name} 플러그인을 켬`, off: `${x.name} 플러그인을 끔`, new: `새로 생김: ${x.name}`, gone: `없어짐: ${x.name}`, edit: `내용이 바뀜: ${x.name}`, hooks: `훅이 바뀜: ${x.name}`, plug: `프로젝트의 켠 플러그인이 바뀜: ${x.name}` }[x.t] || x.name);
 // 열 때 읽는 양: 검사 기록의 추이와 같은 최근 값으로, 어느 때의 값인지와 처음 값을 함께. 추이가 없으면 진단서의 값
@@ -755,14 +755,15 @@ window.api.onProgress((p) => {
 });
 
 // 검사·진단은 한 번에 하나: 도는 동안 아래 단추를 모두 여기서만 잠그고 푼다(사람 결정 2026-12-24)
-const LOCK_BTNS = ['#h-stop-b', '#sz-tidy', '#ck-scan', '#wk-again', '#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes'];
+const LOCK_BTNS = ['#h-stop-b', '#sz-tidy', '#ck-scan', '#wk-again', '#scan-btn', '#rescan', '#scan-start', '#dg-make', '#dg-remake', '#dg-m-plan', '#dg-r-plan', '#dg-yes', '#h-share', '#rp-plan', '#rp-yes', '#ly-plan', '#ly-yes'];
 let locked = false;
 let planOk = false;  // 지금 보이는 계획을 실행할 수 있나
 function drawLock() {
   $('#cancel-btn').disabled = !locked;   // 멈추기는 검사나 진단서 만들기가 도는 동안만
-  LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#dg-remake' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk) || (b === '#rp-yes' && !rpOk); });
+  LOCK_BTNS.forEach((b) => { $(b).disabled = locked || ((b === '#scan-btn' || b === '#dg-remake' || b === '#dg-make') && !(S && S.python)) || (b === '#dg-yes' && !planOk) || (b === '#rp-yes' && !rpOk) || (b === '#ly-yes' && !lyOkRun); });
   $$('#h-one [data-lock]').forEach((b) => { b.disabled = locked || !(S && S.python); });
   $('#rp-cancel').hidden = !rpBusy;
+  $('#ly-cancel').hidden = !lyRunning;
 }
 function lockBtns(on) { locked = on; drawLock(); }
 async function scan() {
@@ -827,7 +828,7 @@ async function scanSteps() {
 }
 $('#scan-btn').onclick = scan;
 $('#h-stop-x').onclick = async () => { SP = await window.api.stopped('close').catch(() => SP); renderHome(); };
-$('#h-stop-b').onclick = async () => { const k = SP && SP.kind; $('#h-stop-x').click(); if (k === 'repeats') { go('repeats'); rpPlan(); } else if (k) diagPlan(k); };   // 계획만 보인다. 보내는 것은 동의한 뒤
+$('#h-stop-b').onclick = async () => { const k = SP && SP.kind; $('#h-stop-x').click(); if (k === 'repeats') { go('repeats'); rpPlan(); } else if (k === 'layout') { go('docs'); lyPlan(); } else if (k) diagPlan(k); };   // 계획만 보인다. 보내는 것은 동의한 뒤
 // 저장 공간
 const mb = (n) => (n >= 1e6 ? `${nf(Math.round(n / 1e6))}MB` : '1MB 미만');
 async function renderStorage(op) {
@@ -1000,7 +1001,7 @@ function renderClaude(c) {
 $('#claude-pick').onclick = async () => renderClaude(await window.api.claudePick());
 $('#claude-auto').onclick = async () => renderClaude(await window.api.claudeAuto());
 $$('.side a[data-s=settings]').forEach((a) => a.addEventListener('click', async () => renderClaude(await window.api.claudeInfo())));
-function closePlan() { $('#dg-plan').hidden = true; $('#rp-sheet').hidden = true; planOk = false; rpOk = false; drawLock(); window.api.diagPlanClear(); }
+function closePlan() { $('#dg-plan').hidden = true; $('#rp-sheet').hidden = true; $('#ly-sheet').hidden = true; planOk = false; rpOk = false; lyOkRun = false; drawLock(); window.api.diagPlanClear(); }
 $('#dg-no').onclick = closePlan;
 
 // ---------- 잃은 시간: 원인마다 아낄 수 있는 시간과 줄이는 법 → 바꾼 뒤 앞뒤 견주기
@@ -1254,6 +1255,7 @@ $('#wk-copy').onclick = async () => { const ok = await window.api.copy($('#wk-te
 // ---------- 다시 말한 것: 되풀이한 지적 → 규칙 한 줄 → 넣은 뒤 지켜지는지
 let rpOk = false;      // 지금 보이는 계획으로 보낼 수 있나
 let rpBusy = false;
+let lyExclude = keepNames('lyExclude');    // 규칙 뜻 분석에서 뺀 프로젝트(layout.js가 쓴다)
 let rpExclude = keepNames('rpExclude');    // 사람이 뺀 프로젝트: 창을 닫거나 앱을 다시 열어도 뺀 채(모르고 보내지 않게)
 let rpNoRules = keepGet('rpNoRules', false) === true;   // 규칙은 빼고 보내기: 이것도 다음에 열어도 그대로
 const rpShown = () => (RP ? RP.groups.filter((g) => !g.hidden) : []);

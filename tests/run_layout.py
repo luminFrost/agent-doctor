@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 import habits as H
+import meaning as N
 import layout as L
 RULES = json.load(open(os.path.join(ROOT, 'layout_rules.json'), encoding='utf8'))
 CASES = json.load(open(os.path.join(HERE, 'layout_cases.json'), encoding='utf8'))
@@ -37,6 +38,24 @@ def put(p, t):
 
 def git(d, *a):
     subprocess.run(['git', '-C', d, *a], check=True, capture_output=True, env=ENV)
+
+
+FAKE = '''#!/usr/bin/env python3
+import json, os, sys
+d = os.path.dirname(os.path.abspath(__file__))
+t = sys.stdin.read()
+open(d + '/calls.txt', 'a').write('1\\n')
+a = json.load(open(d + '/answer.json'))
+if a == 'fail':
+    sys.stderr.write('Not logged in\\n'); sys.exit(1)
+if isinstance(a, dict):      # 글의 앞부분 → 그 줄의 번호. 뒤에 *를 붙이면 둘째 것
+    rows = [json.loads(l) for l in t.split('\\n규칙:\\n', 1)[1].splitlines()]
+    def num(x):
+        hit = [r['id'] for r in rows if r['text'].startswith(x.rstrip('*'))]
+        return hit[x.endswith('*')] if len(hit) > x.endswith('*') else x
+    a = json.dumps({k: [dict(g, ids=[num(i) for i in g['ids']]) if isinstance(g, dict) and isinstance(g['ids'], list) else g for g in v] if isinstance(v, list) else v for k, v in a.items()}, ensure_ascii=False)
+print(json.dumps(dict(result='답입니다 ' + a)))
+'''
 
 
 class PC:
@@ -77,8 +96,20 @@ class PC:
             put(f, ''.join(json.dumps(r) + '\n' for r in rows))
             os.utime(f, (datetime.datetime.fromisoformat(NOW.replace('Z', '+00:00')).timestamp() - 5 * 86400,) * 2)
 
+    def ask(self, answer, *a):
+        """계획을 보고 동의한 뒤 가짜 claude에 한 번 보낸다"""
+        put(self.root + '/bin/answer.json', json.dumps(answer, ensure_ascii=False))
+        put(self.root + '/bin/claude', FAKE)
+        os.chmod(self.root + '/bin/claude', 0o755)
+        plan = self.run('--plan-json', *a)
+        return plan if isinstance(plan, str) else self.run('--run', '--yes', '--expect', plan['digest'], *a)
+
+    def calls(self):
+        f = self.root + '/bin/calls.txt'
+        return len(open(f).read().split()) if os.path.exists(f) else 0
+
     def run(self, *a):
-        p = subprocess.run([sys.executable, '-B', ROOT + '/layout.py', '--config', self.cfg, '--store', self.root + '/layout.json', '--docs', self.root + '/docs.json', '--until', NOW, *a], capture_output=True, text=True, env=dict(ENV, HOME=self.root + '/me'))
+        p = subprocess.run([sys.executable, '-B', ROOT + '/layout.py', '--config', self.cfg, '--store', self.root + '/layout.json', '--docs', self.root + '/docs.json', '--until', NOW, *a], capture_output=True, text=True, env=dict(ENV, HOME=self.root + '/me', AD_CLAUDE=self.root + '/bin/claude'))
         return json.loads(p.stdout) if p.returncode == 0 else p.stderr
 
     def done(self):
@@ -105,7 +136,7 @@ def table():
         for w in c.get('works', ()):
             pc.work(w['day'], pc.w + '/' + w['p'], w.get('cmds', ()), w.get('calls', ()), sdk=w.get('sdk', False), kind=w.get('kind', 'general-purpose'))
         try:
-            v = pc.run()
+            v = pc.ask(c['answer']) if 'answer' in c else pc.run()
             got = [x['sure'] for x in items(v, c['rule'])] if isinstance(v, dict) else [v]
         finally:
             pc.done()
@@ -291,6 +322,42 @@ def whole():
     n = proj(q.run(), 'shop')['next']
     q.done()
     ok('L33', '새 문서 하나로 여러 제안이 가도 새로 만드는 것으로 표시', [x['mark'] for x in n if x['p'] == 'docs/STATUS.md'] == ['new'], n)
+    pc = PC({**{k: v for k, v in next(c for c in CASES if c['rule'] == 'same-meaning')['files'].items()}, '~/CLAUDE.md': '- 메일은 a.kim@example.com 으로만 보낸다\n- 답은 짧게 쓴다 언제나 그렇게\n', 'web/CLAUDE.md': '- 시험은 만들기 전에 적어 둔다 언제나\n'})
+    p = pc.run('--plan-json')
+    ok('L34', '계획: 보낼 줄 수와 글 그대로. 프로젝트 이름, 경로, 메일은 없고 claude를 부르지 않음', p['n'] == 7 and p['files'] == 4 and not re.search(r'shop|api|web|a\.kim|%s' % re.escape(pc.root), p['text']) and '"where": "모든 프로젝트"' in p['text'] and {x['name']: x['n'] for x in p['projects']} == {'shop': 2, 'api': 2, 'web': 1} and p['common'] == 2 and pc.calls() == 0, p)
+    no = pc.run('--run', '--yes', '--expect', p['digest'])
+    pc.ask('fail')      # 이제 claude가 있음
+    n0 = pc.calls()
+    e = [pc.run('--run'), pc.run('--run', '--yes'), pc.run('--run', '--yes', '--expect', 'x')]
+    ans = dict(same=[dict(ids=['시험을 먼저 쓰고', '실패하는 시험부터'], say='시험을 먼저 쓴다', why='같은 말'), dict(ids=['시험을 먼저 쓰고', '시험은 만들기'], say='x', why='이미 든 줄'), '이상한 값', dict(ids='글')], clash=3)
+    ok('L35', '동의 없이는, 계획과 다르면, claude가 없으면 보내지 않음', n0 == 1 and 'claude 파일이 없습니다' in no and 'claude 파일이 없습니다' in p['claude_error'] and '계획(--plan-json)' in e[0] and '계획(--plan-json)' in e[1] and '바뀌어 보내지' in e[2] and pc.calls() == n0 and p['claude'] is None, [no, e, p.get('claude_error')])
+    ok('L36', '실패하거나 못 읽는 답이면 까닭을 말하고 본 것으로 치지 않음', 'Not logged in' in str(pc.ask('fail')) and '읽지 못' in str(pc.ask('글뿐')) and pc.run()['ai']['at'] is None and pc.run()['ai']['new'] == 7)
+    n = pc.calls()
+    v = pc.ask(ans)
+    x = items(v, 'same-meaning')
+    ok('L37', '한 번만 보내고, 뜻이 같은 줄은 어느 문서 몇 번째 줄인지와 합친 글을 함께 전체 공통에. 한 줄은 한 묶음에만', pc.calls() == n + 1 and len(x) == 1 and v['common']['items'] == x and [(l['at'], l['n']) for l in x[0]['lines']] == [(pc.w + '/api/CLAUDE.md', 1), (pc.w + '/shop/CLAUDE.md', 1)] and x[0]['paths'] == [pc.w + '/api/CLAUDE.md', pc.w + '/shop/CLAUDE.md'] and x[0]['say'] == '시험을 먼저 쓴다' and 'api, shop' in x[0]['note'] and v['ai']['new'] == 0 and v['ai']['at'], [x, v['ai']])
+    put(pc.w + '/shop/CLAUDE.md', '# shop\n\n- 새로 더한 규칙은 이것이다\n- 시험을 먼저 쓰고 일부러 깨뜨려 본다\n- 색은 토큰만 쓴다 언제나\n')
+    v = pc.run('--pick', x[0]['key'], 'take')
+    y = items(v, 'same-meaning')
+    ok('L38', '다시 묻지 않고 지난 답을 씀: 줄이 옮겨 가면 따라가고, 새 규칙이 몇 줄인지 말함', len(y) == 1 and y[0]['pick'] == 'take' and [l['n'] for l in y[0]['lines']] == [1, 4] and v['ai']['new'] == 1 and pc.calls() == n + 1, [y, v['ai']])
+    put(pc.w + '/shop/CLAUDE.md', '- 시험은 나중에 써도 된다 이제는\n')
+    ok('L39', '원문이 바뀌어 한 줄만 남으면 사라짐', not items(pc.run(), 'same-meaning'))
+    p = pc.run('--plan-json', '--exclude', 'shop')
+    ok('L40', '뺀 프로젝트의 규칙은 보내지 않음', p['n'] == 5 and '나중에' not in p['text'] and {x['name'] for x in p['projects']} == {'shop', 'api', 'web'}, p)
+    pc.ask(dict(same=[]), '--exclude', 'shop')
+    big = [dict(path='/a', n=i, text='가' * 400, project='p' if i % 2 else '') for i in range(400)]
+    got, left = N.pick(big)
+    ok('L42', '너무 많으면 전역부터 상한까지만 보내고 몇 줄을 못 보내는지 말함', 100 < len(got) < 200 and len(got) + left == 400 and all(x['project'] == '' for x in got) and len(N.prompt(got)) < 80000, [len(got), left])
+    two = PC({'shop/CLAUDE.md': '- 시험을 먼저 쓰고 일부러 깨뜨려 본다\n- 배포는 금요일에 하지 않고 월요일에 한다\n', 'shop/.claude/rules/a.md': '- 실패하는 시험부터 만들고 고친 줄을 되돌려 확인한다\n', 'api/CLAUDE.md': '- 배포는 금요일에 하지 않고 월요일에 한다\n'})
+    v = two.ask(dict(same=[dict(ids=['시험을 먼저 쓰고', '실패하는 시험부터'], say='x', why='y')]))
+    both = [x for x in v['common']['items'] if x['rule'] == 'same-in-projects']
+    ok('L43', '한 프로젝트 안의 것은 그 프로젝트에서 말함. 여러 프로젝트에 똑같은 것은 문서를 모두 앎(사본을 남기려고)', [x['rule'] for x in proj(v, 'shop')['items']] == ['same-meaning'] and len(both) == 1 and sorted(both[0]['paths']) == [two.w + '/api/CLAUDE.md', two.w + '/shop/CLAUDE.md'], [both, v['projects']])
+    two.done()
+    rows = [dict(id='r%d' % i, path='/%d' % i, n=1, text=t, project='') for i, t in ((1, '시험을 먼저 쓰고 일부러 깨뜨려 본다'), (12, '실패하는 시험부터 만든다'))]
+    g = N.read(json.dumps(dict(same=[dict(ids=['r1', 'r12'], say='r1과 같다', why='r12의 만들기는 남긴다. r99, bar1, r1x는 그대로')])), rows)[0]
+    ok('L44', '답 속의 줄 번호는 사람이 알아볼 규칙 글로 바꿈. 보내지 않은 번호와 다른 낱말은 그대로', g['say'] == '“시험을 먼저 쓰고 일부러…”과 같다' and g['why'] == '“실패하는 시험부터 만든다”의 만들기는 남긴다. r99, bar1, r1x는 그대로', g)
+    ok('L41', '뺀 규칙은 아직 보지 않은 것으로 셈', pc.run()['ai']['new'] == 1, pc.run()['ai'])
+    pc.done()
     ok('L19', '임시 폴더와 집 폴더는 프로젝트가 아님', not L.is_project('/private/tmp/x', '/Users') and not L.is_project('/a/me', '/a/me') and L.is_project('/a/me/w', '/a/me'))
 
 

@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "rules": [
   {"id": "missing-ref", "name": "없는 파일을 가리킴", "how": "algo", "find": "missing", "sure": "확실", "to": "줄을 지우거나 새 위치로 고치기", "why": "Claude가 그대로 따라 하다 실패합니다.", "source": {"url": "https://code.claude.com/docs/en/memory", "seen": "2026-12-30"}},
   {"id": "missing-cmd", "name": "없는 명령을 돌리라고 함", "how": "algo", "find": "command", "sure": "확실", "to": "줄을 지우거나 지금 명령으로 고치기", "why": "Claude가 그대로 따라 하다 실패합니다.", "source": {"url": "https://code.claude.com/docs/en/memory", "seen": "2026-12-30"}},
@@ -11,7 +11,9 @@
   {"id": "steps-in-rule", "name": "절차가 규칙 문서에 있음", "how": "algo", "find": "steps", "least": 4, "commands": 2, "sure": "권장", "to": "skill로 옮기기", "why": "그 일을 할 때만 필요한 글이 모든 대화에 실립니다.", "source": {"url": "https://code.claude.com/docs/en/skills", "seen": "2026-12-30"}},
   {"id": "one-folder", "name": "한 폴더 이야기만 모인 묶음", "how": "algo", "find": "one_folder", "least": 3, "sure": "참고", "to": ".claude/rules의 paths 규칙으로 옮기기", "why": "그 폴더를 만질 때만 읽게 할 수 있습니다.", "source": {"url": "https://code.claude.com/docs/en/memory", "seen": "2026-12-30"}},
   {"id": "repeat-steps", "name": "같은 절차를 되풀이함", "how": "algo", "find": "habit_steps", "least": 4, "own": 2, "times": 5, "days": 3, "span": 90, "run": "(?:npm|pnpm|yarn|bun) (?:run [\\w:.-]+|test|publish)|(?:npx|bunx) [\\w@/-]+|(?:make|just|cargo|go|swift|dotnet|flutter|gradle|\\S*gradlew|mvn) [\\w:.-]+|(?:pytest|tox)\\b|git (?:commit|push|tag|merge|rebase)\\b|gh (?:pr|release|workflow) (?:create|merge|checks|upload|run)\\b", "sure": "권장", "to": "skill로 만들기", "why": "한마디로 시켜도 빠지는 단계 없이 같은 차례로 합니다.", "source": {"url": "https://code.claude.com/docs/en/skills", "seen": "2026-12-31"}},
-  {"id": "repeat-role", "name": "같은 역할을 매번 새로 설명함", "how": "algo", "find": "habit_roles", "times": 3, "days": 2, "span": 90, "chars": 200, "alike": 0.5, "from": "/plugins/|(?:^|[\\s/`])\\.aif/", "sure": "권장", "to": "agent로 만들기", "why": "부를 때마다 긴 설명을 다시 쓰지 않습니다.", "source": {"url": "https://code.claude.com/docs/en/sub-agents", "seen": "2026-12-31"}}
+  {"id": "repeat-role", "name": "같은 역할을 매번 새로 설명함", "how": "algo", "find": "habit_roles", "times": 3, "days": 2, "span": 90, "chars": 200, "alike": 0.5, "from": "/plugins/|(?:^|[\\s/`])\\.aif/", "sure": "권장", "to": "agent로 만들기", "why": "부를 때마다 긴 설명을 다시 쓰지 않습니다.", "source": {"url": "https://code.claude.com/docs/en/sub-agents", "seen": "2026-12-31"}},
+  {"id": "same-meaning", "name": "뜻이 같은 규칙이 여러 곳에 있음", "how": "ai", "find": "meaning", "kind": "same", "sure": "권장", "to": "겹치는 부분은 한 곳에만 남기기", "why": "한 곳을 고치면 나머지가 옛것으로 남습니다.", "source": {"url": "https://code.claude.com/docs/en/memory", "seen": "2026-12-31"}},
+  {"id": "rules-clash", "name": "함께 읽는 규칙끼리 부딪힘", "how": "ai", "find": "meaning", "kind": "clash", "sure": "권장", "to": "하나로 정하기", "why": "Claude가 둘 가운데 아무것이나 따를 수 있습니다.", "source": {"url": "https://code.claude.com/docs/en/memory", "seen": "2026-12-31"}}
  ],
  "roles": [
   {"id": "log", "name": "이력", "re": "(?:^|/)(?:changelog|history)\\b|[-_]history\\.md$|(?:^|/)archive/"},

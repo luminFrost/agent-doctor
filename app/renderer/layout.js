@@ -1,6 +1,8 @@
 // 전체 구조: 프로젝트마다 지금 구조와 권하는 구조, 제안마다 담기·그대로·틀림. 판단은 layout.py와 layout_rules.json이 한다
 let LY = null;            // layout.py가 준 것
 let lySent = null;        // 정리하러 Claude Code를 연 프로젝트와 그때의 제안: 돌아오면 다시 본다
+let lyOkRun = false;      // 지금 보이는 계획을 보낼 수 있나
+let lyRunning = false;    // 보낸 뒤 답을 기다리는 중
 const LY_PICK = { take: '담기', keep: '그대로', wrong: '틀림' };
 const LY_FEW = 3;         // 제안마다 보일 줄
 const lyOk = (v) => !!v && Array.isArray(v.projects) && !!v.common && !!v.rules;
@@ -19,9 +21,9 @@ function lyInside(p) {      // 문서 하나를 어떤 차례로 쓸지. 있는 
 }
 function lyRow(p, x) {
   const r = LY.rules[x.rule];
-  const line = (l) => `<div class="muted small">${l.n ? `${nf(l.n)}번째 줄 · ` : ''}${esc(l.text)}</div>`;
+  const line = (l) => `<div class="muted small">${l.at ? `${esc(lyDoc(p, { path: l.at }))} ` : ''}${l.n ? `${nf(l.n)}번째 줄 · ` : ''}${esc(l.text)}</div>`;
   const rest = x.lines.slice(LY_FEW);
-  return `<tr data-k="${esc(x.key)}"><td class="w"><b>${esc(r.name)}</b><span class="tagk ${x.sure === '확실' ? 'good' : x.sure === '권장' ? 'use' : ''}">${esc(x.sure)}</span><div class="small">${esc([lyDoc(p, x), x.note].filter(Boolean).join(' · '))}</div>${x.lines.slice(0, LY_FEW).map(line).join('')}${rest.length ? `<details><summary>나머지 ${nf(rest.length)}줄 보기</summary>${rest.map(line).join('')}</details>` : ''}</td>`
+  return `<tr data-k="${esc(x.key)}"><td class="w"><b>${esc(r.name)}</b><span class="tagk ${x.sure === '확실' ? 'good' : x.sure === '권장' ? 'use' : ''}">${esc(x.sure)}</span><div class="small">${esc([x.lines.some((l) => l.at) ? '' : lyDoc(p, x), x.note].filter(Boolean).join(' · '))}</div>${x.lines.slice(0, LY_FEW).map(line).join('')}${rest.length ? `<details><summary>나머지 ${nf(rest.length)}줄 보기</summary>${rest.map(line).join('')}</details>` : ''}${x.say ? `<div class="small"><b>합친 글</b> ${esc(x.say)}</div>` : ''}</td>`
     + `<td>${esc(r.to)}<div class="muted small">${esc(r.why)}</div></td><td class="ly-pick">${Object.entries(LY_PICK).map(([k, t]) => `<button class="btn g" data-ly="${k}"${x.pick === k ? ' aria-pressed="true"' : ''}>${t}</button>`).join('')}</td></tr>`;
 }
 function lyCard(p) {
@@ -40,7 +42,12 @@ function lyCard(p) {
 function renderLayout() {
   const hot = lyHot(), n = hot.reduce((a, p) => a + lyLive(p).length, 0), ps = LY ? LY.projects : [], bad = hot.filter((p) => p.key).length;
   $('#ly-top').innerHTML = !LY ? '<div class="note">아직 본 것이 없습니다. 홈에서 <b>지금 검사</b>를 누르세요.</div>'
-    : `<p><b>${!n ? `프로젝트 ${nf(ps.length)}개의 구조는 이대로 좋습니다` : bad ? `프로젝트 ${nf(ps.length)}개 가운데 ${nf(bad)}개에 제안이 있습니다` : '전체 공통에 제안이 있습니다'}</b>${n ? ` · 제안 ${nf(n)}가지` : ''}</p><p class="muted small">이 PC 안에서만 봤습니다. 사용량은 들지 않습니다. 말은 다르고 뜻이 같은 규칙은 찾지 못합니다.</p>${(LY.unseen || []).length ? `<p class="muted small">대화 기록이 없어 보지 않은 프로젝트 ${nf(LY.unseen.length)}개: ${esc(LY.unseen.join(', '))}</p>` : ''}`;
+    : `<p><b>${!n ? `프로젝트 ${nf(ps.length)}개의 구조는 이대로 좋습니다` : bad ? `프로젝트 ${nf(ps.length)}개 가운데 ${nf(bad)}개에 제안이 있습니다` : '전체 공통에 제안이 있습니다'}</b>${n ? ` · 제안 ${nf(n)}가지` : ''}</p><p class="muted small">지금 검사는 이 PC 안에서만 보고 사용량이 들지 않습니다.</p>${(LY.unseen || []).length ? `<p class="muted small">대화 기록이 없어 보지 않은 프로젝트 ${nf(LY.unseen.length)}개: ${esc(LY.unseen.join(', '))}</p>` : ''}`;
+  const ai = LY && LY.ai;
+  $('#ly-plan').hidden = !ai || ai.lines < 2;
+  $('#ly-plan').textContent = ai && ai.at ? '다시 분석하기' : '규칙 뜻 분석';
+  $('#ly-ai').textContent = !ai || ai.lines < 2 ? '' : !ai.at ? `말은 다르지만 뜻이 같은 규칙과 서로 부딪히는 규칙을 Claude가 찾습니다. 규칙 ${nf(ai.lines)}줄. 보내기 전에 전송 내용을 먼저 보여 드립니다`
+    : `규칙 뜻 분석: ${fmtNow(localIso(ai.at))}. ${ai.new ? `아직 보지 않은 규칙이 ${nf(ai.new)}줄 있습니다` : `규칙 ${nf(ai.lines)}줄을 모두 봤습니다`}`;
   const busy = (p) => !p.key || p.items.length, calm = ps.filter((p) => !busy(p));
   $('#ly-list').innerHTML = lyAll().filter(busy).map(lyCard).join('') + (calm.length ? `<details class="krest"><summary>제안이 없는 프로젝트 ${nf(calm.length)}개</summary>${calm.map(lyCard).join('')}</details>` : '');
 }
@@ -50,7 +57,7 @@ function lyAsk(p, xs) {
   const list = xs.map((x) => {
     const r = LY.rules[x.rule], ns = x.lines.filter((l) => l.n).map((l) => l.n);
     const gone = x.rule === 'missing-ref' || x.sure === '확실' || x.rule.startsWith('repeat-') ? ` (${[...new Set(x.lines.map((l) => l.text))].join(', ')})` : '';
-    return `- ${r.name}: ${x.path}${ns.length ? ` ${ns.join(', ')}번째 줄` : ''}${gone}\n  제안: ${r.to}${x.go && x.go.p !== lyDoc(p, x) ? ` → ${x.go.p}` : ''}${x.note ? `\n  앱이 본 것: ${x.note}` : ''}`;
+    return `- ${r.name}: ${x.lines.some((l) => l.at) ? '' : (x.paths || [x.path]).join(', ')}${x.lines.some((l) => l.at) ? x.lines.map((l) => `\n  · ${l.at} ${l.n}번째 줄: ${l.text}`).join('') : `${ns.length ? ` ${ns.join(', ')}번째 줄` : ''}${gone}`}\n  제안: ${r.to}${x.go && x.go.p !== lyDoc(p, x) ? ` → ${x.go.p}` : ''}${x.say ? `\n  합친 글: ${x.say}` : ''}${x.note ? `\n  앱이 본 것: ${x.note}` : ''}`;
   }).join('\n');
   return `${p.dir || '전역 설정(~/.claude)'}의 문서 구조를 정리하려고 해. 아래에서 고른 것만 해 줘.\n\n`
     + '1. 먼저 항목마다 원문을 읽고 제안이 맞는지 판정해서 표로 보여 줘(내용, 판정, 까닭, 갈 곳). 앱이 틀렸을 수 있어. 아직 고치지 마.\n'
@@ -59,14 +66,16 @@ function lyAsk(p, xs) {
     + (has('repeat-steps') ? '\nskill을 만들 때는 이미 있는 skill과 문서에 같은 차례가 있는지 먼저 봐. 언제 쓰는지, 단계의 차례, 실패하면 어디서 멈추는지만 짧게 적고, 다른 문서에 있는 글은 옮겨 적지 말고 가리켜. 올리기, 병합, 내보내기처럼 되돌리기 어려운 단계는 먼저 묻게 하고, 사람이 부를 때만 돌게 할지 나에게 물어봐.\n' : '')
     + (has('repeat-role') ? '\nagent를 만들 때는 지난 대화 기록에서 그 이름으로 시킨 글을 찾아 공통인 것만 agent에 적고, 부를 때마다 달라지는 것은 부르는 말로 넘겨. 하는 일에 필요한 도구만 줘.\n' : '')
     + (mixed.length ? `\n${mixed.map((d) => lyDoc(p, d)).join(', ')}에 남는 글은 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 차례로 모아 줘. 있는 글만 옮기고 새 글은 지어내지 마. 넣을 것이 없는 칸은 만들지 마.\n` : '')
+    + (has('same-meaning') ? '\n뜻이 같다고 한 것은 AI가 글만 보고 고른 거야. 한쪽에만 있는 조건이 있으면 잃지 말고, 한 프로젝트에만 맞는 규칙이면 그대로 둬. 어디에 남길지는 나에게 물어봐. 전역 규칙으로 옮기면 저장소를 함께 쓰는 사람과 다른 PC에는 보이지 않는다는 것도 알려 줘.\n' : '')
+    + (has('rules-clash') ? '\n부딪힌다고 한 것도 AI가 글만 보고 고른 거야. 정말 함께 지킬 수 없는지 먼저 보고, 어느 쪽을 따를지는 정하지 말고 나에게 물어봐.\n' : '')
     + (has('no-guide') ? '\nCLAUDE.md를 새로 만들 때는 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 네 가지만 짧게 적어. 코드를 보면 알 수 있는 것은 적지 마. 모르는 것은 지어내지 말고 나에게 물어봐.\n' : '')
     + `\n고른 것:\n${list}`;
 }
 async function lyTidy(p) {
   const xs = p.items.filter((x) => x.pick === 'take' && x.rule in LY.rules);
   if (!xs.length) return;
-  const doc = xs.find((x) => x.path !== p.dir);      // 새로 만들기만 하면 남길 사본이 없다
-  if (doc) { const r = await dcCall('snap', doc.path); if (!r.ok) { dcSay(kpFail(r)); return; } }      // 같은 저장소의 문서를 함께 남긴다
+  const docs = [...new Set(xs.flatMap((x) => x.paths || [x.path]))].filter((x) => x !== p.dir);      // 새로 만들기만 하면 남길 사본이 없다
+  if (docs.length) { const r = await dcCall('snap', docs); if (!r.ok) { dcSay(kpFail(r)); return; } }      // 같은 저장소의 문서를 함께 남긴다
   await clOpen({ text: lyAsk(p, xs), cwd: p.dir || S.home, went: () => { lySent = { key: p.key, was: lyMark(p) }; } });
 }
 const lyMark = (p) => JSON.stringify(p ? p.items.map((x) => x.key) : []);
@@ -90,6 +99,43 @@ async function lyPick(key, v) {
   }
   dcSay(said || (to === 'keep' ? '그대로 두기로 했습니다. 내용이 바뀌면 다시 묻습니다.' : ''));
 }
+const lyFail = (r) => (r.busy ? '검사나 진단이 실행 중입니다. 끝난 뒤 다시 누르세요.' : r.cancelled ? '멈췄습니다. 제안은 바뀌지 않았습니다.' : r.error || '알 수 없는 오류');
+async function lyPlan(note) {
+  $('#ly-sheet').hidden = true;
+  dcSay('보낼 것을 세는 중…');
+  const p = await lyCall('plan', { exclude: lyExclude });
+  dcSay(p.ok ? '' : lyFail(p));
+  if (!p.ok) return;
+  lyOkRun = !!p.canRun;
+  const why = p.n < 2 ? '견줄 규칙이 없습니다. 프로젝트를 하나 이상 체크하세요.' : !p.claude ? `${p.claude_error} 그래서 지금은 보낼 수 없습니다.` : typeof note === 'string' ? note : p.projects.some((x) => lyExclude.includes(x.name)) ? '체크를 끈 프로젝트는 다음에 열어도 뺀 채로 둡니다. 보내려면 체크를 켜세요.' : '';
+  $('#ly-note').hidden = !why;
+  $('#ly-note').textContent = why;
+  $('#ly-rows').innerHTML = [['보내는 것', `규칙 문서 ${nf(p.files)}개의 규칙 ${nf(p.n)}줄. 설명을 더해 약 ${nf(p.chars)}자입니다. Claude Code를 쓸 때와 같은 길로 Claude(Anthropic)에 갑니다`],
+    ['안 보내는 것', '대화, 코드, 메모리, skill과 agent의 글, 파일 경로, 프로젝트 이름(규칙 속에 적은 것은 남습니다). 키·비밀번호·이메일·전화번호처럼 보이는 글자는 가리지만 다 막지는 못하니 아래에서 확인하세요'],
+    ['사용량', `${fmtTok(p.est_tokens)}(어림). Claude를 한 번 부릅니다`], ['받는 것', '뜻이 같은 규칙과 부딪히는 규칙의 목록. 파일은 바꾸지 않습니다'],
+    ...(p.left ? [['못 보는 규칙', `너무 많아 규칙 ${nf(p.left)}줄은 보내지 않습니다`]] : [])].map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+  $('#ly-projects').innerHTML = p.projects.map((x) => `<li><label><input type="checkbox" data-p="${esc(x.name)}"${lyExclude.includes(x.name) ? '' : ' checked'}> ${esc(x.name)} <span class="muted small">${nf(x.n)}줄</span></label></li>`).join('') + (p.common ? `<li class="muted small">전역 규칙 ${nf(p.common)}줄은 언제나 함께 보냅니다</li>` : '');
+  $$('#ly-projects input').forEach((c) => (c.onchange = () => { const here = p.projects.map((x) => x.name); lyExclude = lyExclude.filter((x) => !here.includes(x)).concat($$('#ly-projects input').filter((x) => !x.checked).map((x) => x.dataset.p)); keepSet('lyExclude', lyExclude); lyPlan(); }));
+  $('#ly-text').textContent = p.text;
+  drawLock();
+  $('#ly-sheet').hidden = false;
+}
+async function lyRun() {
+  $('#ly-sheet').hidden = true;
+  lyOkRun = false;
+  dcSay('Claude가 규칙의 뜻을 견주는 중입니다. 몇 분 걸릴 수 있습니다…');
+  lyRunning = true;
+  const r = await lyCall('run');
+  lyRunning = false; drawLock();
+  if (r.planChanged) { await lyPlan('그사이 보낼 글이 바뀌어 보내지 않았습니다. 바뀐 내용을 다시 확인하세요.'); return; }
+  const n = r.ok ? lyAll().flatMap(lyLive).filter((x) => ['same-meaning', 'rules-clash'].includes(x.rule)).length : 0;
+  dcSay(!r.ok ? `분석하지 못했습니다: ${lyFail(r)}` : n ? `규칙을 견줬습니다. 볼 것이 ${nf(n)}가지 있습니다. AI가 글만 보고 고른 것이니 맞는지 보고 정하세요.` : '규칙을 견줬습니다. 뜻이 같거나 부딪히는 규칙은 찾지 못했습니다.');
+}
+document.querySelector('#ly-plan').onclick = () => lyPlan();
+document.querySelector('#ly-yes').onclick = lyRun;
+document.querySelector('#ly-no').onclick = () => closePlan();
+document.querySelector('#ly-cancel').onclick = () => window.api.diagCancel();
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('#ly-sheet').hidden) closePlan(); });
 document.querySelector('#ly-list').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-ly], [data-lg]');
   if (!b || locked) return;

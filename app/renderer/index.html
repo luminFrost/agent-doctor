@@ -204,6 +204,7 @@
       <div id="dc-done-box" hidden><h3 class="ks">정리 결과</h3><div id="dc-done"></div></div>
       <h3 class="ks">전체 구조</h3>
       <div id="ly-top"></div>
+      <div class="row"><button class="btn g" id="ly-plan">규칙 뜻 분석</button><button class="btn g" id="ly-cancel" hidden>멈추기</button> <span class="muted small" id="ly-ai"></span></div>
       <div id="ly-list"></div>
       <h3 class="ks">저장 위치</h3>
       <div id="dc-place"></div>
@@ -288,6 +289,14 @@
   <div id="dg-plan-docs" hidden><div class="sh-k">보내는 문서 <span class="muted small">— 체크를 끄면 그 문서는 보내지 않습니다(계획을 다시 세움)</span></div><ul id="dg-plan-list"></ul></div>
   <div class="muted small" id="dg-plan-t"></div>
   <div class="row sh-btns"><button class="btn g" id="dg-no">취소</button><button class="btn" id="dg-yes">동의하고 실행</button></div>
+</div></div>
+<div id="ly-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="ly-sheet-h"><div class="sheet-box">
+  <h3 id="ly-sheet-h">전송 내용 확인</h3>
+  <div class="note" id="ly-note" hidden></div>
+  <table class="plan-t" id="ly-rows"></table>
+  <div class="sh-k">프로젝트 <span class="muted small">— 체크를 끄면 그 프로젝트의 규칙은 보내지 않습니다</span></div><ul id="ly-projects"></ul>
+  <details><summary>전송 원문</summary><pre id="ly-text" tabindex="0"></pre></details>
+  <div class="row sh-btns"><button class="btn g" id="ly-no">취소</button><button class="btn" id="ly-yes">동의하고 보내기</button></div>
 </div></div>
 <div id="rp-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="rp-sheet-h"><div class="sheet-box">
   <h3 id="rp-sheet-h">전송 내용 확인</h3>
