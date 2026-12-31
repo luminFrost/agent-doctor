@@ -735,6 +735,14 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
             ok('U237', 'skill을 맡길 때: 문서 사본 없이 열고, 차례를 그대로 적어 주며, 되돌리기 어려운 단계는 먼저 묻게 함. agent는 담았을 때만 말함', !sentD.length && /a\.py → <i>b\.sh/.test(a3) && /되돌리기 어려운 단계/.test(a3) && /이미 있는 skill/.test(a3) && !/공통/.test(a3) && /공통/.test(a4) && /화면 후기 A/.test(a4), [sentD, a3, a4]);
             at0('two').querySelector('[data-ly=take]').click(); await tick(20); at0('two').querySelector('[data-lg=tidy]').click(); await tick(20); const a5 = tx('#cl-text'); clClose();
             ok('U238', '섞인 문서를 맡길 때 남는 글의 차례를 말하고 새 글을 지어내지 말라고 함. 문서가 없는 제안에는 말하지 않음', /정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 차례로/.test(a5) && /지어내지 마/.test(a5) && !/차례로 모아/.test(a4) && JSON.stringify(sentD) === JSON.stringify([['snap', ['/h/w/two/CLAUDE.md']]]), [a5, sentD]);
+            { const RD = [{ doc: 'CLAUDE.md', path: '/h/w/two/CLAUDE.md', by: 'hooks/<i>pre</i>.js', n: 17, kind: 'hook', heads: ['작업 방식'] }, { doc: 'README.md', path: '/h/w/two/README.md', by: '.claude/settings.json', n: 0, kind: 'hook', heads: [] }];
+              lv = { ...lv, projects: lv.projects.map((p) => (p.name === 'two' ? { ...p, readers: RD } : p)) }; await load(); go('docs');
+              const row = at0('two').querySelector('tr[data-k]').textContent, card = at0('two').textContent;
+              ok('U245', '프로그램이 읽는 문서: 제안 옆에 어느 훅이 읽고 어떤 제목을 찾는지, 카드에 모두. 태그는 글자로. 읽는 것이 없으면 말하지 않음', /훅 hooks\/<i>pre<\/i>\.js/.test(row) && /제목 “작업 방식”/.test(row) && !/README/.test(row) && /프로그램이 읽는 문서 2개/.test(card) && /README\.md/.test(card) && !at0('two').querySelector('i') && !/프로그램이 읽/.test(box().textContent), [row, card]);
+              if (!at0('two').querySelector('[data-ly=take][aria-pressed]')) { at0('two').querySelector('[data-ly=take]').click(); await tick(20); } at0('two').querySelector('[data-lg=tidy]').click(); await tick(20); const r1 = tx('#cl-text'); clClose();
+              const D0 = { path: '/h/w/two/CLAUDE.md', role: 'project', dir: '/h/w/two', repo: '/h/w/two', bad: [], chars: 10 }, r2 = dcAsk(D0), r3 = dcAsk({ ...D0, path: '/h/w/web/CLAUDE.md' }), r4 = dcSameAsk([{ text: 'x', at: [{ path: D0.path, line: 1 }] }]), r5 = dcGroupAsk({ name: 'two', docs: [[D0, 0], [{ ...D0, path: '/h/w/two/b.md' }, 1]] });
+              ok('U246', '맡길 때: 읽는 코드를 먼저 보고 찾는 제목을 그대로 두게 하며, 끝나면 전처럼 읽는지 확인하게 함. 문서별 정리, 묶음 정리, 겹친 규칙도 같음. 상관없는 문서에는 말하지 않음', [r1, r2, r4, r5].every((t) => /\/h\/w\/two\/CLAUDE\.md: 훅 hooks\/<i>pre<\/i>\.js 17번째 줄/.test(t) && /제목 “작업 방식”/.test(t) && /전처럼 읽는지/.test(t) && !/README/.test(t)) && !/프로그램이 있어/.test(r3), [r1, r2, r3, r4, r5]);
+            }
             lv = lvR; await load(); go('docs'); }
           { // 규칙 뜻 분석(0.24.0)
             const lvR = lv, layoutR = over.layout, vis = (s) => !document.querySelector(s).hidden, cnt = (op) => sentL.filter((c) => c[0] === op);

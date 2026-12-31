@@ -57,15 +57,15 @@ function dcAsk(d) {
   const [name, what] = DC_ROLE[dcRole(d)];
   const found = d.bad.map((b) => `- ${b.line}번째 줄: ${DC_WHY[b.why][0]} — ${DC_WHY[b.why][1](b)}`).join('\n');
   return `${d.path} 문서를 정리하려고 해. 이 문서의 역할은 "${name}"(${what})이고, 적용 범위: ${dcAt(d)}.\n\n${DC_STEPS(DC_RULES.includes(dcRole(d)))}`
-    + (found ? `\n\n앱이 먼저 찾은 것(틀릴 수 있으니 다시 봐 줘):\n${found}` : '');
+    + (found ? `\n\n앱이 먼저 찾은 것(틀릴 수 있으니 다시 봐 줘):\n${found}` : '') + lyReadAsk([d.path]);
 }
 function dcGroupAsk(g) {
   const docs = g.docs.map(([d]) => d).filter((d) => d.role !== 'loose');
   if (docs.length === 1) return dcAsk(docs[0]);
   const found = docs.map((d) => `- ${d.path} (${DC_ROLE[d.role][0]}: ${DC_ROLE[d.role][1]})\n${dcKinds([d]).map(([k]) => `  ${k}: ${d.bad.filter((b) => DC_WHY[b.why][0] === k).map((b) => b.line).join(', ')}번째 줄`).join('\n')}`).join('\n');
-  return `${g.name}의 문서 ${docs.length}개를 정리하려고 해. 한 문서씩, 아래 순서대로 1~4를 되풀이해 줘. 한 문서가 끝나면 다음 문서로 갈지 물어봐 줘.\n\n${DC_STEPS(docs.some((d) => DC_RULES.includes(d.role)))}\n\n문서와 앱이 먼저 찾은 것(틀릴 수 있으니 다시 봐 줘):\n${found}`;
+  return `${g.name}의 문서 ${docs.length}개를 정리하려고 해. 한 문서씩, 아래 순서대로 1~4를 되풀이해 줘. 한 문서가 끝나면 다음 문서로 갈지 물어봐 줘.\n\n${DC_STEPS(docs.some((d) => DC_RULES.includes(d.role)))}\n\n문서와 앱이 먼저 찾은 것(틀릴 수 있으니 다시 봐 줘):\n${found}${lyReadAsk(docs.map((d) => d.path))}`;
 }
-const dcSameAsk = (xs) => `여러 프로젝트에 똑같이 적힌 규칙이 있어. 전역 규칙(~/.claude/CLAUDE.md) 한 곳으로 모으는 게 맞는지 규칙마다 먼저 판정해서 표로 보여 줘. 아직 고치지 마. 프레임워크나 설치 도구가 넣은 파일이면 고쳐도 되돌아가니 그대로 두자고 해 줘. 내가 확인하면 전역 규칙에 한 번만 적고 나머지에서는 빼 줘.\n\n${xs.map((x) => `- ${x.text}\n${x.at.map((p) => `  ${p.path} ${p.line}번째 줄`).join('\n')}`).join('\n')}`;
+const dcSameAsk = (xs) => `여러 프로젝트에 똑같이 적힌 규칙이 있어. 전역 규칙(~/.claude/CLAUDE.md) 한 곳으로 모으는 게 맞는지 규칙마다 먼저 판정해서 표로 보여 줘. 아직 고치지 마. 프레임워크나 설치 도구가 넣은 파일이면 고쳐도 되돌아가니 그대로 두자고 해 줘. 내가 확인하면 전역 규칙에 한 번만 적고 나머지에서는 빼 줘.\n\n${xs.map((x) => `- ${x.text}\n${x.at.map((p) => `  ${p.path} ${p.line}번째 줄`).join('\n')}`).join('\n')}${lyReadAsk([...new Set(xs.flatMap((x) => x.at.map((p) => p.path)))])}`;
 const dcLinkAsk = (d) => `${d.path} 문서를 Claude Code가 저절로 읽지 않고 있어. 이 문서를 "${DC_ROLE[d.pick][0]}"(${DC_ROLE[d.pick][1]})로 쓰려고 해. 내용이 그 역할에 맞는지 먼저 보고, 규칙 문서에서 @로 이어 읽게 할지 .claude/rules로 옮길지 까닭과 함께 보여 준 뒤, 내가 확인하면 바꿔 줘.`;
 const dcBackAsk = (x) => `정리하기 전으로 되돌려 줘. 사본 ${x.copy} 의 내용을 ${x.path} 에 그대로 넣으면 돼. 지금 내용과 무엇이 다른지 먼저 보여 줘.`;
 const dcHot = () => (DC && DC.done ? DC.done.docs.filter((x) => dcGone(x).length) : []);

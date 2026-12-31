@@ -19,6 +19,7 @@ import docs as M
 import guard as U
 import habits as H
 import meaning as N
+import readers as W
 import repeats as R
 
 FORMAT = 1
@@ -558,7 +559,8 @@ def view(config, store, skip, rules, now, home, again=False):
     for p in ps:
         got, rows = find(p), tree(p, rules['roles'])
         nxt = target(rows, got, p['rel'], {*p['files'], *(f for fs in p['art'].values() for f in fs)})
-        out.append(dict({k: p[k] for k in ('key', 'name', 'dir', 'repo', 'dirs', 'talks', 'memory')}, items=got, now=rows, next=nxt, inside=inside(p, got, rules['parts'])))
+        out.append(dict({k: p[k] for k in ('key', 'name', 'dir', 'repo', 'dirs', 'talks', 'memory')}, items=got, now=rows, next=nxt, inside=inside(p, got, rules['parts']),
+                        readers=W.find(p['dir'], p['files'], sorted({p['rel'](x['path']) for x in p['all'] if x['path'].endswith('.md')} | set(p['told'])))))
     out.sort(key=lambda p: (-sum(x['sure'] != '참고' for x in p['items']), -len(p['items']), p['name']))
     return dict(format=FORMAT, made=now, version=rules['version'], rules=info, projects=out, unseen=unseen(ps, home), ai=dict(at=ai['at'], lines=len(lines), new=sum(N.mark(x) not in known for x in lines)),
                 common=dict(items=find(top), rules=sum(x['role'] == 'global' for x in common), chars=sum(len(M.read(x['path'])) for x in common if x['role'] == 'global'),

@@ -19,11 +19,24 @@ function lyTree(rows, next) {
 function lyInside(p) {      // 문서 하나를 어떤 차례로 쓸지. 있는 줄을 네 칸에 나눈 것
   return (p.inside || []).map((d) => `<details><summary>문서 안 구조: ${esc(lyDoc(p, d))}</summary><table class="dct"><thead><tr><th>칸</th><th>지금</th><th>권하는 모습</th></tr></thead><tbody>${d.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.now ? `${esc(r.now)}번째 줄` : '없음'}</td><td>${esc(r.to)}</td></tr>`).join('')}</tbody></table></details>`).join('');
 }
+// 문서를 읽는 프로그램: 제목이나 글의 꼴을 바꾸면 그 프로그램이 못 읽을 수 있다
+const LY_BY = { hook: '훅', test: '시험', code: '도구' };
+const lyReads = (paths) => (LY ? LY.projects : []).flatMap((p) => p.readers || []).filter((r) => paths.includes(r.path));
+const lyBy = (r) => `${LY_BY[r.kind]} ${r.by}${r.n ? ` ${nf(r.n)}번째 줄` : ''}`;
+const lyHeads = (r) => (r.heads.length ? `제목 ${r.heads.map((h) => `“${h}”`).join(', ')}` : '');
+function lyReadAsk(paths) {
+  const rs = lyReads(paths);
+  return rs.length ? `\n\n이 문서를 읽는 프로그램이 있어(앱이 찾은 것만이라 더 있을 수 있어). 고치기 전에 그 코드를 먼저 읽고, 코드가 찾는 제목과 글의 꼴은 그대로 둬. 꼭 바꿔야 하면 코드도 함께 고칠지 나에게 물어봐. 끝나면 그 프로그램이 전처럼 읽는지 확인해 줘.\n${rs.map((r) => `- ${r.path}: ${lyBy(r)}${r.heads.length ? `, 찾는 ${lyHeads(r)}` : ''}`).join('\n')}` : '';
+}
+function lyReaders(p) {
+  const rs = p.readers || [], n = new Set(rs.map((r) => r.path)).size;
+  return n ? `<details><summary>프로그램이 읽는 문서 ${nf(n)}개</summary><p class="muted small">제목이나 글의 꼴을 바꾸면 아래 프로그램이 못 읽을 수 있습니다. 코드에서 찾은 것만 보입니다.</p><table class="dct"><thead><tr><th>문서</th><th>읽는 것</th><th>찾는 제목</th></tr></thead><tbody>${rs.map((r) => `<tr><td>${esc(r.doc)}</td><td>${esc(lyBy(r))}</td><td>${esc(r.heads.join(', ') || '찾지 못함')}</td></tr>`).join('')}</tbody></table></details>` : '';
+}
 function lyRow(p, x) {
   const r = LY.rules[x.rule];
   const line = (l) => `<div class="muted small">${l.at ? `${esc(lyDoc(p, { path: l.at }))} ` : ''}${l.n ? `${nf(l.n)}번째 줄 · ` : ''}${esc(l.text)}</div>`;
-  const rest = x.lines.slice(LY_FEW);
-  return `<tr data-k="${esc(x.key)}"><td class="w"><b>${esc(r.name)}</b><span class="tagk ${x.sure === '확실' ? 'good' : x.sure === '권장' ? 'use' : ''}">${esc(x.sure)}</span><div class="small">${esc([x.lines.some((l) => l.at) ? '' : lyDoc(p, x), x.note].filter(Boolean).join(' · '))}</div>${x.lines.slice(0, LY_FEW).map(line).join('')}${rest.length ? `<details><summary>나머지 ${nf(rest.length)}줄 보기</summary>${rest.map(line).join('')}</details>` : ''}${x.say ? `<div class="small"><b>합친 글</b> ${esc(x.say)}</div>` : ''}</td>`
+  const rest = x.lines.slice(LY_FEW), rd = lyReads(x.paths || [x.path]);
+  return `<tr data-k="${esc(x.key)}"><td class="w"><b>${esc(r.name)}</b><span class="tagk ${x.sure === '확실' ? 'good' : x.sure === '권장' ? 'use' : ''}">${esc(x.sure)}</span><div class="small">${esc([x.lines.some((l) => l.at) ? '' : lyDoc(p, x), x.note].filter(Boolean).join(' · '))}</div>${x.lines.slice(0, LY_FEW).map(line).join('')}${rest.length ? `<details><summary>나머지 ${nf(rest.length)}줄 보기</summary>${rest.map(line).join('')}</details>` : ''}${x.say ? `<div class="small"><b>합친 글</b> ${esc(x.say)}</div>` : ''}${rd.slice(0, LY_FEW).map((r) => `<div class="small"><b>주의</b> ${esc(`${lyBy(r)}에서 이 문서를 읽습니다${r.heads.length ? `. ${lyHeads(r)}은 그대로 두세요` : ''}`)}</div>`).join('')}${rd.length > LY_FEW ? `<div class="small">외 ${nf(rd.length - LY_FEW)}곳에서 읽습니다</div>` : ''}</td>`
     + `<td>${esc(r.to)}<div class="muted small">${esc(r.why)}</div></td><td class="ly-pick">${Object.entries(LY_PICK).map(([k, t]) => `<button class="btn g" data-ly="${k}"${x.pick === k ? ' aria-pressed="true"' : ''}>${t}</button>`).join('')}</td></tr>`;
 }
 function lyCard(p) {
@@ -34,7 +47,7 @@ function lyCard(p) {
     + (p.dir ? `<p class="muted small">${esc(tilde(p.dir))} · ${p.talks ? `대화 ${nf(p.talks)}개` : '대화 없음'}${p.dirs.length > 1 ? ` · 폴더 ${nf(p.dirs.length)}개를 한 프로젝트로 봄` : ''}${p.memory ? ` · 메모리 ${nf(p.memory)}개` : ''}</p>`
       : `<p>전역 규칙 ${nf(p.rules)}개(${nf(p.chars)}자) · 전역 skill ${nf(p.skills)}개 · 전역 agent ${nf(p.agents)}개${p.hooks ? ` · 전역 훅 ${nf(p.hooks)}개` : ''}</p>`)
     + (p.next.length ? `<div class="ly-two">${lyTree(p.now)}${lyTree(p.next, true)}</div>` : p.now.length ? `<details><summary>지금 구조 보기</summary>${lyTree(p.now)}</details>` : '')
-    + lyInside(p) + (live.length ? table(live) : '') + (info.length ? `<details><summary>참고 ${nf(info.length)}개</summary>${table(info)}</details>` : '')
+    + lyInside(p) + lyReaders(p) + (live.length ? table(live) : '') + (info.length ? `<details><summary>참고 ${nf(info.length)}개</summary>${table(info)}</details>` : '')
     + (live.length || took.length ? `<div class="row"><button class="btn" data-lg="tidy"${took.length ? '' : ' disabled'}>Claude Code로 정리</button><span class="muted small">${took.length ? `담은 것 ${nf(took.length)}개만 맡깁니다` : '맡길 것을 먼저 담으세요'}</span></div>` : '')
     + (done.length ? `<details><summary>정한 것 ${nf(done.length)}개</summary>${done.map((x) => `<p class="row" data-k="${esc(x.key)}"><span>${esc(LY.rules[x.rule].name)} <span class="muted small">${LY_PICK[x.pick]}</span></span><button class="btn g" data-ly="none">되돌리기</button></p>`).join('')}</details>` : '')
     + '</article>';
@@ -69,7 +82,7 @@ function lyAsk(p, xs) {
     + (has('same-meaning') ? '\n뜻이 같다고 한 것은 AI가 글만 보고 고른 거야. 한쪽에만 있는 조건이 있으면 잃지 말고, 한 프로젝트에만 맞는 규칙이면 그대로 둬. 어디에 남길지는 나에게 물어봐. 전역 규칙으로 옮기면 저장소를 함께 쓰는 사람과 다른 PC에는 보이지 않는다는 것도 알려 줘.\n' : '')
     + (has('rules-clash') ? '\n부딪힌다고 한 것도 AI가 글만 보고 고른 거야. 정말 함께 지킬 수 없는지 먼저 보고, 어느 쪽을 따를지는 정하지 말고 나에게 물어봐.\n' : '')
     + (has('no-guide') ? '\nCLAUDE.md를 새로 만들 때는 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 네 가지만 짧게 적어. 코드를 보면 알 수 있는 것은 적지 마. 모르는 것은 지어내지 말고 나에게 물어봐.\n' : '')
-    + `\n고른 것:\n${list}`;
+    + `\n고른 것:\n${list}${lyReadAsk([...new Set(xs.flatMap((x) => x.paths || [x.path]))])}`;
 }
 async function lyTidy(p) {
   const xs = p.items.filter((x) => x.pick === 'take' && x.rule in LY.rules);
