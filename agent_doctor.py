@@ -2324,7 +2324,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.24.1'
+VERSION = '0.24.2'
 
 
 def fail(msg, code=2):

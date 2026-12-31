@@ -358,6 +358,18 @@ def whole():
     ok('L44', '답 속의 줄 번호는 사람이 알아볼 규칙 글로 바꿈. 보내지 않은 번호와 다른 낱말은 그대로', g['say'] == '“시험을 먼저 쓰고 일부러…”과 같다' and g['why'] == '“실패하는 시험부터 만든다”의 만들기는 남긴다. r99, bar1, r1x는 그대로', g)
     ok('L41', '뺀 규칙은 아직 보지 않은 것으로 셈', pc.run()['ai']['new'] == 1, pc.run()['ai'])
     pc.done()
+    A, B, C, T = '- 시험을 먼저 쓰고 일부러 깨뜨려 본다\n', '- 실패하는 시험부터 만들고 고친 줄을 되돌려 확인한다\n', '- 시험은 만들기 전에 적어 둔다 언제나\n', '---\npaths:\n  - "src/**"\n---\n'
+    ids = ['시험을 먼저 쓰고', '실패하는 시험부터', '시험은 만들기']
+
+    def weigh(files, n):
+        pc = PC(files)
+        x = items(pc.ask(dict(same=[dict(ids=ids[:n], say='시험을 먼저 쓴다', why='같은 말')])), 'same-meaning')
+        pc.done()
+        return x[0]
+    got = [weigh(f, n) for f, n in (({'shop/CLAUDE.md': A, 'api/CLAUDE.md': B}, 2), ({'shop/CLAUDE.md': A, 'api/CLAUDE.md': B, 'web/CLAUDE.md': C}, 3), ({'~/CLAUDE.md': A, 'shop/CLAUDE.md': B}, 2), ({'shop/CLAUDE.md': A, 'shop/.claude/rules/a.md': B}, 2),
+                                       ({'shop/CLAUDE.md': A, 'shop/.claude/rules/a.md': T + B}, 2), ({'~/CLAUDE.md': A, 'shop/.claude/rules/a.md': T + B}, 2), ({'shop/CLAUDE.md': A, 'shop/.claude/rules/a.md': B, 'api/CLAUDE.md': C}, 3), ({'shop/CLAUDE.md': A, 'shop/.claude/rules/a.md': T + B, 'api/CLAUDE.md': C}, 3))]
+    ok('L48', '뜻이 같은 규칙은 함께 읽는 문서 두 곳이나 세 프로젝트 이상일 때만 권장. 두 프로젝트, 필요할 때만 읽는 문서는 참고', [x['sure'] for x in got] == ['참고', '권장', '권장', '권장', '참고', '참고', '권장', '참고'], [(x['sure'], x['note']) for x in got])
+    ok('L49', '참고로 둔 까닭을 말함', '두 프로젝트에만' in got[0]['note'] and all('일부러 두 번' in got[i]['note'] for i in (4, 5)) and not any(w in got[i]['note'] for i in (1, 2, 3, 6) for w in ('일부러', '에만')), [x['note'] for x in got])
     hook = json.dumps(dict(hooks=dict(UserPromptSubmit=[dict(hooks=[dict(type='command', command='node "$CLAUDE_PROJECT_DIR/hooks/pre.js"'), dict(type='command', command='grep -A9 규칙 docs/plan.md')])])))
     pc = PC({'shop/CLAUDE.md': '# shop\n\n## 작업 방식\n- 색은 토큰만 쓴다 언제나\n\n## 확인 명령\n- 시험: `npm test`\n', 'shop/.claude/settings.json': hook, 'shop/docs/plan.md': '# 계획\n', 'shop/docs/a.md': '# a\n', 'shop/docs/b.md': '# b\n', 'shop/docs/c.md': '# c\n', 'shop/.claude/rules/web.md': '- 화면은 넓게 쓴다 언제나\n',
              'shop/hooks/pre.js': "// CLAUDE.md의 확인 명령: read('docs/a.md') ## 확인 명령\nconst read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');\nconst m = /##\\s*작업 방식\\s*\\n/.exec(read('CLAUDE.md'));\n",

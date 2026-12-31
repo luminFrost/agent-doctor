@@ -404,7 +404,8 @@ def meaning(p, rule):
         if g['kind'] != rule['kind'] or (where.pop() if len(where) == 1 else '') != p.get('key', ''):
             continue
         names = sorted({p['names'][r['project']] for r in g['rows']})
-        x = item(rule, g['rows'][0]['path'], [(r['n'], r['text']) for r in g['rows']], ' · '.join(t for t in (', '.join(names) if len(names) > 1 else '', g['why']) if t))
+        low = N.weight(g['rows'], rule['projects']) if g['kind'] == 'same' else ''
+        x = item(rule, g['rows'][0]['path'], [(r['n'], r['text']) for r in g['rows']], ' · '.join(t for t in (', '.join(names) if len(names) > 1 else '', g['why'], low) if t), sure='참고' if low else None)
         out.append(dict(x, say=g['say'], paths=sorted({r['path'] for r in g['rows']}), lines=[dict(l, at=r['path']) for l, r in zip(x['lines'], g['rows'])]))
     return out
 

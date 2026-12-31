@@ -141,8 +141,9 @@ async function lyRun() {
   const r = await lyCall('run');
   lyRunning = false; drawLock();
   if (r.planChanged) { await lyPlan('그사이 보낼 글이 바뀌어 보내지 않았습니다. 바뀐 내용을 다시 확인하세요.'); return; }
-  const n = r.ok ? lyAll().flatMap(lyLive).filter((x) => ['same-meaning', 'rules-clash'].includes(x.rule)).length : 0;
-  dcSay(!r.ok ? `분석하지 못했습니다: ${lyFail(r)}` : n ? `규칙을 견줬습니다. 볼 것이 ${nf(n)}가지 있습니다. AI가 글만 보고 고른 것이니 맞는지 보고 정하세요.` : '규칙을 견줬습니다. 뜻이 같거나 부딪히는 규칙은 찾지 못했습니다.');
+  const mine = (xs) => xs.filter((x) => ['same-meaning', 'rules-clash'].includes(x.rule)).length;
+  const n = r.ok ? mine(lyAll().flatMap(lyLive)) : 0, low = r.ok ? mine(lyAll().flatMap((p) => p.items.filter((x) => x.sure === '참고' && !['keep', 'wrong'].includes(x.pick)))) : 0;
+  dcSay(!r.ok ? `분석하지 못했습니다: ${lyFail(r)}` : n ? `규칙을 견줬습니다. 볼 것이 ${nf(n)}가지 있습니다. AI가 글만 보고 고른 것이니 맞는지 보고 정하세요.${low ? ` 참고로 볼 것도 ${nf(low)}가지 있습니다.` : ''}` : low ? `규칙을 견줬습니다. 권할 것은 없고 참고로 볼 것이 ${nf(low)}가지 있습니다. 아래에서 참고를 펼치면 보입니다.` : '규칙을 견줬습니다. 뜻이 같거나 부딪히는 규칙은 찾지 못했습니다.');
 }
 document.querySelector('#ly-plan').onclick = () => lyPlan();
 document.querySelector('#ly-yes').onclick = lyRun;
