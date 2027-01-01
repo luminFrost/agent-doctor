@@ -562,7 +562,8 @@ def main():
     wr('docs/adr/0030-season-baseline.md', '# 결정\n- 그때 쓴 그림: `assets/old-shot.png`\n')
     wr('docs/STATUS.md', '# 상태\n- 지난 작업 보고: `reports/week-1.md`\n')
     wr('CLAUDE.md', '# 규칙\n- 지식 확인 기준: 2026-12-01\n- 사용자 결정(2026-09-05): 표는 3열로 쓴다\n'
-       '- 회사 규칙은 work-start 스킬에 있다(2026-12-15 이 파일에서 옮김)\n- 배포 전에 2회차 검증에서 FAIL한 항목을 다시 본다\n- 모든 변경은 실패하는 시험을 먼저 쓰고 통과시킨 뒤에 커밋한다는 원칙을 지킨다\n')
+       '- 회사 규칙은 work-start 스킬에 있다(2026-12-15 이 파일에서 옮김)\n- 배포 전에 2회차 검증에서 FAIL한 항목을 다시 본다\n- 2회차부터는 되돌린 자리만 다시 잰다\n- 3회 연속 실패하면 멈추고 묻는다\n- 까닭은 결정 문서(I-001)에 있다\n- 작업을 멈춘다(확인하지 못했다면 그 까닭)\n- 새 탭을 만들지 않는다(세 번 지적받았다)\n- 고치기 전에 멈추고 묻는다(기준: 3번 실패)\n- 초록 표시를 믿는다(시험이 통과했다는 뜻)\n- 5월에 정한 규칙이다(9번에 3번 실패)\n'
+       '- 로그인은 새 창에서 연다. 2026-05-06에 바꿈. 닫을 때는 알린다(저장 안 됐으면 묻기)\n- 표는 다섯 줄까지. 2026-05-03에 스무 줄에서 바꿨다(좁은 화면은 다섯 줄)\n- 모든 변경은 실패하는 시험을 먼저 쓰고 통과시킨 뒤에 커밋한다는 원칙을 지킨다\n')
     build_fixture.git(p1, 'init')
     cp = os.path.join(qh, 'copies', 'p1-copy')  # git 없이 통째로 복사한 사본(다른 도구의 작업 폴더 등)
     shutil.copytree(p1, cp, ignore=shutil.ignore_patterns('.git'))
@@ -587,9 +588,17 @@ def main():
     recs = [r for r in qi if re.search(r'old-shot|week-1', r['내용'])]
     results.append(('U74', '헛지적', 'metric', '결정 기록(docs/adr/)·상태 기록(STATUS.md) 속 없는 경로는 "지난 일을 적은 문장"(기록 속 언급, 참고)으로만 — 조치 필요가 아님',
                     len(recs) == 2 and all('기록 속 언급' in r['왜'] for r in recs), qtxt(recs)[:200]))
-    results.append(('U75', '헛지적', 'metric', '날짜만 있는 기준일·결정일 표기("확인 기준: 날짜", "사용자 결정(날짜)")는 지난 일 기록이 아님 — "옮김" 같은 일이 함께 적힌 날짜와 회차·FAIL은 그대로 잡음',
-                    not hit(qu, r'확인 기준|사용자 결정') and hit(qu, r'옮김') and hit(qu, r'2회차'), qtxt(qu)[:300]))
+    results.append(('U75', '헛지적', 'metric', '날짜만 있는 기준일·결정일 표기("확인 기준: 날짜", "사용자 결정(날짜)")는 지난 일 기록이 아님 — "옮김" 같은 일이 함께 적힌 날짜는 그대로 잡음',
+                    not hit(qu, r'확인 기준|사용자 결정') and hit(qu, r'옮김'), qtxt(qu)[:300]))
+    results.append(('U178', '헛지적', 'metric', '지금 지킬 것(몇 회차부터, 연속 실패하면, 출처 번호, 하지 못했다면)은 이력이 아니고, 문서 관리가 잡는 줄 끝 괄호 속 지난 일은 여기서도 잡음',
+                    not hit(qu, r'2회차|3회 연속|I-001|못했다면') and hit(qu, r'세 번 지적'), qtxt(qu)[:400]))
     qplan = json.load(open(os.path.join(WORK, 'out-prec', 'plan.json'), encoding='utf8')) if os.path.exists(os.path.join(WORK, 'out-prec', 'plan.json')) else {}
+    asks = [r for r in qplan.get('rows', []) if r.get('kind') == 'hist']
+    said, shown = ('\n'.join(str(r.get(k) or '') for r in asks) for k in ('prompt', 'where_html'))
+    results.append(('U179', '헛지적', 'metric', '지울 자리로 칠하는 것은 지난 일뿐: 날짜가 든 줄이라도 줄 끝 괄호가 지킬 조건이면 칠하지 않고, 진짜 지난 일은 칠함',
+                    '저장 안 됐으면 묻기' in shown and '<mark>(저장' not in shown and '<mark>(좁은' not in shown and '<mark>(세 번 지적받았다)</mark>' in shown, shown[:900]))
+    results.append(('U180', '헛지적', 'metric', '기준과 뜻풀이가 든 괄호("기준: 3번 실패", "통과했다는 뜻")는 이력이 아니고, 몇 번에 몇 번 실패했다는 기록은 이력', not hit(qu, r'기준: 3번|통과했다는 뜻') and hit(qu, r'9번에 3번'), qtxt(qu)[:500]))
+    results.append(('U181', '헛지적', 'metric', '지난 일을 지우라는 안내는 지금도 통하는 까닭을 남기라고 함(문서 관리·저장 위치 확인과 같은 말)', '지금도 통하는 까닭은 짧게 남겨' in said and all('지금도 통하는 까닭은 짧게 남기고' in r['how'] for r in asks) and '이유가 꼭 필요하면' not in json.dumps(asks, ensure_ascii=False), said[:300]))
     copy_in = any(t['included'] and t['top'].endswith('/copies/p1-copy') for t in qplan.get('targets', []))  # 전제: 사본도 점검 대상
     in_copy = [r for r in qi + qu + qd if '/copies/p1-copy/' in r['파일']]
     cross = [r for r in qd if ('p1-copy' in r['파일']) != ('p1-copy' in r.get('왜', ''))]

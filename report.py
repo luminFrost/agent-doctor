@@ -6,6 +6,11 @@ from datetime import datetime
 from collections import Counter
 
 
+def clipped(x):
+    """목록 하나에서 이름만 실리거나 설명이 잘린 항목 수. 옛 진단서에는 잘린 수가 없다"""
+    return (x.get('name_only') or 0) + (x.get('cut') or 0)
+
+
 def kat(at):
     """엔진 시각 "2026-12-21 11:05"(이 PC 시각) → "12월 21일 오전 11:05"(앱 화면과 같은 꼴, 올해가 아니면 연도도)"""
     m = re.match(r'(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)', str(at or ''))
@@ -1243,8 +1248,9 @@ print(len(K & found))''' % sorted(keys))))
     TILES2 = tile_html([t for t in tiles4 if t not in top3]) + (('<div class="dim">확인 못 함(기록에 없음): %s</div>' % E(' · '.join(t[0] for t in blank))) if blank else '')
     capnote = ''
     if cap.get('hit'):
-        capnote = ('<div class="dim" style="margin:4px 0 8px">목록 글자에는 상한이 있습니다: 세션 %d개 중 %d개에서 설명 없이 이름만 실린 항목이 있었고(중앙값 %s개), 목록 글자는 세션마다 %s~%s자(가운데 %s자)입니다. 그래서 하나를 꺼도 목록 글자는 몫만큼 줄지 않고 빈자리를 다른 항목의 설명이 채웁니다. %s%s</div>'
+        capnote = ('<div class="dim" style="margin:4px 0 8px">목록 글자에는 상한이 있습니다: 세션 %d개 중 %d개에서 이름만 실리거나 설명이 잘린 항목이 있었고(중앙값 %s개), 목록 글자는 세션마다 %s~%s자(가운데 %s자)입니다. 그래서 하나를 꺼도 목록 글자는 몫만큼 줄지 않고 빈자리를 다른 항목의 설명이 채웁니다. %s%s%s</div>'
                    % (cap.get('sessions') or 0, cap.get('hit_sessions') or 0, num(cap.get('name_only_median') or 0), num(cap.get('chars_min') or 0), num(cap.get('chars_max') or 0), num(cap.get('chars_median') or cap.get('chars_min') or 0),
+                      ('가장 최근 대화에서는 %s개 중 %s개입니다. ' % (num(ser[-1].get('items') or 0), num(clipped(ser[-1])))) if ser else '',
                       '효과는 위의 실측으로 보세요.' if m0 else '실제로 얼마나 줄지는 앱의 절감 효과 실측으로 잴 수 있습니다.',
                       (' %s의 몫은 %d일 중앙값 %d%%, 최근 세션 %s%%입니다.' % (E(big_name), days, share, '~'.join(str(x) for x in sorted({min(recent), max(recent)})))) if recent else ''))
     # ── 그림 ①②④ (시각화 시안: 효과는 실측을 범위로, 목록은 실제로 실린 몫, 막힘·훅은 하루 단위). 글자는 글자 색만, 추정은 빈 사선+점선 테
@@ -1317,13 +1323,13 @@ print(len(K & found))''' % sorted(keys))))
         except Exception:
             XD = None
         if XD:
-            pts5 = [(x.get('day'), round(100.0 * (x.get('by_source') or {}).get('plugin:' + big_name, 0) / (x['chars'] or 1)), x.get('name_only') or 0) for x in ser if x.get('day')]
+            pts5 = [(x.get('day'), round(100.0 * (x.get('by_source') or {}).get('plugin:' + big_name, 0) / (x['chars'] or 1)), clipped(x)) for x in ser if x.get('day')]
             nmax = max([n for _, _, n in pts5] + [1])
             slo, shi = max(0, min([p_[1] for p_ in pts5] + [share]) - 5), min(100, max([p_[1] for p_ in pts5] + [share]) + 5)
             nlo, nhi = min(p_[2] for p_ in pts5), max(p_[2] for p_ in pts5)
             YS = lambda v: 62 - 40.0 * (v - slo) / ((shi - slo) or 1)          # 몫 줄: 값 범위에 맞춘 세로 눈금
             YN = lambda v: 138 - 40.0 * ((v - nlo) / ((nhi - nlo) or 1))       # 이름만 줄
-            g5 = [txt(0, 14, '%s 몫' % big_name, bold=True, col=INK), txt(0, 90, '이름만 실린 항목', bold=True, col=INK)]   # 글자는 그림 왼쪽 위
+            g5 = [txt(0, 14, '%s 몫' % big_name, bold=True, col=INK), txt(0, 90, '이름만·잘린 항목', bold=True, col=INK)]   # 글자는 그림 왼쪽 위
             g5.append('<line x1="60" y1="66" x2="%d" y2="66" stroke="%s"/><line x1="60" y1="142" x2="%d" y2="142" stroke="%s"/>' % (CW - 20, GRID, CW - 20, GRID))
             g5.append('<line x1="60" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-dasharray="4 3"/>' % (YS(share), CW - 20, YS(share), INK) + txt(CW - 20, 14, '점선: 대표 값 %d%%' % share, 'end'))
             g5.append(txt(54, YS(shi) + 4, '%d%%' % shi, 'end') + txt(54, YS(slo) + 4, '%d%%' % slo, 'end') + txt(54, YN(nhi) + 4, num(nhi), 'end') + txt(54, YN(nlo) + 4, num(nlo), 'end'))
@@ -1333,7 +1339,7 @@ print(len(K & found))''' % sorted(keys))))
             r5 = min(4.0, (CW - 80) / float(span) * 0.45)   # 기간이 길어 하루 칸이 좁으면 점을 줄여 이웃 날과 겹치지 않게
             for d, vs in sorted(byday5.items()):   # 하루에 점 하나: 그날 목록들의 가운데 값, 가장 작은~큰 값은 세로 선(사람 결정 2026-12-24)
                 x5 = XD(d)
-                for i5, (Y5, cls5, col5, unit5, what5) in enumerate(((YS, 'srange', ECC, '%', ''), (YN, 'nrange', INK, '개', ' 이름만'))):
+                for i5, (Y5, cls5, col5, unit5, what5) in enumerate(((YS, 'srange', ECC, '%', ''), (YN, 'nrange', INK, '개', ' 이름만·잘림'))):
                     v5 = sorted(v[i5] for v in vs)
                     mid5, lo5, hi5 = int(round(statistics.median(v5))), v5[0], v5[-1]
                     tip5 = '%s%s 가운데 %s%s' % (d, what5, mid5, unit5) + (' · %s~%s%s · 목록 %d번' % (lo5, hi5, unit5, len(v5)) if len(v5) > 1 else '')
@@ -1345,16 +1351,16 @@ print(len(K & found))''' % sorted(keys))))
                         g5.append('<rect class="ndot" x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#fff" stroke="%s" stroke-width="%.1f"><title>%s</title></rect>' % (x5 - r5 * 0.85, Y5(mid5) - r5 * 0.85, r5 * 1.7, r5 * 1.7, col5, min(1.5, r5 * 0.35), tip5))
             g5.append(txt(60, 158, d0_.isoformat()[5:]) + txt(CW - 20, 158, d1_.isoformat()[5:], 'end'))
             CH5 = fig('c5', '③ 날짜별 변화 — 목록이 실린 날마다', '<svg viewBox="0 0 %d 164" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (
-                CW, E('목록 %d번: %s 몫 %s~%s%%, 이름만 실린 항목 %s~%s개.' % (len(pts5), big_name, min(p_[1] for p_ in pts5), max(p_[1] for p_ in pts5), min(p_[2] for p_ in pts5), max(p_[2] for p_ in pts5))), CW, ''.join(g5)),
-                '동그라미 = %s 몫, 네모 = 설명 없이 이름만 실린 항목 수(하루에 점 하나 — 그날 목록들의 가운데 값, 세로 선은 가장 작은 값~큰 값). 점선은 진단서의 대표 값(세션 중앙값)입니다.' % E(big_name),
-                tbl(['날짜', '%s 몫' % big_name, '이름만'], [(d, '%d%%' % sh, nn) for d, sh, nn in pts5]))
+                CW, E('목록 %d번: %s 몫 %s~%s%%, 이름만 실리거나 잘린 항목 %s~%s개.' % (len(pts5), big_name, min(p_[1] for p_ in pts5), max(p_[1] for p_ in pts5), min(p_[2] for p_ in pts5), max(p_[2] for p_ in pts5))), CW, ''.join(g5)),
+                '동그라미 = %s 몫, 네모 = 이름만 실리거나 설명이 잘린 항목 수(하루에 점 하나 — 그날 목록들의 가운데 값, 세로 선은 가장 작은 값~큰 값). 점선은 진단서의 대표 값(세션 중앙값)입니다.' % E(big_name),
+                tbl(['날짜', '%s 몫' % big_name, '이름만·잘림'], [(d, '%d%%' % sh, nn) for d, sh, nn in pts5]))
     if big and ser:
         idle_src = {x['source'] for x, _, _ in ie if x['source'].startswith('plugin:')}
         def parts_of(x):
             bs = x.get('by_source') or {}
             b_, i_ = bs.get('plugin:' + big_name, 0), sum(bs.get(k, 0) for k in idle_src)
             return b_, i_, max(0, x['chars'] - b_ - i_)
-        key = lambda x: (x['chars'], x.get('name_only'), tuple(sorted((x.get('by_source') or {}).items())))
+        key = lambda x: (x['chars'], clipped(x), tuple(sorted((x.get('by_source') or {}).items())))
         cnt = Counter(key(x) for x in ser)
         common = next(x for x in ser if key(x) == cnt.most_common(1)[0][0])
         rows2 = [('가장 흔한 목록' if cnt[key(common)] > 1 else '가장 이른 목록', common)] + ([('가장 최근 목록', ser[-1])] if key(ser[-1]) != key(common) else [])
@@ -1372,14 +1378,14 @@ print(len(K & found))''' % sorted(keys))))
                     g.append('<rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="%s"><title>%s %s자</title></rect>' % (x0, y, max(1, Xc(v) - 200 - 2), col, E(nm), num(v)))
                     x0 += Xc(v) - 200
             g.append(txt(Xc(x['chars']) + 8, y + 13, '%s자' % num(x['chars']), bold=True, col=INK))
-            g.append(txt(200, y + 32, '설명 없이 이름만 실린 항목 %s/%s개' % (num(x.get('name_only') or 0), num(x.get('items') or 0))))
+            g.append(txt(200, y + 32, '이름만 실리거나 설명이 잘린 항목 %s/%s개' % (num(clipped(x)), num(x.get('items') or 0))))
             y += 46
         if capv:
             b_, i_, k_ = parts_of(rows2[-1][1])
             g.append(txt(0, y + 13, '%s%s 끄면(추정)' % (big_name, josa(big_name, '을', '를')), col=INK))
             g.append('<rect x="200" y="%d" width="%.1f" height="18" rx="3" fill="url(#p2dot)"/><rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="url(#p2line)"/>' % (y, max(1, Xc(i_) - 200 - 2), Xc(i_), y, max(1, Xc(i_ + k_) - Xc(i_) - 2)))
             g.append('<rect x="%.1f" y="%d" width="%.1f" height="18" rx="3" fill="url(#h2)" stroke="%s" stroke-dasharray="4 2"><title>추정</title></rect>' % (Xc(i_ + k_), y, max(2, Xc(capv) - Xc(i_ + k_)), INK2))
-            g.append(txt(200, y + 32, '빗금 = 이름만 실리던 항목이 설명을 되찾아 다시 찰 수 있는 자리(추정)'))
+            g.append(txt(200, y + 32, '빗금 = 이름만 실리거나 잘린 항목이 설명을 되찾아 다시 찰 수 있는 자리(추정)'))
             cmin_, cmax_ = min(chs), max(chs)
             g.append('<rect class="capband" x="%.1f" y="2" width="%.1f" height="%d" fill="#9ca3af" fill-opacity="0.18"><title>목록 합이 머문 범위 %s~%s자</title></rect>' % (Xc(cmin_), max(2, Xc(cmax_) - Xc(cmin_)), y + 20, num(cmin_), num(cmax_)))
             g.append(txt(200, y + 64, '회색 띠 = 목록 합이 머문 범위 %s~%s자(세션 %d개)' % (num(cmin_), num(cmax_), len(chs))))
@@ -1389,8 +1395,8 @@ print(len(K & found))''' % sorted(keys))))
         sw = lambda f: '<svg width="22" height="12"><rect width="22" height="12" rx="2" fill="%s"/></svg>' % f
         CH2 = fig('c2', '④ 세션마다 읽는 목록을 무엇이 차지하나 — 효과가 아니라 몫<div class="leg">%s %s · %s 안 부른 다른 것 · %s 쓰는 것</div>' % (sw(ECC), E(big_name), sw('url(#p2dot)'), sw('url(#p2line)')),
                   '<svg viewBox="0 0 %d %d" role="img" aria-label="%s" style="width:100%%;max-width:%dpx;height:auto;display:block">%s</svg>' % (CW, y + 4, E(lab2), CW, ''.join(g)), '',
-                  tbl(['목록', '날짜', '같은 목록 세션', big_name, '안 부른 다른 것', '쓰는 것', '합', '이름만'],
-                      [(l, x.get('day') or '날짜 모름', cnt[key(x)]) + tuple(num(v) for v in parts_of(x)) + (num(x['chars']), num(x.get('name_only') or 0)) for l, x in rows2]))
+                  tbl(['목록', '날짜', '같은 목록 세션', big_name, '안 부른 다른 것', '쓰는 것', '합', '이름만·잘림'],
+                      [(l, x.get('day') or '날짜 모름', cnt[key(x)]) + tuple(num(v) for v in parts_of(x)) + (num(x['chars']), num(clipped(x))) for l, x in rows2]))
     try:
         import datetime as _dt
         d0, d1 = _dt.date.fromisoformat(_D.local_day(SINCE)), _dt.date.fromisoformat(_D.local_day(S['end']))

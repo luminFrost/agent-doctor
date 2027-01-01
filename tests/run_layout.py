@@ -312,11 +312,28 @@ def whole():
     ok('L30', '되풀이한 역할: 시킨 글이 말한 프로젝트에 세고, 이제 없는 프로젝트의 일은 세지 않음', len(x) == 1 and '화면 후기: 시킨 일 3번에서 6번 부름' in x[0]['note'] and not proj(v, 'api')['items'], v['projects'])
     ok('L31', '설명이 긴 만큼 글자 수를 말함', x and '약 %s자' % format(int(round(len(role) + 16, -1)), ',') in x[0]['note'], [x, len(role) + 16])
     pc.done()
+    pc = PC({'shop/CLAUDE.md': keep})
+    for d, name in zip(days, ('기준 대조 검증', '빠진 줄 찾기', '화면 글 확인')):      # 이름이 저마다 달라 묶음 이름이 '기준 대조 검증 등'
+        pc.work(d, pc.w + '/shop', calls=[dict(name=name, text=role)])
+    x = [x for x in items(pc.run()) if x['rule'] == 'repeat-role']
+    put(pc.w + '/shop/.claude/agents/check.md', '---\nname: check\ndescription: 기준 대조 검증을 맡는다\n---\n- 본 것만 적는다\n')
+    y = [x for x in items(pc.run()) if x['rule'] == 'repeat-role']
+    ok('L50', '되풀이한 역할: 그 일을 맡은 agent를 만들면 묶음 이름 끝의 "등" 때문에 다시 권하지 않음', len(x) == 1 and x[0]['note'].startswith('기준 대조 검증 등: ') and not y, [x, y])
+    pc.done()
+    got = []
+    for first, desc in (('조사', '이미 조사한 자료를 표로 옮겨 적는다'), ('신호 등', '신호 처리 코드를 고친다')):
+        pc = PC({'shop/CLAUDE.md': keep, 'shop/.claude/agents/other.md': '---\nname: other\ndescription: %s\n---\n- 본 것만 적는다\n' % desc})
+        for d, name in zip(days, (first, '색 고르기', '빠진 줄 찾기') if first == '조사' else (first,) * 3):
+            pc.work(d, pc.w + '/shop', calls=[dict(name=name, text=role)])
+        got.append([x['note'].split(':')[0] for x in items(pc.run()) if x['rule'] == 'repeat-role'])
+        pc.done()
+    ok('L52', '되풀이한 역할: "등"을 떼면 한 낱말만 남는 이름은 떼지 않음. 그 낱말이 우연히 든 다른 agent 때문에 권하는 것이 사라지지 않음', got == [['조사 등'], ['신호 등']], got)
     pc = PC({'shop/CLAUDE.md': '# shop\n\n1. `docs/spec.md` — 무엇을 만드나\n   눌러 보는 그림\n\n## 지금 상태\n- 결제 화면을 만드는 중이고 주문은 끝났다\n- 다음은 배송 화면을 만든다\n\n## 규칙\n- 답은 짧게 쓴다 언제나 그렇게 한다(10/21에 실제로 그랬다)\n- 바꾼 뒤에는 `npm test`\n- 색은 토큰만 쓴다 언제나\n\n## 함정\n- 숨긴 창은 그려지지 않는다\n', 'shop/docs/spec.md': '# 1\n',
              'api/CLAUDE.md': '- 답은 길게 쓴다 언제나 그렇게 한다\n- 바꾼 뒤에는 `make test`\n- 색은 토큰만 쓴다 늘\n'})
     v = pc.run()
     pc.done()
     r = [(x['name'], x['now'], x['to']) for x in (proj(v, 'shop')['inside'] or [dict(rows=[])])[0]['rows']]
+    ok('L51', '지난 일이 섞인 규칙: 짧은 까닭은 규칙 옆에 남기고 날짜와 경위만 옮기라고 함', '까닭은 남기' in v['rules']['history-in-rule']['to'] and not any('까닭' in y['go']['what'] for y in items(v, 'history-in-rule')) and items(v, 'history-in-rule'), v['rules']['history-in-rule'])
     ok('L32', '문서 안 구조: 섞인 줄이 있는 문서만, 있는 줄을 네 칸에 나누고 옮길 줄은 뺌', r == [('정본 문서', '3~4', '그대로'), ('확인 명령', '12', '없는 명령은 빼기'), ('지킬 규칙', '11, 13', '한곳에 모으기 · 지난 일은 이력 문서로'), ('자주 틀리는 것', '16', '그대로')] and proj(v, 'api')['inside'] == [], r)
     q = PC({'shop/CLAUDE.md': '## 지금 상태\n- 결제 화면을 만드는 중이고 주문은 끝났다\n- 다음은 배송 화면을 만든다\n', 'shop/.claude/rules/b.md': '## 진행 상황\n- 로그인은 끝났고 결제는 반쯤 했다\n- 다음은 주문 응답을 만든다\n'})
     n = proj(q.run(), 'shop')['next']

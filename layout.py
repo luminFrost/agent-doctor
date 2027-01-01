@@ -197,7 +197,7 @@ def history(p, rule):
             short = {n: t for n, t in M.text_lines(M.read(x['path'])) if n not in old and rx.search(CODE.sub(' ', t))}
             got = sorted({**old, **{n: around(t, rx) for n, t in short.items()}}.items())
             if got:
-                out.append(item(rule, x['path'], got, go=p['dir'] and dict(p=p['at'].get('log') or LOG, what='지난 일과 까닭')))
+                out.append(item(rule, x['path'], got, go=p['dir'] and dict(p=p['at'].get('log') or LOG, what='지난 일')))
     return out
 
 
@@ -387,7 +387,7 @@ def habit_roles(p, rule):
     out, rx = [], re.compile(rule['from'])
     heads = [re.sub(r'\s+', ' ', M.read(x['path'])[:2000]) for x in p['docs'] + p['wide'] if x['role'] == 'agent'] if p['dir'] else []
     for g in H.roles(p['called'], rule['times'], rule['days'], rule['chars'], rule['alike']) if p['dir'] else ():
-        if any(g['name'] in h for h in heads):
+        if any(re.sub(r'(?<= )(\S+) 등$', r'\1', g['name']) in h for h in heads):      # 이름이 저마다 다른 묶음은 끝에 '등'이 붙는다. 한 낱말만 남으면 다른 일을 하는 agent에도 들어 있기 쉬워 떼지 않는다
             continue      # 이미 그 일을 하는 agent가 있다
         plug = 2 * sum(bool(rx.search(t)) for t in g['texts']) > g['n']
         out.append(item(rule, p['dir'], [(None, ', '.join(g['names'][:6]) + (' 외 %d' % (len(g['names']) - 6) if len(g['names']) > 6 else ''))],

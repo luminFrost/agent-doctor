@@ -62,8 +62,12 @@ class Talk:
     def sh(self, at, cmd, sec=1, **k):
         d, t = at[:11], at[11:]
         h, m, s = (int(x) for x in t[:8].split(':'))
-        e = h * 3600 + m * 60 + s + sec
-        self.tool(at, '%s%02d:%02d:%02dZ' % (d, e // 3600, e // 60 % 60, e % 60), 'Bash', dict(command=cmd, **({'run_in_background': True} if k.pop('bg', 0) else {})), **k)
+        e = h * 3600 + m * 60 + s + (sec or 0)
+        end, bg, i = '%s%02d:%02d:%02dZ' % (d, e // 3600, e // 60 % 60, e % 60), k.pop('bg', 0), '%s-t%d' % (self.name, self.n)
+        self.tool(at, at if bg else end, 'Bash', dict(command=cmd, **({'run_in_background': True} if bg else {})), **k)
+        if bg and sec is not None:      # 뒤에서 돌린 것은 부르자마자 답이 오고, 끝난 때는 알림 줄에만 있다
+            with open(self.f, 'a', encoding='utf8') as fh:
+                fh.write(json.dumps(dict(type='queue-operation', operation='enqueue', timestamp=end, content='<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>%s</tool-use-id>\n<status>completed</status>\n</task-notification>' % i)) + '\n')
 
 
 KO, EN = '결과를 확인했고 시험도 모두 통과했습니다. ' * 4, 'I checked the result and every single test has passed now. ' * 3
@@ -101,6 +105,77 @@ def mending(root):
     ok('K64', '드물게 어기던 규칙은 더 오래 지켜야 나아짐(전처럼 어겼다면 두 번은 어겼을 만큼)', r['state'] == 'some' and r['run'] == 11, r)
     r = see([(day - 3, h, True) for h in range(12)])
     ok('K65', '어긴 적이 없으면 마지막으로 어긴 때도 없음', r['state'] == 'good' and r['last'] is None and r['run'] == 12, r)
+
+
+def recount(root):
+    """0.24.4: '뒤에서'를 세는 법이 바뀜. 전에 센 수와 섞지 않는다"""
+    cfg, app, store = (os.path.join(root, 'four', x) for x in ('cfg', 'app', 'keep.json'))
+    os.makedirs(cfg)
+    os.makedirs(app)
+    open(cfg + '/CLAUDE.md', 'w', encoding='utf8').write('- 1분 넘게 걸릴 명령은 뒤에서 돌린다(run_in_background)\n- 답은 한국어로 쓴다\n')
+    t = Talk(cfg, 'app', app)
+    for h in range(8):
+        t.sh('2026-12-18T%02d:00:00Z' % h, 'npm run build', 200)
+    t.say('2026-12-18T09:00:00Z', KO)
+
+    def run(*a):
+        p = subprocess.run([sys.executable, '-B', ROOT + '/keep.py', '--config', cfg, '--store', store, '--guard', root + '/four/guard', '--until', UNTIL, *a], capture_output=True, text=True)
+        return json.loads(p.stdout) if p.returncode == 0 else sys.exit(p.stderr)
+    run()
+    s = json.load(open(store, encoding='utf8'))
+    for r in s['rules']:                                                     # 0.24.3이 남긴 것: 지워진 기록에서 센 옛 시간이 있고, 셈 이름표가 없다
+        r.pop('how', None)
+        r['hours'] = {'2026-11-01T00': [40, 0], **{h: n[:2] for h, n in r['hours'].items()}}
+        r['told'] = 'good'
+    was = lambda v: {r['kind']: [sum(w[i] for w in r['weeks']) for i in (0, 1)] for r in v['rules']}
+    open(store, 'w', encoding='utf8').write(json.dumps(s))
+    old = run('--quick')
+    q, v = was(old), run()
+    stale = lambda v: {r['kind']: r.get('stale') for r in v['rules']}
+    ok('K72', '다시 세기 전에는 전에 세던 방법의 숫자라고 표시하고, 세면 사라짐', stale(old) == dict(bg=True, ko=False) and stale(v) == dict(bg=False, ko=False), [stale(old), stale(v)])
+    ok('K68', '다시 세기 전에는 전에 센 것을 그대로 보이고, 다시 세면 세는 법이 바뀐 규칙만 옛 수를 버림', q == dict(bg=[40, 8], ko=[41, 0]) and was(v) == dict(bg=[0, 8], ko=[41, 0]), [q, was(v)])
+    ok('K69', '세는 법이 바뀐 것을 "다시 어김"으로 알리지 않음', v['relapsed'] == [] and [r['state'] for r in v['rules'] if r['kind'] == 'bg'] == ['bad'], v['relapsed'])
+    s = json.load(open(store, encoding='utf8'))
+    for r in s['rules']:
+        r['hours']['2026-11-01T00'] = [30, 0, 0]
+    open(store, 'w', encoding='utf8').write(json.dumps(s))
+    ok('K70', '새로 세기 시작한 뒤에는 기록이 지워져도 센 값이 남음', was(run())['bg'] == [30, 8], s['rules'])
+    for h in range(12):
+        t.sh('2026-12-19T%02d:00:00Z' % h, 'npm run dev', None, bg=1)
+    r = next(r for r in run()['rules'] if r['kind'] == 'bg')
+    ok('K71', '아는 것보다 모르는 것이 많으면 지켜졌는지 말하지 않음', r['state'] == 'wait' and r['week'] == [0, 8] and r['unsure'] == 12, r)
+
+
+def notices(root):
+    """0.24.4: 뒤에서 돌린 명령의 알림. 끝났다는 알림만 끝난 때로 읽는다"""
+    at = lambda s: 1797559200 + s
+
+    def one(*notes, back=True):
+        inp = dict(command='npm run e2e', **({'run_in_background': True} if back else {}))
+        row = lambda t, kind, b: (at(t), dict(type=kind, cwd='/w', message=dict(role=kind, id='m', content=[b])))
+        rows = [row(0, 'assistant', dict(type='tool_use', id='t1', name='Bash', input=inp)), row(0.5, 'user', dict(type='tool_result', tool_use_id='t1', content='ok'))]
+        for t, status, *more in notes:
+            rows.append((at(t), dict(type='queue-operation', operation='enqueue', content='<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>t1</tool-use-id>\n%s<summary>x</summary>\n%s</task-notification>' % ('<status>%s</status>\n' % status if status else '', ''.join(more)))))
+        rows.sort(key=lambda x: x[0])
+        return [K.judge(dict(kind='bg', dirs=None), x) for x in K.walk(rows) if x[0] == 'cmd']
+    YES, NO, DUNNO = [(True, '')], [None], [(None, '')]
+    got = [one((200, 'completed')), one((9, 'completed')), one((200, 'failed')), one()]
+    ok('K73', '뒤에서: 끝났다는 알림까지가 걸린 시간. 실패로 끝난 것도 끝난 것', got == [YES, NO, YES, DUNNO], got)
+    got = [one((9, '')), one((9, ''), (200, 'completed')), one((9, 'completed'), (900, 'completed')), one((0.2, 'completed'))]
+    ok('K74', '뒤에서: 끝남 표시가 없는 중간 알림은 끝난 것으로 읽지 않고, 알림이 여러 번이면 첫 끝남을, 답보다 먼저 온 알림도 읽음', got == [DUNNO, YES, NO, NO], got)
+    got = [one((9, x)) for x in ('killed', 'stopped')] + [one((200, 'killed'))]
+    ok('K75', '뒤에서: 도중에 멈춘 짧은 명령은 끝까지 두면 얼마나 걸렸을지 모르므로 모름', got == [DUNNO, DUNNO, YES], got)
+    two = K.ENDED.findall('<task-notification><tool-use-id>a</tool-use-id></task-notification><task-notification><tool-use-id>b</tool-use-id><status>completed</status></task-notification>')
+    ok('K76', '한 줄에 알림이 둘이면 남의 끝남 표시를 가져오지 않음', [x[0] for x in two] == ['b'], two)
+
+
+def apart():
+    """0.24.4: 막을 규칙 하나가 깨져도 나머지는 그대로 막는다"""
+    good = dict(key='b', kind='nocmd', what='npm publish', text='x', dirs=None)
+    call = lambda *bad: U.hook(dict(hook_event_name='PreToolUse', tool_name='Bash', cwd='/w', tool_input=dict(command='npm publish')), dict(rules=[*bad, good]))
+    got = [call(x) for x in (dict(key='a', dirs=None), dict(key='a', kind='nocmd', dirs=5), dict(key='a', kind='nocmd', what=5, text='x', dirs=None), 'x', None)]
+    ok('K77', '규칙 하나가 깨져도 나머지는 막음', all(x and x[1]['key'] == 'b' and x[0]['hookSpecificOutput']['permissionDecision'] == 'deny' for x in got), got)
+    ok('K78', '깨진 규칙만 있으면 막지도 멈추지도 않음', U.hook(dict(hook_event_name='PreToolUse', tool_name='Bash', cwd='/w', tool_input=dict(command='npm publish')), dict(rules=[dict(key='a', dirs=None)])) is None)
 
 
 def more(root):
@@ -196,7 +271,9 @@ def main():
     a.sh('2026-12-10T02:00:00Z', 'npm run build', 200)                       # 넣기 전 오래 1
     a.sh('2026-12-16T02:00:00Z', 'npm run build', 200)                       # 넣은 날도 넣기 전으로
     a.sh('2026-12-18T02:00:00Z', 'npm run build', 200)                       # 넣은 뒤 1
-    a.sh('2026-12-18T02:10:00Z', 'npm run e2e', 1, bg=1)
+    a.sh('2026-12-18T02:10:00Z', 'npm run e2e', 90, bg=1)
+    a.sh('2026-12-18T02:14:00Z', 'npm run lint', 9, bg=1)                     # 뒤에서 돌렸지만 짧음: 지킬 자리가 아니다
+    a.sh('2026-12-18T02:16:00Z', 'npm run dev', None, bg=1)                  # 끝났다는 알림이 없음: 모른다
     a.sh('2026-12-18T02:12:00Z', 'ls', 2)
     a.sh('2026-12-18T03:00:00Z', 'npm publish', 1)
     a.sh('2026-12-18T03:01:00Z', "cat > x <<'E'\nnpm publish\nE", 1)
@@ -225,7 +302,8 @@ def main():
     ok('K10', '셀 수 있는 규칙만 모으고 모든 규칙 줄 수도 센다', sorted(r) == sorted(['bg', 'ko', 'nocmd', 'test', 'nofile', 'mix', 'pr']) and v['lines'] == 9, (sorted(r), v['lines']))
     ok('K11', '계정 규칙이 프로젝트 규칙보다 앞선다', r['ko']['dirs'] is None and r['ko']['file'] == cfg + '/CLAUDE.md' and r['nocmd']['dirs'] == [shop], r['ko'])
     ok('K12', '한국어 답: 넣기 전 어김 4, 넣은 뒤 지킴 9', r['ko']['before'] == [0, 4] and r['ko']['after'] == [9, 0] and r['ko']['state'] == 'good', r['ko'])
-    ok('K13', '뒤에서: 짧은 명령은 세지 않고, 넣은 날은 넣기 전으로', r['bg']['before'] == [0, 2] and r['bg']['after'] == [1, 1] and r['bg']['state'] == 'wait', r['bg'])
+    ok('K13', '뒤에서: 뒤에서 돌렸어도 짧은 명령은 세지 않고, 넣은 날은 넣기 전으로', r['bg']['before'] == [0, 2] and r['bg']['after'] == [1, 1] and r['bg']['state'] == 'wait', r['bg'])
+    ok('K67', '뒤에서: 얼마나 걸렸는지 모르는 것은 지킨 것에도 어긴 것에도 넣지 않고 따로 셈', r['bg'].get('unsure') == 1 and {x.get('unsure') for k, x in r.items() if k != 'bg'} == {0} and [e['text'] for e in r['bg']['ex']] == ['npm run build'] * 3, {k: x.get('unsure') for k, x in r.items()})
     ok('K14', '쓰지 않을 명령: 예문·막힌 것·다른 프로젝트는 빼고 1번', r['nocmd']['week'][1] == 1 and r['nocmd']['state'] == 'some', r['nocmd'])
     ok('K15', '커밋 전 시험: 지킴 2, 어김 1', r['test']['week'] == [2, 1], r['test'])
     ok('K16', '편집과 커밋을 한 답에 보낸 것 1번', r['mix']['week'] == [2, 1], r['mix'])
@@ -289,6 +367,12 @@ def main():
     ok('K42', '지켜지던 규칙을 다시 어기면 한 번만 알린다', one['relapsed'] == ['ko|'] and two['relapsed'] == [], (one['relapsed'], two['relapsed']))
     more(root)
     mending(root)
+    recount(root)
+    for t in (lambda: notices(root), apart):
+        try:
+            t()
+        except Exception as e:
+            ok('K7x', '알림과 깨진 규칙 시험이 끝까지 돎', False, repr(e))
     shutil.rmtree(root)
     print('%d/%d' % (sum(res), len(res)))
     sys.exit(0 if all(res) else 1)

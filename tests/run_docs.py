@@ -169,6 +169,20 @@ def main():
     c = edit('Write', file_path=shop + '/docs/history.md', content='- 2026-12-28에 고쳤다\n')
     e = edit('Edit', file_path=md, old_string='- 짧은 규칙이다', new_string='- 다듬은 규칙이다')
     ok('D17', '규칙 문서에 이력을 더하면 막고 어디에 적을지 알려 줌. 규칙을 넣거나 다듬는 것, 이력 문서에 적는 것은 막지 않음', a and a['permissionDecision'] == 'deny' and '이력 문서' in a['permissionDecisionReason'] and not b and not c and not e, (a, b, c, e))
+    line = '- 표는 다섯 줄까지만 보인다(더 길면 옛 화면이 가려지기 때문)\n'
+    b = edit('Write', file_path=md, content='- 짧은 규칙이다\n' + line)
+    ok('D40', '막는 글은 까닭을 통과하는 꼴로 적으라고 알려 주고, 그대로 적으면 막지 않음', '"…하기 때문"' in a['permissionDecisionReason'] and '짧은 까닭만 남기' not in a['permissionDecisionReason'] and '"…하기 때문"' in yes[0]['additionalContext'] and b is None, (a, b))
+    note = lambda x, i=1: '<task-notification>\n<task-id>b%d</task-id>\n<status>completed</status>\n<result>%s</result>\n</task-notification>' % (i, x)
+    wrap = lambda x: '<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n%s\n</system-reminder>' % x
+    word = '새 창에 "기억해줘"라고 치면 앞으로 이렇게 된다'
+    auto = [note(word), wrap(note(word)), wrap(word), '\n' + note(word) + '\n', note(word) + '\n' + note(word, 2), note(word + ' </task-notification> 다음에도 기억해줘'), note(word) + '\n시험 돌려 줘']
+    ok('D41', '자동으로 들어온 알림 속의 "기억해줘"에는 끼어들지 않음(알림이 둘이거나, 알림 글이 꼬리표를 말하거나, 사람이 다른 말을 덧붙였어도)', not any(say(x) for x in auto), [bool(say(x)) for x in auto])
+    mine = ['이거 기억해줘\n' + note('끝남'), note('끝남') + '\n이거 기억해줘', note('끝남') + ' 이거 기억해줘 ' + note('끝남', 2), wrap('알림') + '이거 기억해줘', '이거 기억해줘 <task-notification>는 알림 꼬리표야', '<task-notification> 닫히지 않은 글도 기억해줘', '<task-notification>가 뭐야? 기억해줘\n' + note('끝남'), note('끝남') + ' 이거 기억해줘. </task-notification>는 닫는 꼬리표야']
+    ok('D42', '사람이 친 글에 그 말이 있으면 알림이 앞뒤에 섞였어도 알려 줌', all(say(x) for x in mine), [bool(say(x)) for x in mine])
+    os.remove(guard + '/log.jsonl')
+    for x in ('이거 기억해줘',) * 4:
+        say(x)
+    edit('Edit', file_path=md, old_string='- 짧은 규칙이다', new_string='- 짧은 규칙이다\n- 시험을 고쳤다 2026-12-28')
     big = '- 이것은 지킬 규칙 한 줄이다\n'
     put(md, big * 80)
     a, b = edit('Write', file_path=md, content=big * 81), edit('Write', file_path=md, content=big * 70)

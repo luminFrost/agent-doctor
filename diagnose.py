@@ -136,11 +136,20 @@ def _list_items(content):
     """skill 목록 글 → 항목들. "- 이름: 설명"으로 시작하는 줄이 새 항목이고, 이어지는 줄은 앞 항목에 붙는다(설명이 여러 줄인 skill)"""
     items = []
     for ln in content.splitlines():
+        if ln.startswith('This list is shortened'):      # 목록 끝에 붙는 안내: 항목이 아니다
+            break
+        if ln.startswith(('The skills below are served by MCP servers', 'End of the skills that MCP servers serve')):      # MCP가 준 skill의 앞뒤에 붙는 안내
+            continue
         if LIST_RE.match(ln):
             items.append(ln)
         elif items:
             items[-1] += '\n' + ln
-    return items
+    return [x.rstrip('\n') for x in items]
+
+
+def _cut_items(content):
+    """설명이 '…'로 잘린 항목들. 줄였다는 안내가 있을 때만 본다(원래 '…'로 끝나는 설명도 있다)"""
+    return {x for x in _list_items(content) if x.rstrip('"').endswith('…')} if '\nThis list is shortened' in content else set()
 
 
 def _line_key(e):
@@ -251,7 +260,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
         sub = '/subagents/' in rel or os.path.basename(f).startswith('agent-')
         proj = rel.split('/')[-4] if '/subagents/' in rel else rel.split('/')[-2]
         R = dict(file=f, cwd=None, talk=False, source=None, sub=sub, entry=None, entry_any=None, first_text=None, here=set(), first=None, copied_start=None, inside=False,
-                 started=first_ts_of.get(f), docs={}, sk=set(), skn=set(), ag=set(), tl=set())
+                 started=first_ts_of.get(f), docs={}, sk=set(), cut=set(), skn=set(), ag=set(), tl=set())
         tool_by_id = {}
         try:
             fh = open(f, encoding='utf8', errors='replace')
@@ -310,6 +319,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                                 R['sk'] = {ln for ln in R['sk'] if LIST_RE.match(ln).group(1).rstrip(':') not in nm_new} | set(lines)
                             else:
                                 R['sk'] = set(lines)   # 전체 목록: 한 세션은 마지막 전체 목록(+그 뒤 덧붙임)으로 셈, 여러 번 실려도 합치지 않음(사람 결정 2026-12-24)
+                            R['cut'] = (R['cut'] | _cut_items(str(a.get('content') or ''))) & R['sk']
                             R['skn'].update(names)
                         elif at == 'agent_listing_delta' and not side:
                             names = [str(x) for x in (a.get('addedTypes') or [])]
@@ -491,6 +501,7 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
                 listing_at.append(st.timestamp() if st else 0)
                 listing_series.append(dict(day=st.astimezone().strftime('%Y-%m-%d') if st else None, chars=sum(len(x) + 1 for x in R['sk']), items=len(R['sk']),
                                            name_only=sum(1 for x in R['sk'] if ': ' not in x),   # 설명 없이 이름만 실린 항목(글자 예산에 걸려 설명이 빠짐)
+                                           cut=len(R['cut']),      # 설명이 잘린 항목(새 형식)
                                            by_source={k: c['chars'] for k, c in sorted(got.items()) if c['chars']}))
         if R['first'] and R['copied_start'] is not True and R['started'] is not None and R['started'] >= begin:
             starts.append(R['first'])      # 기간 안에서 시작한(이어 연 것이 아닌) 세션의 진짜 시작만
@@ -516,11 +527,12 @@ def scan(pdir, days=30, until=None, plugins=(), servers=()):
 
 
 def _listing_cap(series):
-    """목록 글자 예산(상한) 판정: 이름만 실린 항목이 있는 세션이 절반 이상이면 상한에 걸린 것 — 이때 하나를 꺼도 목록 글자는 그만큼 줄지 않는다(빈자리를 다른 설명이 채움)"""
+    """목록 글자 예산(상한) 판정: 이름만 실리거나 설명이 잘린 항목이 있는 세션이 절반 이상이면 상한에 걸린 것 — 이때 하나를 꺼도 목록 글자는 그만큼 줄지 않는다(빈자리를 다른 설명이 채움)"""
     if not series:
         return dict(hit=False, sessions=0, hit_sessions=0, name_only_median=None, chars_min=None, chars_max=None, chars_median=None)
-    hs = [x for x in series if x['name_only'] > 0]
-    return dict(hit=len(hs) * 2 >= len(series), sessions=len(series), hit_sessions=len(hs), name_only_median=_med([x['name_only'] for x in series]),
+    short = [x['name_only'] + x['cut'] for x in series]
+    hs = [n for n in short if n]
+    return dict(hit=len(hs) * 2 >= len(series), sessions=len(series), hit_sessions=len(hs), name_only_median=_med(short),
                 chars_min=min(x['chars'] for x in series), chars_max=max(x['chars'] for x in series), chars_median=_med([x['chars'] for x in series]))
 
 
