@@ -26,6 +26,9 @@ AV=$(python3 -c "import json;print(json.load(open('app/package.json'))['version'
 LV=$(python3 -c "import json;d=json.load(open('app/package-lock.json'));print(d['version'], d['packages']['']['version'])")
 [ "$EV" = "$AV" ] && [ "$LV" = "$AV $AV" ] || fail "버전이 어긋난다: 엔진 $EV, 앱 $AV, 잠금 $LV — 세 곳을 같게 한다"
 TAG="v$AV"
+# gh에 맡기면 터미널에 남은 GH_REPO를 따라 다른 저장소에 올릴 수 있다
+REPO=$(git remote get-url origin 2>/dev/null | sed -nE 's#^(https://([^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\3#p' | sed 's/\.git$//')
+[ -n "$REPO" ] || fail "올릴 GitHub 저장소를 알 수 없다: git remote get-url origin"
 ASSET="agent-doctor-$AV-arm64.dmg"
 python3 -c "import json,sys;sys.exit(not json.load(open('app/package.json'))['feedback']['url'].startswith('https://'))" || fail "의견을 받는 곳의 주소가 없다: app/package.json의 feedback.url (만드는 법은 relay/README.md)"
 SUM=$(sed -n "s/^- \*\*${AV//./\\.}\*\* ([0-9-]*) — //p" CHANGELOG.md | head -1)
@@ -35,7 +38,7 @@ if [ "$DRY" = 0 ]; then
   [ "$(git branch --show-current)" = main ] || fail "main 브랜치에서 내보낸다(지금: $(git branch --show-current))"
   git fetch -q origin main
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "GitHub의 main과 다르다. 올리거나 받은 뒤 내보낸다"
-  gh release view "$TAG" >/dev/null 2>&1 && fail "GitHub에 $TAG Release가 이미 있다"
+  gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 && fail "GitHub에 $TAG Release가 이미 있다"
 fi
 
 # 2. 전체 시험
@@ -58,8 +61,8 @@ if [ "$BUILD" = 1 ]; then
 fi
 
 # 4. GitHub Release (시험판 표시를 하지 않는다 — 하면 앱의 '업데이트 확인'이 찾는 최신 판에서 빠진다)
-echo "만들 Release: $TAG, 자산 $ASSET"
-CMD=(gh release create "$TAG" "app/release.noindex/$ASSET" --title "$AV — $SUM" --notes-file "$NOTES" --target "$(git rev-parse HEAD)")
+echo "만들 Release: $REPO $TAG, 자산 $ASSET"
+CMD=(gh release create -R "$REPO" "$TAG" "app/release.noindex/$ASSET" --title "$AV — $SUM" --notes-file "$NOTES" --target "$(git rev-parse HEAD)")
 if [ "$DRY" = 1 ]; then
   echo "(--dry-run) 실행할 명령: ${CMD[*]}"
   exit 0
@@ -67,4 +70,4 @@ fi
 "${CMD[@]}"
 git fetch -q --tags origin || echo "주의: 태그를 받아 오지 못했다. git fetch --tags 를 하면 주간 보고에 이 버전이 나온다"
 echo "올림: $TAG"
-echo "잘못 냈으면: gh release delete $TAG --yes --cleanup-tag  (사용자는 그 전 Release를 최신으로 받는다)"
+echo "잘못 냈으면: gh release delete $TAG -R $REPO --yes --cleanup-tag  (사용자는 그 전 Release를 최신으로 받는다)"

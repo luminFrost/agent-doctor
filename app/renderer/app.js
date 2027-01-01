@@ -764,6 +764,7 @@ function drawLock() {
   $$('#h-one [data-lock]').forEach((b) => { b.disabled = locked || !(S && S.python); });
   $('#rp-cancel').hidden = !rpBusy;
   $('#ly-cancel').hidden = !lyRunning;
+  dcHold(locked);
 }
 function lockBtns(on) { locked = on; drawLock(); }
 async function scan() {
