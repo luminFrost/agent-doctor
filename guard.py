@@ -26,6 +26,7 @@ LOOKS = CUTTERS | QUOTERS | {'git', 'gh', 'ls', 'cat', 'find', 'wc', 'diff', 'jq
 OLD = re.compile(r'(?:^|/)V\d[\w.]*__[^/]*\.(?:sql|java)$|(?:^|/)migrations?/(?:.*/)?[^/]+\.(?:sql|py|rb|ts|js|php)$')      # 마이그레이션 파일
 LIMIT = 1000           # 규칙 문서 하나의 글자 상한(사용자가 바꿀 수 있음)
 SAVE = re.compile(r'기억해|기억하|적용해 ?(?:줘|주|둬)|앞으로는?\s|규칙(?:으로|에)\s*(?:넣|추가|저장|적)|잊지 ?(?:마|말)|\bremember (?:this|that|to)\b|\bfrom now on\b', re.I)      # 오래 남기라는 말
+AUTO = ('task-notification', 'system-reminder')      # 사람이 치지 않아도 들어오는 글의 꼬리표
 # 지난 일: 날짜, 작업 번호, 줄 끝 괄호 속 지난 일
 PAST = re.compile(r'(?<!\d)20\d\d-\d\d-\d\d(?!\d)(?!\s*(?:까지|부터|이후|전까지))|\b20\d{6}-[a-z]|\([^()]*(?:(?:했다|됐다|였다|었다|았다|났다|받았다)(?!면)|했음|됐음|였음|었음|났음|적이 있(?!으면|다면)|지적(?!받으면|하면|할|이 있으면))[^()]*\)\s*\.?$')
 GIT_WAIT = 3           # 언제 커밋했는지 git에 묻는 데 기다리는 시간(초)
@@ -143,6 +144,14 @@ def not_korean(text):
     return sum('가' <= c <= '힣' for c in ls) < KO_PART * len(ls)
 
 
+def typed(text):
+    """저절로 들어온 알림을 뺀, 사람이 친 글"""
+    t = text.strip()
+    if any(t.startswith('<%s>' % x) and t.endswith('</%s>' % x) and t.count('<%s>' % x) == 1 for x in AUTO):      # 통째로 알림 하나(알림 글이 꼬리표를 말할 수도 있다)
+        return ''
+    return re.sub(r'<(%s)>(?:(?!<\1>).)*?</\1>' % '|'.join(AUTO), ' ', t, flags=re.S)
+
+
 def inside(cwd, dirs):
     return dirs is None or any(cwd == d or cwd.startswith(d.rstrip('/') + '/') for d in dirs)
 
@@ -204,7 +213,7 @@ def after_edit(tool, inp):
 
 PLACE = ('저장하기 전에 자리를 먼저 정하세요. 1) 정말 오래 지킬 규칙인가? 이번 작업에만 필요하면 저장하지 않는다. '
          '2) 어디까지 적용되나? 모든 프로젝트면 전역 규칙(~/.claude/CLAUDE.md), 이 프로젝트면 프로젝트 규칙, 특정 폴더나 작업이면 .claude/rules의 paths나 skill. 확실하지 않으면 사용자에게 묻는다. '
-         '3) 무엇을 적나? 규칙 문서에는 지킬 것과 하지 말 것만 한 줄로 적고, 날짜·까닭·작업 내역·긴 설명은 별도 문서에 둔다. '
+         '3) 무엇을 적나? 규칙 문서에는 지킬 것과 하지 말 것만 한 줄로 적고, 날짜·경위·작업 내역·긴 설명은 별도 문서에 둔다. 짧은 까닭은 "…하기 때문"처럼 규칙 옆에 남겨도 된다. '
          '4) 같은 뜻의 규칙이 이미 있으면 새로 더하지 말고 그 줄을 고친다. 어디에 왜 적었는지 한 줄로 알려 준다.')
 
 
@@ -218,7 +227,7 @@ def misplaced(rule, tool, inp):
     had = set(old.split('\n'))
     past = [x.strip() for x in new.split('\n') if x not in had and is_history(x)]
     if past and sum(map(is_history, new.split('\n'))) > sum(map(is_history, old.split('\n'))):
-        return '이 문서에는 지킬 규칙만 둡니다. 날짜·작업 내역·까닭이 든 줄은 별도의 이력 문서에 적고, 여기에는 규칙만 남기세요: "%s"' % past[0][:120]
+        return '이 문서에는 지킬 규칙만 둡니다. 날짜·작업 내역·경위는 별도의 이력 문서에 적고, 여기에는 규칙만 남기세요. 까닭이 필요하면 지난 일이 아니라 "…하기 때문"처럼 지금의 이유로 짧게 적으세요: "%s"' % past[0][:120]
     top = rule.get('limit') or LIMIT
     if kind == 'rule' and len(new) > top and len(new) > len(old):
         return '이 규칙 문서는 %d자로 상한 %d자를 넘습니다. 이 내용이 이 문서에 맞는지 먼저 보고, 맞지 않는 내용은 맞는 문서로 옮기거나 있는 줄과 합치세요. 꼭 늘려야 하면 사용자에게 물으세요.' % (len(new), top)
@@ -236,23 +245,34 @@ def why(rule):
 
 def hook(data, conf):
     """훅 입력 → (답, 막은 규칙) 또는 None"""
-    ev, cwd = data.get('hook_event_name'), str(data.get('cwd') or '')
     for r in conf.get('rules') or []:
-        if not inside(cwd, r.get('dirs')):
+        try:
+            got = one(r, data)
+        except Exception:      # 규칙 하나가 깨져도 나머지는 지킨다
             continue
-        if r['kind'] == 'place':
-            if ev == 'UserPromptSubmit' and SAVE.search(str(data.get('prompt') or '')):
-                return dict(hookSpecificOutput=dict(hookEventName=ev, additionalContext=PLACE)), dict(key='say|')
-            no = misplaced(r, data.get('tool_name'), data.get('tool_input') or {}) if ev == 'PreToolUse' else None
-            if no:
-                return dict(hookSpecificOutput=dict(hookEventName=ev, permissionDecision='deny', permissionDecisionReason=no)), r
-            continue
-        if ev == 'PreToolUse' and broke(r, data.get('tool_name'), data.get('tool_input') or {}):
-            return dict(hookSpecificOutput=dict(hookEventName='PreToolUse', permissionDecision='ask' if r['kind'] == 'ask' else 'deny', permissionDecisionReason=why(r))), r
-        if ev == 'PostToolUse' and r['kind'] == 'bg' and data.get('tool_name') == 'Bash' and not (data.get('tool_input') or {}).get('run_in_background') and (data.get('duration_ms') or 0) > LONG * 1000:
-            return dict(hookSpecificOutput=dict(hookEventName='PostToolUse', additionalContext=why(r))), r      # 미리는 알 수 없어, 어긴 바로 뒤에 알려 준다
-        if ev == 'Stop' and r['kind'] == 'ko' and not data.get('stop_hook_active') and not_korean(str(data.get('last_assistant_message') or '')):
-            return dict(decision='block', reason=why(r)), r
+        if got:
+            return got
+    return None
+
+
+def one(r, data):
+    """규칙 하나에 대 본다 → (답, 막은 규칙) 또는 None"""
+    ev, cwd = data.get('hook_event_name'), str(data.get('cwd') or '')
+    if not inside(cwd, r.get('dirs')):
+        return None
+    if r['kind'] == 'place':
+        if ev == 'UserPromptSubmit' and SAVE.search(typed(str(data.get('prompt') or ''))):
+            return dict(hookSpecificOutput=dict(hookEventName=ev, additionalContext=PLACE)), dict(key='say|')
+        no = misplaced(r, data.get('tool_name'), data.get('tool_input') or {}) if ev == 'PreToolUse' else None
+        if no:
+            return dict(hookSpecificOutput=dict(hookEventName=ev, permissionDecision='deny', permissionDecisionReason=no)), r
+        return None
+    if ev == 'PreToolUse' and broke(r, data.get('tool_name'), data.get('tool_input') or {}):
+        return dict(hookSpecificOutput=dict(hookEventName='PreToolUse', permissionDecision='ask' if r['kind'] == 'ask' else 'deny', permissionDecisionReason=why(r))), r
+    if ev == 'PostToolUse' and r['kind'] == 'bg' and data.get('tool_name') == 'Bash' and not (data.get('tool_input') or {}).get('run_in_background') and (data.get('duration_ms') or 0) > LONG * 1000:
+        return dict(hookSpecificOutput=dict(hookEventName='PostToolUse', additionalContext=why(r))), r      # 미리는 알 수 없어, 어긴 바로 뒤에 알려 준다
+    if ev == 'Stop' and r['kind'] == 'ko' and not data.get('stop_hook_active') and not_korean(str(data.get('last_assistant_message') or '')):
+        return dict(decision='block', reason=why(r)), r
     return None
 
 

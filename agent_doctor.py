@@ -33,7 +33,7 @@ DEFAULT_CONFIG = {
         "duplicate": {"enabled": True, "threshold": 0.6, "min_chars": 25, "min_same": 10, "min_rule": 6},
         "inaccurate": {"enabled": True},
         "vague": {"enabled": False, "words_add": [], "words_remove": []},  # 정밀도 40~60%(3차 검증) — 사람 결정으로 기본 끔
-        "unneeded": {"enabled": True, "max_rule_lines": 200, "history_pattern": r"\d회차|\d+회 연속|FAIL\)|\b20\d{6}-[a-z]|\bI-\d{3}\b|\((?=[^()]*(?:\d+\s*(?:회|번)|적이 있))(?=[^()]*(?:실패|통과|FAIL|지적|요청|했|됐|었|났))[^()]*\)\s*\.?$"},
+        "unneeded": {"enabled": True, "max_rule_lines": 200, "history_pattern": r"\b20\d{6}-[a-z]|\([^()]*(?:FAIL|\d+번에 \d+번 실패)\)\s*\.?$"},
     },
     "exclude_audit_reads": True,  # 이 점검 도구를 쓴 뒤의 읽기는 읽힘으로 세지 않음
     "targets_include": [],  # 대상에 꼭 넣을 폴더
@@ -132,7 +132,7 @@ def emit(stage, **kw):
 
 DATE_RE = r'20\d\d-\d\d-\d\d'
 EVENT_RE = r'(?i)옮김|옮겼|옮긴|바꿈|바꿨|바뀜|바뀌었|변경함|변경했|변경됨|추가함|추가했|삭제|지움|지웠|없앰|없앴|도입|고침|고쳤|폐기|대체함|교체|신설|이전함|\b(?:moved|changed|added|removed|deprecated|replaced|renamed)\b|FAIL|실패'
-HIST_PAREN = r'\([^()]*(?:했다|했음|됐다|됐음|였다|였음|었다|었음|았다|났다|났음|적이 있|FAIL|실패함|막힘)[^()]*\)\s*\.?$'  # 줄 끝 괄호 속 지난 일
+HIST_PAREN = r'\([^()]*(?:(?:했다|됐다|였다|었다|았다|났다)(?!면|는|고)|했음|됐음|였음|었음|났음|적이 있(?!으면|다면)|실패함|막힘)[^()]*\)\s*\.?$'  # 줄 끝 괄호 속 지난 일
 RECORD_DIR = r'/docs/(verify|retro|aif|reviews|adr|decisions|legacy|archive|history|research)/|/(_workspace|archive|legacy)/|/\.aif/tasks/|/docs/progress\.md$|CHANGELOG|/(STATUS|HISTORY)\.md$'  # 지난 기록·결정·보관을 모아 두는 곳(그 안의 없는 경로는 지난 일)
 COND_RE = r'(?i)\b(?:if|whether)\b[^;]*?\bexists?\b|\bdoes(?:n.t| not) exist|\bif (?:present|available|any)\b|\(optional\)|있으면|없으면|있는지|없는지|있을 때|없을 때|존재하면|존재하지'  # 있을 때만 읽는 조건 문장
 PATH_RE = r'`((?:\.{0,2}/)?(?:[\w.-]+/)+[\w.-]+\.\w{1,5})`'
@@ -193,7 +193,7 @@ CATS = {  # 점검 종류: 이름, 무엇을 보나, 권장, 참고 문서
     'vague': ('모호함', '규칙(세션마다 실리는 파일·skill·에이전트·메모리)에 기준 없는 말(적절히·가능하면·필요하면·as needed…)',
               '"언제·무엇을·얼마나"가 보이게 고칩니다. 지키는지 확인할 수 있는 규칙만 남깁니다.', ['memory', 'best']),
     'unneeded': ('정리 후보', '규칙 파일 안의 이력 서술(날짜·회차·작업 번호), 빈 파일, 200줄 넘는 규칙 파일',
-                 '규칙에는 지금 지킬 것만 둡니다. 왜 생겼는지는 커밋·기록 문서로 옮깁니다. CLAUDE.md는 200줄 아래를 목표로 하고, 일부 파일에만 해당하는 규칙은 paths 머리말을 단 .claude/rules로 나눕니다.',
+                 '규칙에는 지금 지킬 것만 둡니다. 짧은 까닭은 규칙 옆에 두고, 날짜와 경위는 커밋·기록 문서로 옮깁니다. CLAUDE.md는 200줄 아래를 목표로 하고, 일부 파일에만 해당하는 규칙은 paths 머리말을 단 .claude/rules로 나눕니다.',
                  ['memory']),
 }
 
@@ -1054,7 +1054,7 @@ def check(files, hooks, plugins, G, langs, cfg):
                 continue
             dated = re.search(DATE_RE, s) and re.search(EVENT_RE, s)  # 날짜만 있으면 기준일·결정일 표기 — 옮김·바꿈 같은 일이 함께 적혀야 이력
             if f['kind'] != '메모리' and (dated or re.search(C['unneeded']['history_pattern'], s) or re.search(HIST_PAREN, s)):  # 메모리는 이유·날짜를 남기는 형식이라 뺌
-                find('unneeded', f, i, s, '규칙 안의 이력 서술(날짜·회차·작업 번호·줄 끝 괄호 속 경위)')
+                find('unneeded', f, i, s, '규칙 안의 이력 서술(날짜와 일어난 일·작업 번호·줄 끝 괄호 속 경위)')
     for rule in cfg['custom']:  # 사용자 점검
         cat = 'custom:' + rule['id']
         pat = re.compile(rule['pattern'])
@@ -1428,7 +1428,7 @@ def make_guide(r, gx, days, S):
         p = gx['path']
         r['title'] = f"규칙 파일이 너무 길어요 ({gx['lines']:,}줄)"
         r['where_short'] = f"{r['name'].split(' / ')[0]} · {os.path.basename(p)} · 권장 {gx['mx']}줄 이하"
-        r['problem'] = f"규칙 파일은 대화마다 통째로 실립니다. 길수록 비용이 들고, 공식 문서에 따르면 길수록 Claude가 잘 지키지 않습니다. 이 파일은 {gx['lines']:,}줄(약 {gx['chars']:,}자)입니다."
+        r['problem'] = f"규칙 파일은 대화마다 통째로 실립니다. 길수록 더 읽습니다. 공식 문서는 길면 덜 지켜질 수 있다며 200줄 아래를 권합니다. 이 파일은 {gx['lines']:,}줄(약 {gx['chars']:,}자)입니다."
         where = gx['outline']
         checks.append(dict(cmd=f"wc -l {qpath(p)}", desc='줄 수를 보여 줍니다'))
         if '<b>' in gx['outline'] and re.search(r'(?m)^#', open(p, encoding='utf8', errors='ignore').read()):
@@ -1448,8 +1448,8 @@ def make_guide(r, gx, days, S):
         r['problem'] = '규칙 줄 끝에 날짜·회차·사건 같은 "왜 생겼는지" 기록이 붙어 있습니다. 대화마다 같이 실리지만 Claude가 지킬 내용은 아닙니다.'
         where = ''.join(snippet(p, ln, ms, ctx=0) for ln, ms in gx['items'][:10])
         checks.append(dict(cmd=sl(p, gx['items'][0][0], gx['items'][min(len(gx['items']), 10) - 1][0]), desc='해당 줄들을 보여 줍니다'))
-        steps = ['노란 부분(괄호·날짜)만 지우고 규칙 문장은 남깁니다.', '이유가 꼭 필요하면 docs 아래 기록 문서로 옮기고 링크만 남깁니다.']
-        r['prompt'] = f"{loc}에서 규칙 끝에 붙은 지난 일 기록(날짜·회차·괄호 속 사건)만 지워 줘. 규칙 문장은 그대로 두고, 바꾸기 전에 바꿀 줄 목록을 먼저 보여 줘."
+        steps = ['날짜와 지난 경위만 지우고 규칙 문장은 남깁니다.', '지금도 통하는 까닭은 "…하기 때문"처럼 짧게 남깁니다. 긴 경위가 필요하면 docs 아래 기록 문서로 옮깁니다.']
+        r['prompt'] = f"{loc}에서 규칙 끝에 붙은 지난 일 기록(날짜·회차·괄호 속 사건)만 지워 줘. 규칙 문장은 그대로 두고, 지금도 통하는 까닭은 짧게 남겨 줘. 바꾸기 전에 바꿀 줄 목록을 먼저 보여 줘."
         keep = '규칙의 이유를 Claude가 알아야 지키는 경우라면 그대로 두세요.'
         r['doc'] = DOCS['memory']
     elif kind == 'dup':
@@ -1874,7 +1874,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             show = ''.join(_ln(os.path.basename(k), x['line'], full(k, x['line'], x['text']), 'del') for x in xs[:15]) + ('<div class="cap">…</div>' if len(xs) > 15 else '')
             ch_ = sum(len(x['text']) for x in xs)
             add(2 if f['kind'] == '규칙' and ch_ >= HIST_MIN else 4, k, label(k), f'지난 일(날짜·회차·사건)을 적은 {len(xs)}줄에서 그 부분을 지우거나 기록 문서로 옮기세요',
-                '규칙이 왜 생겼는지 설명이 꼭 필요하지 않으면 괄호·날짜 부분만 지우세요. 필요하면 docs의 기록 문서로 옮기세요.', show,
+                '날짜와 지난 경위만 지우세요. 지금도 통하는 까닭은 짧게 남기고, 긴 경위는 docs의 기록 문서로 옮기세요.', show,
                 n=len(xs), ch=ch_, s=sess(f) if f['kind'] == '규칙' else None, sure='아마도', sure_why='날짜·회차 같은 표현으로 찾음 — 줄을 보고 정하세요', ev=ev_txt[f.get('evidence', 'ok')],
                 gx=dict(kind='hist', path=f['path'], texts=[x['text'] for x in xs], items=[(x['line'], [m.group(0) for m in [re.search(cfg['checks']['unneeded']['history_pattern'], x['text']) or re.search(HIST_PAREN, x['text'])] if m]) for x in xs]))
     # 4 같은 내용
@@ -2155,7 +2155,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     body += ('<h2>공식 문서에서 확인한 사실 (2026-12-13)</h2><ul>'
              '<li>모든 프로젝트 공통: <code>~/.claude/CLAUDE.md</code>, <code>~/.claude/rules/</code>. 프로젝트: <code>./CLAUDE.md</code>·<code>.claude/rules/*.md</code> — memory</li>'
              '<li><code>paths</code> 머리말이 없는 rules 파일은 세션마다 읽히고, 있으면 그 파일을 다룰 때만 읽힌다 — memory</li>'
-             '<li>CLAUDE.md는 파일마다 200줄 아래를 목표로. 길수록 맥락을 쓰고 잘 지켜지지 않는다 — memory</li>'
+             '<li>CLAUDE.md는 파일마다 200줄 아래를 목표로. 길수록 맥락을 쓰고 덜 지켜질 수 있다 — memory</li>'
              '<li>skill의 이름과 설명은 매 응답 맥락에 들어가고, 본문은 쓸 때만 읽힌다 — plugins</li>'
              '<li>플러그인은 프로젝트 범위(<code>.claude/settings.json</code>)로 켤 수 있다 — plugins·settings</li></ul>')
     open(os.path.join(out, 'guide.html'), 'w', encoding='utf8').write(page('권장과 참고 문서', body, 'index.html'))
@@ -2324,7 +2324,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.24.3'
+VERSION = '0.24.4'
 
 
 def fail(msg, code=2):

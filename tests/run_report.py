@@ -1066,6 +1066,15 @@ def main():
     # ---- 3단계 ④ 그림 보강
     c5 = (re.search(r'<figure class="ch c5">.*?</figure>', h74, re.S) or re.search('x', 'x')).group(0)
     ser112 = R74['scan']['listing_series']
+    R74c = copy.deepcopy(R74)
+    for x_ in R74c['scan']['listing_series']:
+        x_['cut'], x_['name_only'] = 4, 0
+    hc = report.render(R74c, out)
+    cases.append(('R182', '설명이 잘린 항목도 이름만 실린 것과 함께 셈: 그림·표·상한 안내가 같은 말을 씀',
+                  '이름만 실리거나 설명이 잘린 항목 4/' in hc and '이름만 실리거나 설명이 잘린 항목이 있었고' in hc and '설명 없이 이름만 실린 항목' not in hc))
+    R74c['scan']['listing_series'][-1].update(cut=0, items=60)
+    hn = report.render(R74c, out)
+    cases.append(('R183', '상한 안내: 정리한 효과가 바로 보이게 가장 최근 대화의 수를 함께 말함(그림의 마지막 목록과 같은 수)', '가장 최근 대화에서는 60개 중 0개입니다.' in hn and '가장 최근 대화에서는 %d개 중 4개입니다.' % ser112[-1]['items'] in hc))
     cases.append(('R112', '날짜별 변화 그림: 목록이 실릴 때마다 큰 플러그인 몫(%)과 이름만 실린 항목 수를 날짜 축에(점 = 날 수), 표로 보기',
                   '<figure class="ch c5">' in h74 and c5.count('class="sdot"') == len({x_['day'] for x_ in ser112}) and c5.count('class="ndot"') == len({x_['day'] for x_ in ser112}) and '<details class="tbl">' in c5 and 'role="img"' in c5))
     s3_113 = h87.split('<h2 id="s3">')[1].split('<h2')[0] if '<h2 id="s3">' in h87 else ''

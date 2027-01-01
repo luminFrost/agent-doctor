@@ -29,6 +29,7 @@ WEEK = 7
 WEEKS = 8              # 흐름에 보이는 주
 FEW = 5                # 이만큼은 지킬 일이 있어야 지켰는지 말한다
 GOOD, POOR = 0.1, 0.34  # 어긴 비율이 이 아래면 지켜짐, 이 위면 자주 어김
+HOW = dict(bg=2)       # 세는 법이 바뀐 규칙: 전에 센 수와 섞지 않는다. 2: 뒤에서 돌린 명령도 걸린 시간을 본다
 OFTEN = 3              # 하면 안 되는 일은 한 주에 이만큼이면 자주 어김
 MEND_RUN, MEND_DAYS = 10, 2     # 마지막으로 어긴 뒤 이만큼(번·일) 지켰으면 나아진 것으로 본다
 MEND_ODDS = 2          # 단, 전처럼 어겼다면 이만큼은 어겼을 동안 지켰어야 한다(드물게 어기던 것은 더 오래 본다)
@@ -56,6 +57,8 @@ MADE = r'^\s*(?:(?:이|가|로|으로|에서|의)\s*(?:만든|만들|만드|생�
 MAKER = r'\b(?:generated|created|produced|built|made|written)\s+(?:by|from|with|using)\s*$|\boutput\s+(?:of|from)\s*$'
 DOCS = ('.md', '.txt', '.mdx', '.rst')      # 고쳐도 시험할 것이 없는 파일
 TESTS = U.TESTS
+ENDED = re.compile(r'<task-notification>(?:(?!</task-notification>).)*?<tool-use-id>([^<\s]+)</tool-use-id>(?:(?!</task-notification>).)*?<status>([^<\s]+)</status>', re.S)      # 뒤에서 돌린 명령이 끝났다는 알림: 이름, 어떻게. 끝남 표시가 없는 중간 알림은 아니다
+STOPPED = ('killed', 'stopped')      # 끝까지 돌지 않고 멈춘 것
 MERGE = re.compile(r'mergeable|mergeState|merge-tree|merge-base|\bgit merge\b|\bgit rebase\b|\bgh pr merge\b')      # CI만 보거나 목록을 본 것은 병합 확인이 아니다
 NAMES = dict(bg='오래 걸리는 명령은 뒤에서', ko='한국어로 답하기', pr='PR 뒤 병합 확인', test='커밋 전 시험', mix='편집과 커밋 따로', cut='자른 출력 뒤 커밋 금지', nocmd='쓰지 않을 명령', nofile='고치지 않을 파일', old='적용된 마이그레이션', ask='먼저 묻기', after='바꾼 뒤 시험')
 
@@ -127,6 +130,11 @@ def find_rules(config, cwds):
 def walk(rows):
     """한 대화 → 일어난 일들: (종류, 때, 폴더, 값). 규칙과 무관하게 한 번만 읽는다"""
     out, run, cwd, dirty, tested, pr, msg = [], {}, '', False, False, None, {}
+    ends = {}                          # 뒤에서 돌린 명령: 이름 → (처음 끝난 때, 어떻게)
+    for t, e in rows:
+        if e.get('type') == 'queue-operation' and e.get('operation') == 'enqueue':
+            for i, how in ENDED.findall(str(e.get('content') or '')):
+                ends.setdefault(i, (t, how))
     edit, last = None, ('', 0)         # 이번 부탁에서 고친 것 [시험했나, 폴더, 파일], Claude가 마지막에 한 것과 그때
 
     def close():
@@ -170,7 +178,11 @@ def walk(rows):
                     if fail and D.parse_block(D._text(b.get('content'))):       # 막혀서 돌지 않은 명령
                         continue
                     ps = U.parts(cmd)
-                    out.append(('cmd', t0, at, (inp, cmd, t - t0)))
+                    sec = t - t0
+                    if inp.get('run_in_background') and not fail:      # 답은 부르자마자 온다: 걸린 시간은 끝났다는 알림에만 있다
+                        end, how = ends.get(b['tool_use_id'], (None, ''))
+                        sec = None if end is None or how in STOPPED and end - t0 <= U.LONG else end - t0      # 짧게 돌다 멈춘 것은 끝까지 두면 얼마나 걸렸을지 모른다
+                    out.append(('cmd', t0, at, (inp, cmd, sec)))
                     heads = [' '.join(w[:4]) for _, w in ps]
                     if any(h.startswith('gh pr create') for h in heads) and not fail:
                         if pr:
@@ -197,13 +209,15 @@ def walk(rows):
 
 
 def judge(r, x):
-    """일 하나가 이 규칙의 지킬 자리인가 → None 또는 (지켰나, 어긴 자리의 글)"""
+    """일 하나가 이 규칙의 지킬 자리인가 → None 또는 (지켰나, 어긴 자리의 글). 지켰는지 모르면 (None, '')"""
     kind, _, cwd, v = x
     if not U.inside(cwd, r['dirs']):
         return None
     k = r['kind']
     if k == 'bg' and kind == 'cmd':
-        return (True, '') if v[0].get('run_in_background') else (False, v[1]) if v[2] > U.LONG else None
+        if v[2] is not None and v[2] <= U.LONG:
+            return None
+        return (None if v[2] is None else True, '') if v[0].get('run_in_background') else (False, v[1])
     if k in ('ko', 'pr') and kind == k:
         return v[0], v[1]
     if kind == 'commit':
@@ -225,26 +239,33 @@ iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec='seco
 
 
 def count(rules, store, xs, since, now):
-    """규칙마다 시간별 [지킴, 어김]을 새로 세고, 기록이 이미 지워진 옛 시간은 저장한 것을 남긴다"""
+    """규칙마다 시간별 [지킴, 어김, 모름]을 새로 세고, 기록이 이미 지워진 옛 시간은 저장한 것을 남긴다"""
     old, out = {r['key']: r for r in store['past'] + store['rules']}, []
     first, last = hour(since), hour(now - KEEP_DAYS * 86400)
     for r in rules:
-        was, hs, ex = old.get(r['key'], {}), defaultdict(lambda: [0, 0]), []
+        was, hs, ex, how = old.get(r['key'], {}), defaultdict(lambda: [0, 0, 0]), [], HOW.get(r['kind'])
+        if was.get('how') != how:      # 세는 법이 바뀌었다: 옛 수를 버리고, 그 탓에 "다시 어김"이라고 알리지도 않는다
+            was = dict(was, hours={}, told=None)
         for x in xs:
             got = judge(r, x)
             if got:
-                hs[hour(x[1])][0 if got[0] else 1] += 1
-                if not got[0]:
+                hs[hour(x[1])][2 if got[0] is None else 0 if got[0] else 1] += 1
+                if got[0] is False:
                     ex.append(dict(at=iso(x[1]), project=os.path.basename(x[2].rstrip('/')), text=R.one_line(R.mask(U.plain(got[1]) if r['kind'] == 'ko' else got[1]), 160)))
         hours = {h: v for h, v in (was.get('hours') or {}).items() if last <= h < first}
         hours.update(hs)
-        out.append(dict(r, seen=was.get('seen') or iso(now), hours=hours, ex=ex[-EX_MAX:][::-1] or was.get('ex') or [], told=was.get('told')))
+        out.append(dict(r, seen=was.get('seen') or iso(now), hours=hours, ex=ex[-EX_MAX:][::-1] or was.get('ex') or [], told=was.get('told'), **(dict(how=how) if how else {})))
     return out
 
 
 def total(hours, a='', b='~'):
     v = [n for h, n in hours.items() if a <= h < b]
     return [sum(n[0] for n in v), sum(n[1] for n in v)]
+
+
+def blind(hours, a):
+    """a부터 지켰는지 모르는 횟수. 전에 센 것에는 이 칸이 없다"""
+    return sum(sum(n[2:]) for h, n in hours.items() if h >= a)
 
 
 def state(r, ok, bad):
@@ -389,11 +410,11 @@ def view(store, repeats, gains, folder, config, now):
         week = total(r['hours'], hour(now - WEEK * 86400))
         if h and h > hour(now - WEEK * 86400):         # 넣은 지 한 주가 안 됐으면 넣은 뒤만 본다
             week = total(r['hours'], h + '~')
-        st = state(r, *week)
+        st = 'wait' if blind(r['hours'], max(h + '~' if h else '', hour(now - WEEK * 86400))) > sum(week) else state(r, *week)
         last, run = streak({k: v for k, v in r['hours'].items() if not h or k >= h})
         if mending(st, week, last, run, now):
             st = 'mend'
-        rules.append(dict({k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs', 'ex')}, name=NAMES[r['kind']], only=r['kind'] in COUNT_ONLY, week=week, state=st, last=last and last + ':00:00+00:00', run=run, said=said.get(r['key'], []), same=same.get(r['key'], []), added=a,
+        rules.append(dict({k: r[k] for k in ('key', 'kind', 'what', 'text', 'file', 'line', 'dirs', 'ex')}, name=NAMES[r['kind']], only=r['kind'] in COUNT_ONLY, week=week, unsure=blind(r['hours'], hour(now - DAYS * 86400)), stale=r.get('how') != HOW.get(r['kind']), state=st, last=last and last + ':00:00+00:00', run=run, said=said.get(r['key'], []), same=same.get(r['key'], []), added=a,
                           before=total(r['hours'], '', h) if h else None, after=total(r['hours'], h + '~') if h else None,
                           weeks=[total(r['hours'], hour(now - (i + 1) * WEEK * 86400), hour(now - i * WEEK * 86400)) for i in range(WEEKS)][::-1],
                           can='' if r['kind'] not in CAN_GUARD else {'bg': 'tell', 'ask': 'ask'}.get(r['kind'], 'stop'), caught=total(r['hours'], max(h + '~' if h else '', hour(now - DAYS * 86400)))[1], on=r['key'] in on, blocked=blocked.get(r['key'], 0)))

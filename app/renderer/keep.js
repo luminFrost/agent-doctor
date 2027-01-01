@@ -60,6 +60,7 @@ function kpBar(label, n, cls, only, max) {
 }
 const kpHow = (r) => (r.can === 'ask' ? '물었는지는 기록만으로 알 수 없어 쓴 횟수만 셉니다. 켜면 쓰기 전에 Claude Code가 먼저 묻습니다. 권한 확인을 모두 끈 창에서는 묻지 않을 수 있습니다.' : r.can === 'tell' ? '오래 걸릴지는 미리 알 수 없어, 어긴 바로 뒤에 Claude에게 알려 줍니다.' : r.kind === 'ko' ? '다른 말로 답하면 한국어로 다시 쓰게 합니다. 그만큼 사용량이 조금 더 듭니다.' : '어기는 순간 막고, 까닭을 Claude에게 알려 줍니다.');
 const kpDid = (r) => (r.caught ? ` ${r.added ? '규칙을 넣은 뒤로' : '지난 30일에'} 켜져 있었다면 ${nf(r.caught)}번 ${kpVerb(r, 2)} 것입니다.` : '');
+const kpBasis = (r) => (r.stale ? '<p class="muted small">전에 세던 방법의 숫자입니다. 다시 검사하면 바뀝니다.</p>' : r.kind === 'bg' ? `<p class="muted small">1분 넘게 걸린 명령만 셉니다.${r.unsure ? ` 걸린 시간을 모르는 ${nf(r.unsure)}번은 뺐습니다.` : ''} 하위 에이전트가 돌린 명령은 세지 않습니다.</p>` : '');      // 무엇을 세지 않았는지
 function kpCard(r) {
   const two = r.before && (r.only || r.before[0] + r.before[1]);
   const max = two ? Math.max(r.before[1], r.after[1], 1) : Math.max(...r.weeks.map((w) => w[1]), 1);
@@ -75,7 +76,7 @@ function kpCard(r) {
         : kpFine(r) ? `<p class="muted small">${r.state === 'mend' ? '요즘은' : '잘'} 지켜지고 있어 지금은 ${r.can === 'tell' ? '알려 주지' : '막지'} 않아도 됩니다.</p>`
         : `<p class="muted small">${kpHow(r)}${kpDid(r)}</p>`;
   const btn = !r.can ? '' : on ? `<button class="btn g" data-kp="off">${kpDo(r)} 끄기</button>` : r.on ? '<button class="btn" data-kp="hook">Claude Code로 마저 걸기</button><button class="btn g" data-kp="off">취소</button>' : `<button class="btn${kpFine(r) || r.state === 'wait' ? ' g' : ''}" data-kp="on">${kpDo(r)} 켜기</button>`;
-  return `<article class="rp kp" data-key="${esc(r.key)}"><h3>${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}<span class="tagk ${r.state}">${KP_WORD[r.state]}</span></h3><p>${esc(r.text)}</p>${none ? `<p class="muted small">${line}</p>` : `<div class="kbs">${bars}</div>`}${r.state === 'mend' ? `<p class="krun">${esc(kpRun(r))}</p>` : ''}${act}`
+  return `<article class="rp kp" data-key="${esc(r.key)}"><h3>${esc(r.name)}${r.what ? ` <code>${esc(r.what)}</code>` : ''}<span class="tagk ${r.state}">${KP_WORD[r.state]}</span></h3><p>${esc(r.text)}</p>${none ? `<p class="muted small">${line}</p>` : `<div class="kbs">${bars}</div>`}${r.state === 'mend' ? `<p class="krun">${esc(kpRun(r))}</p>` : ''}${kpBasis(r)}${act}`
     + `<div class="row">${btn}${r.ex.length ? `<details><summary>${r.kind === 'ask' ? '쓴 곳' : '어긴 곳'} 보기</summary>${r.ex.slice(0, KP_FEW).map((x) => `<blockquote>${esc(x.text)} <span class="muted small">${esc(fmtNow(localStamp(x.at)))} · ${esc(x.project)}</span></blockquote>`).join('')}</details>` : ''}<button class="btn g" data-kp="file">규칙 파일 열기</button></div><p class="muted small">${esc(kpWhere(r))}에 적용 · ${esc(kpSpot(r))}</p></article>`;
 }
 function renderKeep() {

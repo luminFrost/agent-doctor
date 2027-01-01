@@ -1033,7 +1033,8 @@ const gnCmds = (c) => (c.kind === 'hook' && c.id ? `<details><summary>플러그�
 const gnTok = (n) => (n >= 1e4 ? `${(n / 1e4).toFixed(1)}만 토큰` : `${nf(n)} 토큰`);   // 앞뒤 차이가 반올림에 묻히지 않게
 const gnRate = (m) => (m === null || m === undefined ? '모름' : `${nf(m)}분`);
 const gnChange = (c) => (c.edit ? `내 설정에 넣은 “${c.name}” 훅을 ${c.edit === 'off' ? '뺌' : '고침'}` : c.auto ? '규칙 넣음: 오래 걸리는 명령은 뒤에서 돌리기' : c.kind === 'off' ? `${c.name} 플러그인 끔` : c.kind === 'on' ? `${c.name} 플러그인 켬` : gnName(c.key.startsWith('hook|') ? { kind: 'hook', owner: c.name } : { kind: c.key.split('|')[0], title: c.name }));
-const gnDay = (d) => fmtNow(`${d}T00:00`).split(' ').slice(0, 2).join(' ');
+const dayOnly = (s) => s.replace(/ (?:오전|오후) .*/, '');      // 시각만 뗀다(지난해 날짜에는 앞에 해가 붙는다)
+const gnDay = (d) => dayOnly(fmtNow(`${d}T00:00`));
 const gnOld = (c) => (c && c.old >= GN_NONE ? (c.ran ? ` 끈 뒤에도 옛 창에서 돌던 ${gnMin(c.old)}은 셈에서 뺐습니다.` : ` 바꾸기 전에 연 창에서 일한 ${gnMin(c.old)}은 셈에서 뺐습니다.`) : '');
 // 고치거나 뺀 훅: 한 번에 걸린 시간의 앞뒤. 몇 번 돌지 않았으면 줄었다고 하지 않는다
 const GN_RUNS = 5;            // 엔진(gains.py EDIT_RUNS)과 같게
@@ -1297,7 +1298,7 @@ const rpState = (g) => (rpHave(g) ? ['good', rpGood(rpHave(g))] : rpLike(g) ? ['
     : g.checked ? ['good', `규칙을 넣은 뒤 친 말 ${nf(g.checked)}개에서는 다시 나오지 않았습니다.`]
       : ['', '확인 전']);
 const rpReach = (g) => (g.only === null ? '모든 프로젝트에 적용' : Array.isArray(g.only) && g.only.length ? `${g.only.join(', ')}에서만 적용` : '');   // 옛 자료에는 없다
-const rpDay = (iso) => fmtNow(localStamp(iso)).split(' ').slice(0, 2).join(' ');
+const rpDay = (iso) => dayOnly(fmtNow(localStamp(iso)));
 const rpQuote = (a) => `<blockquote>${esc(a.text)} <span class="muted small">${esc(rpDay(a.at))} · ${esc(a.project)}</span></blockquote>`;
 function renderRepeats() {
   const gs = rpShown();
