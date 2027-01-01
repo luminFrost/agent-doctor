@@ -167,6 +167,20 @@ function dcTask() {      // 홈의 추천 작업에 넣을 정리 하나
   const docs = g.docs.map(([d]) => d).filter((d) => d.role !== 'loose');
   return { k: `dc|${g.key}`, t: `${g.key ? `${g.name}의 ` : '전역 '}${docs.length === 1 ? dcName(docs[0]) : `문서 ${nf(docs.length)}개`}를 정리할까요?`, why: `자리가 맞지 않는 내용이 있습니다: ${dcKinds(docs).map(([k, n]) => `${k} ${nf(n)}줄`).join(', ')}. 내용마다 어디에 둘지 먼저 보여 주고, 확인한 뒤 옮깁니다.`, act: ['Claude Code로 정리', () => dcTidyGroup(g), true], more: [['자세히', () => go('docs')]] };
 }
+// 도는 동안 문서 관리의 단추를 잠그고, 방금 누른 단추에는 저장 중이라고 보인다. 끝나면 잠근 것만 되돌린다
+let dcHit = null;
+let dcHeld = [];
+document.querySelector('#docs').addEventListener('click', (e) => { dcHit = e.target.closest('button'); setTimeout(() => { dcHit = null; }, 0); }, true);
+function dcHold(on) {
+  if (!on) { dcHeld.forEach(([b, t]) => { b.disabled = false; if (t !== null) { b.textContent = t; b.removeAttribute('aria-busy'); } }); dcHeld = []; return; }
+  $$('#docs :is([data-ly], [data-lg], [data-dc]:not([data-dc=open]), [data-dg], [data-dd], [data-dp])').forEach((b) => {
+    if (b.disabled) return;
+    const hit = b === dcHit;
+    dcHeld.push([b, hit ? b.textContent : null]);
+    b.disabled = true;
+    if (hit) { b.textContent = '저장 중'; b.setAttribute('aria-busy', 'true'); }
+  });
+}
 async function dcCall(op, arg) {
   lockBtns(true);
   let r;

@@ -636,15 +636,14 @@ def main(argv=None):
         except (RuntimeError, ValueError) as ex:
             sys.exit('오류: %s' % ex)      # 저장하지 않으므로 다시 보낼 수 있다
         store['ai'] = dict(at=now, groups=groups, seen=[N.mark(r) for r in rows])
-    v = view(a.config, store, skip, rules, now, home, bool(a.pick or a.run))
-    if a.pick:
-        key, what = a.pick
-        if what not in (*PICKS, 'none') or key not in {x['key'] for g in [v['common'], *v['projects']] for x in g['items']}:
-            sys.exit('오류: 목록에 없는 것입니다. 다시 검사한 뒤 눌러 주세요')
+    key, what = a.pick or (None, None)
+    if a.pick:      # 정한 것을 넣고 한 번만 읽는다. 저장은 목록에 있는 것을 확인한 뒤에
         store['picks'].pop(key, None)
-        if what != 'none':
+        if what in PICKS:
             store['picks'][key] = what
-        v = view(a.config, store, skip, rules, now, home, True)
+    v = view(a.config, store, skip, rules, now, home, bool(a.pick or a.run))
+    if a.pick and (what not in (*PICKS, 'none') or key not in {x['key'] for g in [v['common'], *v['projects']] for x in g['items']}):
+        sys.exit('오류: 목록에 없는 것입니다. 다시 검사한 뒤 눌러 주세요')
     save(a.store, store)
     print(json.dumps(v, ensure_ascii=False))
 

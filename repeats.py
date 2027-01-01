@@ -386,7 +386,7 @@ def talks_of(pdir):
         try:
             with open(f, encoding='utf8', errors='replace') as fh:
                 for i, line in enumerate(fh):
-                    m = at is None and re.search(r'"cwd":\s*("(?:[^"\\]|\\.)*")', line)
+                    m = at is None and '"cwd"' in line and re.search(r'"cwd":\s*("(?:[^"\\]|\\.)*")', line)
                     if m:
                         c = json.loads(m.group(1))
                         first = first or c

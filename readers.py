@@ -124,6 +124,8 @@ def find(d, files, docs):
         lines = text.split('\n')
         kind = 'hook' if any(re.search(r'(?<![\w.-])%s(?![\w.-])' % re.escape(f), c) for _, c in cmds) else 'test' if re.search(r'(?:^|/)(?:tests?|spec|__tests__|e2e)/|[._-](?:test|spec)\.\w+$|(?:^|/)test_', f) else 'code'
         for doc in docs:
+            if doc.rsplit('/', 1)[-1] not in text:      # 이름이 없는 파일은 줄마다 보지 않는다
+                continue
             n = reads(lines, doc, f.endswith(('.sh', '.bash', '.zsh')))
             if n:
                 add(doc, f, n, kind, '\n'.join(t for t in lines if not NOTE.match(t)))

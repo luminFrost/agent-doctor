@@ -730,6 +730,20 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           ok('U227', '담은 것만 맡기고, 사본을 먼저 남기며, 확인하기 전에는 고치지 말라고 함. 정한 것은 따로 모임', JSON.stringify(sentL) === JSON.stringify([['pick', ['ref|1', 'take']], ['pick', ['state|1', 'keep']]]) && JSON.stringify(sentD) === JSON.stringify([['snap', ['/h/w/web/CLAUDE.md']]]) && /아직 고치지 마/.test(ask) && /4번째 줄/.test(ask) && /docs\/none\.md/.test(ask) && !/상태 문서로/.test(ask) && /정한 것 1개/.test(l1), [sentL, sentD, ask, l1]);
           box().querySelector('[data-ly=none]').click(); await tick(20); await hit(1, 'wrong'); const m1 = tx('#dc-msg'); box().querySelector('[data-ly=none]').click(); await tick(20);
           ok('U228', '틀림은 의견에 담고(아직 보내지 않음), 되돌리면 의견에서도 뺌', JSON.stringify(marks) === JSON.stringify([['layout:state|1', 'advice'], ['layout:state|1', null]]) && /아직 보내지 않았습니다/.test(m1) && !/정한 것/.test(box().textContent), [marks, m1]);
+          { // 누른 뒤 끝날 때까지(0.25.1)
+            const was = over.layout, wasD = over.docs, $d = (q) => [...document.querySelectorAll(`#docs ${q}`)], act = () => $d('[data-ly], [data-lg], [data-dc]:not([data-dc=open]), [data-dg], [data-dd], [data-dp]'), off0 = act().filter((x) => x.disabled).length;
+            let end; over.layout = () => new Promise((r) => { end = r; });
+            const b1 = row(0).querySelector('[data-ly=keep]'), n1 = b1.textContent; b1.click();
+            const now1 = b1.textContent, all1 = act().length > 5 && act().every((x) => x.disabled), open1 = $d('[data-dc=open]').every((x) => !x.disabled);
+            end({ ok: false, error: '일부러 낸 오류' }); await tick(20);
+            ok('U275', '전체 구조: 누르는 즉시 그 단추가 저장 중이 되고 다른 단추는 잠김(문서 열기는 됨). 실패하면 전처럼 풀림', now1 === '저장 중' && all1 && open1 && b1.textContent === n1 && !b1.disabled && act().filter((x) => x.disabled).length === off0 && /일부러 낸 오류/.test(tx('#dc-msg')), [now1, all1, open1, b1.textContent, off0, tx('#dc-msg')]);
+            over.layout = was; over.docs = () => new Promise((r) => { end = r; });
+            const b2 = $d('[data-dc=skip]')[0], n2 = b2.textContent; b2.click(); const now2 = b2.textContent, all2 = act().every((x) => x.disabled);
+            end({ ok: false, error: 'x' }); await tick(20); const back2 = b2.textContent;
+            dcCall('refresh'); const quiet = !$d('button').some((x) => x.textContent === '저장 중'); end({ ok: false, error: 'x' }); await tick(20);
+            ok('U276', '문서 목록: 누르는 즉시 저장 중, 끝나면 원래 글. 저절로 다시 볼 때는 저장 중이라고 하지 않음', now2 === '저장 중' && all2 && back2 === n2 && quiet && act().filter((x) => x.disabled).length === off0, [now2, all2, back2, quiet]);
+            over.docs = wasD;
+          }
           sentD.length = 0; at0('bare').querySelector('[data-ly=take]').click(); await tick(20); at0('bare').querySelector('[data-lg=tidy]').click(); await tick(20); const a2 = tx('#cl-text'), at = tx('#cl-at'); clClose();
           ok('U229', '지침이 없는 프로젝트: 사본 없이 그 폴더에서 열고, 코드로 알 수 있는 것은 적지 않게 함', !sentD.length && at.includes('/h/w/bare') && /확인 명령/.test(a2) && /코드를 보면 알 수 있는 것은 적지 마/.test(a2), [sentD, at, a2]);
           { const lvR = lv, hs = I('repeat-steps|1', '/h/w/web', '권장', [{ n: null, text: 'a.py → <i>b.sh</i> → git push' }], { note: '대화 기록에서 5일 동안 8번', go: { p: '.claude/skills/', what: 'skill' } }), hr = I('repeat-role|1', '/h/w/web', '권장', [{ n: null, text: '화면 후기 A, 화면 후기 B' }], { note: '화면 후기: 시킨 일 3번에서 6번 부름', go: { p: '.claude/agents/', what: 'agent' } });
