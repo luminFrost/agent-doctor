@@ -750,6 +750,15 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
               const D0 = { path: '/h/w/two/CLAUDE.md', role: 'project', dir: '/h/w/two', repo: '/h/w/two', bad: [], chars: 10 }, r2 = dcAsk(D0), r3 = dcAsk({ ...D0, path: '/h/w/web/CLAUDE.md' }), r4 = dcSameAsk([{ text: 'x', at: [{ path: D0.path, line: 1 }] }]), r5 = dcGroupAsk({ name: 'two', docs: [[D0, 0], [{ ...D0, path: '/h/w/two/b.md' }, 1]] });
               ok('U246', '맡길 때: 읽는 코드를 먼저 보고 찾는 제목을 그대로 두게 하며, 끝나면 전처럼 읽는지 확인하게 함. 문서별 정리, 묶음 정리, 겹친 규칙도 같음. 상관없는 문서에는 말하지 않음', [r1, r2, r4, r5].every((t) => /\/h\/w\/two\/CLAUDE\.md: 훅 hooks\/<i>pre<\/i>\.js 17번째 줄/.test(t) && /제목 “작업 방식”/.test(t) && /전처럼 읽는지/.test(t) && !/README/.test(t)) && !/프로그램이 있어/.test(r3), [r1, r2, r3, r4, r5]);
             }
+            { // 실제와 견준 것(0.25.0)
+              const X = (key, name) => I(key, '/h/w/two/docs/<i>S</i>.md', '권장', [{ n: 68, at: '/h/w/two/docs/<i>S</i>.md', text: '새 기록' }, { n: 421, at: '/h/w/two/tools/board.py', text: 'ROW = <b>식</b>' }], { note: '기록 45개 가운데 25개만 읽음', go: null, pick: 'take', paths: [] });
+              lv = { ...lv, rules: { ...lv.rules, 'half-read': RL('프로그램이 문서의 일부만 읽음', '식이나 글을 고치기', '권장'), 'lone-copy': RL('하나뿐인 문서', '옮기기', '권장') }, projects: lv.projects.map((p) => (p.name === 'two' ? { ...p, items: [X('half-read|1')], next: [] } : p)) };
+              await load(); go('docs'); sentD.length = 0; const t7 = at0('two').textContent, el7 = at0('two').querySelector('i, b b');
+              at0('two').querySelector('[data-lg=tidy]').click(); await tick(20); const a7 = tx('#cl-text'); clClose();
+              lv = { ...lv, projects: lv.projects.map((p) => (p.name === 'two' ? { ...p, items: [X('lone-copy|1')] } : p)) }; await load(); go('docs'); at0('two').querySelector('[data-lg=tidy]').click(); await tick(20); const a8 = tx('#cl-text'); clClose();
+              ok('U273', '실제와 견준 것: 문서와 코드의 몇 번째 줄인지 양쪽을 함께 보이고 태그는 글자로', /docs\/<i>S<\/i>\.md 68번째 줄/.test(t7) && /tools\/board\.py 421번째 줄/.test(t7) && /45개 가운데 25개만/.test(t7) && !el7, t7);
+              ok('U274', '맡길 때: 양쪽 자리를 적고, 어느 쪽을 고칠지 묻고 고친 뒤 확인하게 함. 하나뿐인 문서는 원본을 지우지 않게 함. 사본 남길 문서가 없으면 그냥 엶', !sentD.length && /68번째 줄/.test(a7) && /board\.py 421번째 줄/.test(a7) && /어느 쪽을 고칠지/.test(a7) && /빠졌던 기록/.test(a7) && !/원본은 지우지/.test(a7) && /원본은 지우지/.test(a8) && !/빠졌던 기록/.test(a8), [sentD, a7, a8]);
+            }
             lv = lvR; await load(); go('docs'); }
           { // 규칙 뜻 분석(0.24.0)
             const lvR = lv, layoutR = over.layout, vis = (s) => !document.querySelector(s).hidden, cnt = (op) => sentL.filter((c) => c[0] === op);

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
@@ -133,6 +134,13 @@ def table():
     wrong = []
     for c in CASES:
         pc = PC(c['files'], c.get('talks', 1), c.get('old', False))
+        for say in c.get('commit', ()):      # shop에서 커밋하고, side는 그 저장소의 다른 작업 폴더
+            git(pc.w + '/shop', 'add', '-A')
+            git(pc.w + '/shop', 'commit', '-qm', say, '--allow-empty')
+        if 'side' in c:
+            git(pc.w + '/shop', 'worktree', 'add', '-q', '-b', 'side', pc.w + '/side')
+            for f, text in c['side'].items():
+                put(pc.w + '/side/' + f, text)
         for w in c.get('works', ()):
             pc.work(w['day'], pc.w + '/' + w['p'], w.get('cmds', ()), w.get('calls', ()), sdk=w.get('sdk', False), kind=w.get('kind', 'general-purpose'))
         try:
@@ -401,6 +409,27 @@ def whole():
     ok('L45', '문서를 읽는 코드: 훅, 시험, 도구가 몇 번째 줄에서 읽고 어떤 제목을 찾는지', got == [('docs/plan.md', '.claude/settings.json', 0, 'hook', []), ('CLAUDE.md', 'hooks/pre.js', 3, 'hook', ['작업 방식']), ('.claude/rules/web.md', 'tools/check.py', 1, 'code', []), ('docs/c.md', 'tools/join.py', 1, 'code', []), ('.claude/rules/web.md', 'tools/list.ts', 1, 'code', []), ('docs/c.md', 'tools/start.py', 1, 'code', []), ('CLAUDE.md', 'tests/rules.test.ts', 1, 'test', [])], got)
     ok('L46', '주석, 안내 글, 쓰기, 있는지만 보는 것, 다른 폴더의 같은 이름은 아님', not [g for g in got if g[1] == 'tools/no.py' or g[0] in ('docs/a.md', 'docs/b.md')] and proj(v, 'api')['readers'] == [], got)
     ok('L47', '문서의 절대 경로도 함께(걸친 제안과 맞대려고). 제안의 수는 늘지 않음', all(r['path'] == pc.w + '/shop/' + r['doc'] for r in proj(v, 'shop')['readers']) and not [x for x in proj(v, 'shop')['items'] if 'read' in x['rule']], v)
+    pc.done()
+    pr = '# 상태\n\n- PR #12 올림. 사람의 병합 대기\n- PR #13은 병합 대기\n- PR #12는 병합 대기였다가 끝남\n'
+    pc = PC({'shop/CLAUDE.md': '- 이력은 `docs/old/log.md`에 적는다 언제나\n- 상태는 `docs/STATUS.md`에 있다 언제나\n- 없는 것은 `docs/none.md`에 적는다 언제나\n', 'shop/docs/STATUS.md': pr, 'shop/.gitignore': 'docs/old\n', 'shop/.claude/settings.json': json.dumps(dict(hooks=dict(Stop=[dict(hooks=[dict(type='command', command='node hooks/pre.js')])]))), 'shop/hooks/pre.js': "read('docs/gone.md');\nread('docs/made.md');\n", 'shop/docs/gone.md': '# 옛것\n', 'api/CLAUDE.md': '- 응답은 표로 정리해 보여 준다\n'})
+    d = pc.w + '/shop'
+    git(d, 'add', '-A'); git(d, 'commit', '-qm', '결제 화면 (#12)'); git(d, 'rm', '-q', 'docs/gone.md'); git(d, 'commit', '-qm', '정리. #13은 나중에')
+    with open(d + '/.gitignore', 'a', encoding='utf8') as fh:
+        fh.write('docs/made.md\n')
+    git(d, 'worktree', 'add', '-q', '-b', 'side', pc.w + '/side')
+    v0 = pc.run()
+    put(pc.w + '/side/docs/old/log.md', '# 이력\n')
+    v = pc.run()
+    one, mp, hk = items(v, 'lone-copy'), items(v, 'merged-pr'), items(v, 'hook-missing-doc')
+    ok('L50', '하나뿐인 사본: 규칙이 가리키는 문서가 git에 없고 다른 작업 폴더에만 있을 때만. 어느 폴더인지 말함', not items(v0, 'lone-copy') and len(one) == 1 and [l['n'] for l in one[0]['lines']] == [1] and pc.w + '/side' in one[0]['note'], [items(v0, 'lone-copy'), one])
+    ok('L51', '병합된 PR을 대기로 적음: git에 병합 기록이 있는 번호만. 글 속의 번호와 지난 말은 아님', len(mp) == 1 and [l['n'] for l in mp[0]['lines']] == [3] and mp[0]['path'] == d + '/docs/STATUS.md', mp)
+    ok('L52', '훅이 읽는 없는 문서: 지운 날을 말하고, git이 무시하는 것(돌 때 만드는 것)은 뺌', len(hk) == 1 and [(l['at'], l['n']) for l in hk[0]['lines']] == [(d + '/hooks/pre.js', 1)] and 'docs/gone.md' in hk[0]['note'] and '지움' in hk[0]['note'] and hk[0]['sure'] == '확실', hk)
+    ok('L53', '문서 관리가 모르는 문서는 사본을 남길 것으로 넘기지 않음(넘기면 정리가 멈춘다)', all(x['paths'] == [] for x in mp + hk) and one[0]['paths'] == [d + '/CLAUDE.md'], [mp, hk, one])
+    pc.done()
+    bad = 'ROW = re.compile(r"^- (\\d+-)+(\\d+-?)+x$")\nSLOW = re.compile(r"^- \\d(.*)(.*)(.*)(.*)(.*)(.*)z$")\nDOC = ROOT / "docs/STATUS.md"\nt = DOC.read_text()\n'
+    pc = PC({'shop/docs/STATUS.md': '# 상태\n' + '- 2026-12-10 ' % () + 'a' * 3000 + '\n', 'shop/tools/slow.py': bad})
+    t0 = time.time(); v = pc.run()
+    ok('L54', '끝나지 않는 식을 만나도 오래 기다리지 않고 나머지를 봄', isinstance(v, dict) and time.time() - t0 < 15 and not items(v, 'half-read'), [time.time() - t0, v])
     pc.done()
     ok('L19', '임시 폴더와 집 폴더는 프로젝트가 아님', not L.is_project('/private/tmp/x', '/Users') and not L.is_project('/a/me', '/a/me') and L.is_project('/a/me/w', '/a/me'))
 

@@ -20,6 +20,7 @@ import guard as U
 import habits as H
 import meaning as N
 import readers as W
+import relations as X
 import repeats as R
 
 FORMAT = 1
@@ -178,7 +179,7 @@ def state(p, rule):
     rx, stay, out = re.compile(r'(?:%s)\s*(?:\([^)]*\))?' % rule['pattern'], re.I), re.compile(rule['stay'], re.I), []
     for x in p['docs']:
         for n, name, body in sections(M.plain(M.read(x['path']))) if x['role'] in M.RULES else ():
-            if rx.fullmatch(re.sub(r'^\d+[.)]\s*', '', name)) and len([t for _, t in body if not re.search(r'`[^`]+\.md`|\]\([^)]+\.md', t)]) >= 2:
+            if all(rx.fullmatch(s) for s in re.split(r'\s+/\s+', re.sub(r'^\d+[.)]\s*', '', name))) and len([t for _, t in body if not re.search(r'`[^`]+\.md`|\]\([^)]+\.md', t)]) >= 2:
                 parts = []      # 목록 하나와 그 이어진 줄
                 for b in body:
                     parts.append([b]) if not parts or re.match(r'[-*+]\s|\d+[.)]\s', b[1]) else parts[-1].append(b)
@@ -410,7 +411,16 @@ def meaning(p, rule):
     return out
 
 
-FIND = dict(meaning=meaning, habit_steps=habit_steps, habit_roles=habit_roles, missing=missing, command=command, state=state, history=history, no_guide=no_guide, open_agent=open_agent, steps=steps, one_folder=one_folder, same=same)
+def related(find):
+    """실제와 견준 것(relations.py) → item. 줄마다 어느 파일인지 적고, 문서 관리가 아는 문서만 사본을 남길 것으로 넘긴다"""
+    def run(p, rule):
+        known = {x['path'] for x in p['docs']}
+        return [dict(x, paths=[g['path']] if g['path'] in known else [], lines=[dict(l, at=f) for l, (f, _, _) in zip(x['lines'], g['lines'])])
+                for g in find(p, rule, git) for x in [item(rule, g['path'], [(n, t) for _, n, t in g['lines']], g['note'], seed=g.get('seed'))]]
+    return run
+
+
+FIND = dict({k: related(f) for k, f in X.FIND.items()}, meaning=meaning, habit_steps=habit_steps, habit_roles=habit_roles, missing=missing, command=command, state=state, history=history, no_guide=no_guide, open_agent=open_agent, steps=steps, one_folder=one_folder, same=same)
 
 
 # ---------- 지금 구조와 권하는 구조
