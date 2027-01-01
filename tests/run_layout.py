@@ -204,7 +204,7 @@ def whole():
     ok('L10', '정한 것은 다음 검사에도 남고, 모르는 것은 거절', proj(pc.run(), 'shop')['items'][0]['pick'] == 'take' and isinstance(pc.run('--pick', 'state-in-rule|x', 'take'), str) and isinstance(pc.run('--pick', key, 'zzz'), str))
     kept = open(pc.root + '/layout.json', encoding='utf8').read()
     n = pc.reads('--pick', key, 'take')
-    ok('L39', '정한 것 하나를 저장할 때 전체를 한 번만 읽고, 거절할 때는 저장한 것을 바꾸지 않음', n == '1' and isinstance(pc.run('--pick', 'state-in-rule|x', 'take'), str) and isinstance(pc.run('--pick', key, 'zzz'), str) and open(pc.root + '/layout.json', encoding='utf8').read() == kept, n)
+    ok('L55', '정한 것 하나를 저장할 때 전체를 한 번만 읽고, 거절할 때는 저장한 것을 바꾸지 않음', n == '1' and isinstance(pc.run('--pick', 'state-in-rule|x', 'take'), str) and isinstance(pc.run('--pick', key, 'zzz'), str) and open(pc.root + '/layout.json', encoding='utf8').read() == kept, n)
     s = proj(pc.run('--pick', key, 'keep'), 'shop')
     ok('L11', '그대로 두기로 하면 권하는 구조에서 빠지고, 되돌릴 수 있음', s['items'][0]['pick'] == 'keep' and s['next'] == [] and all(x['mark'] == '' for x in s['now']) and proj(pc.run('--pick', key, 'none'), 'shop')['next'], s)
     pc.run('--pick', key, 'keep')

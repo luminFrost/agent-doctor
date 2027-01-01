@@ -10,6 +10,7 @@ def clone(tmp, name):
     subprocess.run(['git', 'clone', '-q', '--no-tags', ROOT, d], check=True)
     subprocess.run(['git', '-C', d, 'config', 'user.email', 'test@example.com'], check=True)
     subprocess.run(['git', '-C', d, 'config', 'user.name', 'test'], check=True)
+    subprocess.run(['git', '-C', d, 'remote', 'set-url', 'origin', 'https://github.com/me/mine.git'], check=True)
     set_url(d, 'https://relay.example.com/')      # 아직 받는 곳을 만들지 않은 저장소에서도 나머지 단계를 시험한다
     return d
 
@@ -23,8 +24,8 @@ def set_url(d, url):
     subprocess.run(['git', '-C', d, 'commit', '-qam', '받는 곳', '--allow-empty'], check=True)
 
 
-def rel(d, *args):
-    return subprocess.run(['bash', os.path.join(d, 'tools', 'release.sh'), '--dry-run', '--no-tests', '--no-build', *args], cwd=d, capture_output=True, text=True)
+def rel(d, *args, **env):
+    return subprocess.run(['bash', os.path.join(d, 'tools', 'release.sh'), '--dry-run', '--no-tests', '--no-build', *args], cwd=d, capture_output=True, text=True, env=dict(os.environ, **env))
 
 
 def main():
@@ -39,6 +40,11 @@ def main():
         line = next((l for l in open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf8') if l.startswith(f'- **{ver}**')), '') if os.path.exists(os.path.join(ROOT, 'CHANGELOG.md')) else ''
         want = f"{ver} — {line.split(' — ', 1)[-1].strip()}"
         res.append(('R6', 'Release 제목은 "버전 — 한 줄 요약"(CHANGELOG.md의 그 버전 줄)', bool(line) and f'--title {want} --notes-file' in r.stdout, r.stdout.strip()[-200:]))
+        r = rel(d, '--notes', notes, GH_REPO='me/other')
+        res.append(('R9', '터미널에 다른 저장소가 정해져 있어도(GH_REPO) 이 저장소에 올림', r.returncode == 0 and '-R me/mine ' in r.stdout, r.stdout.strip()[-200:]))
+        subprocess.run(['git', '-C', d, 'remote', 'set-url', 'origin', 'https://example.com/x'], check=True)
+        r = rel(d, '--notes', notes)
+        res.append(('R10', '올릴 GitHub 저장소를 알 수 없으면 멈춤', r.returncode != 0 and '저장소' in r.stderr, r.stderr.strip()[-120:]))
         open(os.path.join(d, 'README.md'), 'a', encoding='utf8').write('\n고치다 만 줄\n')
         r = rel(d, '--notes', notes)
         res.append(('R2', '커밋하지 않은 고침이 있으면 멈춤', r.returncode != 0 and '커밋' in r.stderr, r.stderr.strip()[-120:]))
