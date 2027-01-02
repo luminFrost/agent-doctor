@@ -117,6 +117,7 @@ details.adv { margin-top: 18px; } details.adv > summary { cursor: pointer; font-
 .chg.good { background: #e3f4ea; color: #0b4f2b; font-weight: 600; }
 .rtop { margin: 12px 14px 4px; padding: 12px 14px; border-radius: 10px; background: #eef2f7; font-size: 13px; }
 .rtop div { color: #1f2937; } .rtop b { font-size: 16px; } .rtop.ok { background: #e3f4ea; } .rtop.ok b { color: #0b4f2b; } .rtop.red b { color: #a4161a; } .rtop .chg { background: #fff; }
+.ly-st { margin: 6px 0 2px; padding: 8px 12px; border-radius: 8px; background: #fff4d9; color: #5a3a00; font-size: 13.5px; }
 .cl-bad { color: #a4161a; font-weight: 600; margin-top: 10px; }
 .note2 { position: fixed; right: 20px; bottom: 20px; z-index: 20; border: 0; border-radius: 10px; padding: 11px 16px; background: #1d3557; color: #fff; font: inherit; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .25); }
 

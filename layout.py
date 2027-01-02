@@ -28,6 +28,7 @@ RULES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'layout_ru
 SURE = ('확실', '권장', '참고')          # 참고는 세지 않고, 권하는 구조에도 넣지 않는다
 TAKEN = ('rule', 'project', 'path', 'note', 'ver', 'want', 'docs', 'files', 'peers', 'lines')
 FIXED = ('key', 'rule', 'project', 'path', 'note', 'at', 'back')
+MARK = re.compile(r'\[agent-doctor\]\s*`?([a-z-]+\|[0-9a-f]{10})`?\s*[:：]?\s*(그대로|고침)\b[\s:：—–-]*([^\n]*)')      # 맡긴 대화의 끝에 Claude가 적는 줄
 PICKS = ('take', 'keep', 'wrong')       # 정리에 담기 · 그대로 두기 · 틀림
 LOW = 3                                 # 한 PC에서 이만큼, 그리고 절반 넘게 틀린 기준은 참고로 내린다
 FILES_MAX = 20000
@@ -569,6 +570,69 @@ def mended(t, rule, docs, ver):
     return any(not any(x.rstrip('…') in y for y in have[f]) for f, x in t['lines'] if f in have)      # 짚은 줄이 정말 없어졌나
 
 
+def answers(config, store):
+    """맡긴 뒤 Claude Code에서 정한 것을 대화 기록에서 읽는다. 그대로 두기로 했으면 앱에서도 그대로. 고쳤다는 말은 믿지 않고 적어만 둔다(고쳐졌는지는 문서를 보고 정한다)"""
+    sent = {k: D.parse_ts(at) for k, at in store['sent'].items() if store['picks'].get(k) == 'take'}
+    if not sent:
+        return
+    first, got = min(sent.values()), {}
+    for d, _, fs in os.walk(os.path.join(config, 'projects')):
+        for f in fs:
+            f = os.path.join(d, f)
+            if not f.endswith('.jsonl') or not os.path.isfile(f) or os.path.getmtime(f) < first.timestamp():
+                continue
+            with open(f, encoding='utf8', errors='replace') as fh:
+                for line in fh:
+                    if '[agent-doctor]' not in line or '"assistant"' not in line:
+                        continue
+                    try:
+                        e = json.loads(line)
+                    except ValueError:
+                        continue
+                    at = D.parse_ts(e.get('timestamp')) if isinstance(e, dict) and e.get('type') == 'assistant' and not e.get('isSidechain') else None
+                    c = (e.get('message') or {}).get('content') if at else None
+                    for t in (x.get('text') for x in c if isinstance(x, dict) and x.get('type') == 'text') if isinstance(c, list) else ():
+                        for k, what, why in MARK.findall(t or ''):
+                            if k in sent and at > sent[k] and (k not in got or at >= got[k][0]):
+                                got[k] = (at, what, why.strip(' `*|'))
+    for k, (_, what, why) in got.items():
+        store['said'][k] = dict(what=what, why=R.one_line(R.mask(why), TEXT))
+        if what == '그대로':
+            store['picks'][k] = 'keep'
+            store['taken'].pop(k, None)
+            store['sent'].pop(k)
+
+
+def carry(store, xs, ai):
+    """AI는 물을 때마다 조금 다르게 묶는다. 전에 정한 줄뿐인 묶음이면 정한 것을 이어받고, 새 줄이 더해졌으면 몇 줄인지 적는다"""
+    picks, marks, live, gone = store['picks'], store['marks'], {x['key'] for x in xs}, set()
+    for x in xs:
+        x['more'] = 0
+        if x['rule'] not in ai:
+            continue
+        mine = {D.digest('%s\n%s' % (l.get('at') or x['path'], l['text'])) for l in x['lines']}
+        for k in [k for k in marks if k not in live and k in picks and k.split('|')[0] == x['rule']] if x['key'] not in picks else ():
+            old, t = set(marks[k]), store['taken'].get(k)
+            if mine <= old and (picks[k] != 'take' or t and all(digest(f) == h for f, h in t['files'].items())):
+                picks[x['key']] = picks[k]
+                mine |= old      # 처음 묶음으로 돌아와도 알아보게
+                for box in (store['sent'], store['said']):
+                    if k in box:
+                        box[x['key']] = box[k]
+                gone.add(k)
+                break
+            if len(mine & old) > 1:
+                x['more'] = len(mine - old)
+        if x['key'] in picks:
+            marks[x['key']] = sorted(mine | set(marks.get(x['key'], ())))
+    for k in gone:
+        for box in (picks, store['taken'], store['sent'], store['said']):
+            box.pop(k, None)
+    for box in (marks, store['sent'], store['said']):
+        for k in [k for k in box if k not in picks]:
+            del box[k]
+
+
 def settle(store, groups, rules, hidden, ver, now):
     """담은 것을 적어 두었다가, 사라지면 고쳐졌는지 정한다. groups: [(프로젝트 열쇠, 제안들, 문서 경로들)]"""
     rule, live = {r['id']: r for r in rules}, {x['key']: x for _, xs, _ in groups for x in xs}
@@ -580,9 +644,9 @@ def settle(store, groups, rules, hidden, ver, now):
         new = [x for x in xs if x['rule'] == t['rule'] and x['path'] == t['path'] and x['key'] not in t['peers'] and x['sure'] != '참고']
         del taken[key]
         picks.pop(key, None)
-        if new:
+        if new and not all(digest(f) == h for f, h in t['files'].items()):      # 글은 그대로인데 묶음만 달라진 것은 바뀐 것이 아니다
             left += [x['key'] for x in new]
-        elif mended(t, rule[t['rule']], docs, ver):
+        elif not new and mended(t, rule[t['rule']], docs, ver):
             store['fixed'] = [f for f in store['fixed'] if f['key'] != key] + [dict(key=key, rule=t['rule'], project=t['project'], path=t['path'], note=t['note'], at=now, back=False)]
     for f in store['fixed']:
         f['back'] = f['back'] or f['key'] in live
@@ -590,7 +654,8 @@ def settle(store, groups, rules, hidden, ver, now):
     back = {f['key'] for f in store['fixed'] if f['back']}
     for k, xs, docs in groups:
         for x in xs:
-            x.update(pick=picks.get(x['key']), left=x['key'] in store['left'], back=x['key'] in back)
+            said = store['said'].get(x['key']) or {}
+            x.update(pick=picks.get(x['key']), left=x['key'] in store['left'], back=x['key'] in back, sent=store['sent'].get(x['key']), claim=said.get('what') == '고침', said=said.get('why', '') if said.get('what') == '그대로' else '')
             if x['pick'] != 'take':
                 taken.pop(x['key'], None)
                 continue
@@ -647,6 +712,7 @@ def view(config, store, skip, rules, now, home, again=False):
         habits(ps, H.works(os.path.join(config, 'projects'), max(r['span'] for r in habit), D.parse_ts(now), re.compile(next(r['run'] for r in habit if 'run' in r)), home), home)
         first = (D.parse_ts(now).astimezone() - timedelta(days=RATED)).date().isoformat()
         old = store['habits'] = dict(version=rules['version'], used={p['key']: sum(d >= first for d in p['on']) for p in ps}, found={p['key']: [x for r in habit for x in FIND[r['find']](p, r)] for p in ps})
+    answers(config, store)
     ai = store['ai'] or dict(at=None, groups=[], seen=[])
     for p in [top, *ps]:
         p['ai'], p['names'] = list(N.still(ai['groups'], lines)), {'': '전역', **{q['key']: q['name'] for q in ps}}
@@ -666,6 +732,7 @@ def view(config, store, skip, rules, now, home, again=False):
         return sorted(out, key=lambda x: (x['sure'] == '참고', rank[x['rule']]))
     common = [x for x in docs if not x['dir']]
     out, found = [], {p.get('key', ''): find(p) for p in [top, *ps]}
+    carry(store, [x for xs in found.values() for x in xs], {r['id'] for r in rules['rules'] if r['how'] == 'ai'})
     settle(store, [(k, xs, sorted(x['path'] for x in (next((p['all'] for p in ps if p['key'] == k), common)))) for k, xs in found.items()], rules['rules'], {x['path'] for x in docs} - {x['path'] for x in seen}, ver, now)
     for r in rules['rules']:      # 맞은 것은 담은 뒤 고쳐진 것, 틀린 것은 사람이 틀림을 누른 것. 담기만 한 것은 세지 않는다
         info[r['id']].update(right=sum(f['rule'] == r['id'] and not f['back'] for f in store['fixed']), wrong=sum(k.split('|')[0] == r['id'] and v == 'wrong' for k, v in picks.items()))
@@ -697,7 +764,9 @@ def load(path):
     ai = s.get('ai')
     taken, fixed, left = s.get('taken'), s.get('fixed'), s.get('left')
     full = lambda x, ks: isinstance(x, dict) and all(k in x for k in ks)
-    return dict(format=FORMAT, taken={k: t for k, t in taken.items() if full(t, TAKEN)} if isinstance(taken, dict) else {}, left=[k for k in left if isinstance(k, str)] if isinstance(left, list) else [],
+    text = lambda v: isinstance(v, str)
+    some = lambda v, good: {k: x for k, x in v.items() if good(x)} if isinstance(v, dict) else {}
+    return dict(format=FORMAT, marks=some(s.get('marks'), lambda x: isinstance(x, list) and all(map(text, x))), sent=some(s.get('sent'), lambda x: text(x) and D.parse_ts(x)), said=some(s.get('said'), lambda x: full(x, ('what', 'why')) and text(x['why'])), taken={k: t for k, t in taken.items() if full(t, TAKEN)} if isinstance(taken, dict) else {}, left=[k for k in left if isinstance(k, str)] if isinstance(left, list) else [],
                 fixed=[f for f in fixed if full(f, FIXED) and D.parse_ts(f['at'])] if isinstance(fixed, list) else [], ai=ai if isinstance(ai, dict) and isinstance(ai.get('groups'), list) and isinstance(ai.get('seen'), list) else None, picks={k: v for k, v in s.get('picks', {}).items() if v in PICKS}, habits=h if isinstance(h, dict) and isinstance(h.get('found'), dict) else None)
 
 
@@ -715,6 +784,7 @@ def main(argv=None):
     ap.add_argument('--store', required=True, help='사람이 정한 것을 두는 파일')
     ap.add_argument('--docs', help='문서 관리의 저장 파일: 목록에서 뺀 문서를 여기서도 뺀다')
     ap.add_argument('--pick', nargs=2, metavar=('열쇠', '정한것'), help='take 담기 · keep 그대로 두기 · wrong 틀림 · none 되돌리기')
+    ap.add_argument('--sent', nargs='+', metavar='열쇠', help='담은 것을 Claude Code에 맡겼음을 적는다')
     ap.add_argument('--plan-json', action='store_true', help='뜻 견주기에서 무엇을 보낼지만 보인다(보내지 않음)')
     ap.add_argument('--run', action='store_true', help='뜻 견주기: 규칙 줄을 Claude에게 보낸다(사용량이 듦)')
     ap.add_argument('--yes', action='store_true', help='--run에서 계획을 보고 동의함')
@@ -753,10 +823,15 @@ def main(argv=None):
         store['ai'] = dict(at=now, groups=groups, seen=[N.mark(r) for r in rows])
     key, what = a.pick or (None, None)
     if a.pick:      # 정한 것을 넣고 한 번만 읽는다. 저장은 목록에 있는 것을 확인한 뒤에
-        store['picks'].pop(key, None)
+        for box in ('picks', 'sent', 'said'):      # 사람이 다시 정하면 지난 답은 쓰지 않는다
+            store[box].pop(key, None)
         if what in PICKS:
             store['picks'][key] = what
-    v = view(a.config, store, skip, rules, now, home, bool(a.pick or a.run))
+    for k in a.sent or ():
+        if store['picks'].get(k) == 'take':
+            store['sent'][k] = now
+            store['said'].pop(k, None)
+    v = view(a.config, store, skip, rules, now, home, bool(a.pick or a.run or a.sent))
     if a.pick and (what not in (*PICKS, 'none') or key not in {x['key'] for g in [v['common'], *v['projects']] for x in g['items']}):
         sys.exit('오류: 목록에 없는 것입니다. 다시 검사한 뒤 눌러 주세요')
     save(a.store, store)

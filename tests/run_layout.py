@@ -578,6 +578,86 @@ def cards():
     x.done()
 
 
+def decided():
+    """정한 것이 이어짐(0.26.2): 다시 분석해도 다시 묻지 않고, Claude Code에서 정한 것이 앱으로 돌아온다"""
+    T = ['시험을 먼저 쓰고 깨뜨려 본다', '실패하는 시험부터 적는다 언제나', '만들기 전에 시험을 적어 둔다', '시험 없이는 고치지 않는다 절대']
+    F = {'%s/CLAUDE.md' % n: '- %s\n' % t for n, t in zip(('a', 'b', 'c', 'd'), T)}
+    same = lambda *ns: dict(same=[dict(ids=[T[n] for n in ns], say='시험을 먼저 쓴다 %d' % len(ns), why='같은 말')])
+    one = lambda v: (items(v, 'same-meaning') or [{}])[0]
+    for what in ('keep', 'wrong'):
+        x = PC(F)
+        k = one(x.ask(same(0, 1, 2, 3)))['key']
+        x.run('--pick', k, what)
+        i = one(x.ask(same(0, 1, 2)))
+        j = one(x.ask(same(0, 1, 2, 3)))
+        v = x.run()
+        ok('L72.' + what, '다시 분석해 묶음이 달라져도, 전에 정한 줄뿐이면 정한 것이 이어짐. 처음 묶음으로 돌아와도 같음. 한 번만 셈', i['key'] != k and [i['pick'], j['pick'], one(v)['pick']] == [what] * 3 and not i['left'] and not v['order'] and v['rules']['same-meaning']['wrong'] == (what == 'wrong'), [i, j, v['rules']['same-meaning']])
+        x.done()
+    x = PC(F)
+    x.run('--pick', one(x.ask(same(0, 1, 2)))['key'], 'keep')
+    i = one(x.ask(same(0, 1, 2, 3)))
+    ok('L73', '정한 것에 새 줄이 더해지면 다시 묻되, 몇 줄이 더해졌는지 말함', i['pick'] is None and i['more'] == 1 and not i['left'], i)
+    x.run('--pick', i['key'], 'keep')
+    put(x.w + '/a/CLAUDE.md', '- 시험을 먼저 쓰되 급하면 나중에 쓴다\n')
+    put(x.w + '/a/b.md', '')
+    i = one(x.ask(dict(same=[dict(ids=['시험을 먼저 쓰되', T[1], T[2]], say='x', why='y')])))
+    ok('L74', '글이 바뀐 줄이 든 묶음은 이어받지 않고 다시 물음', i['pick'] is None and i['more'] == 1, i)
+    x.done()
+    x = PC(F)
+    x.run('--pick', one(x.ask(same(0, 1, 2, 3)))['key'], 'take')
+    i = one(x.ask(same(0, 1, 2)))
+    x.ask(same(0, 1, 2, 3))
+    put(x.w + '/c/CLAUDE.md', '- 색은 토큰만 쓴다 언제나\n')
+    j = one(x.run())
+    ok('L75', '담은 것: 글이 그대로인데 묶음만 달라지면 담은 채로 두고 "글이 바뀜"이라 하지 않음. 정말 바뀌었으면 그렇게 말하고 다시 고르게 함', i['pick'] == 'take' and not i['left'] and j['left'] and j['pick'] is None, [i, j])
+    x.done()
+    x = PC(F)
+    x.run('--pick', one(x.ask(same(0, 1, 2)))['key'], 'take')
+    i = one(x.ask(same(0, 1, 2, 3)))
+    ok('L75b', '담은 것에 새 줄만 더해졌으면 "글이 바뀜"이 아니라 몇 줄이 더해졌다고 말함', i['pick'] is None and not i['left'] and i['more'] == 1, i)
+    x.done()
+    # Claude Code에서 정한 것
+    def reply(x, text, day='2026-12-31', who='assistant', side=False):
+        f = x.cfg + '/projects/-x/s%d.jsonl' % len(os.listdir(x.cfg + '/projects/-x') if os.path.isdir(x.cfg + '/projects/-x') else [])
+        put(f, json.dumps(dict(type=who, timestamp=day + 'T01:00:00.000Z', isSidechain=side, message=dict(role=who, content=[dict(type='text', text=text)])), ensure_ascii=False) + '\n')
+    x = PC(F)
+    k = one(x.ask(same(0, 1, 2)))['key']
+    line = '끝났습니다.\n\n[agent-doctor] %s 그대로: 저장소마다 조건이 다름 a.kim@example.com' % k
+    x.run('--pick', k, 'take')
+    reply(x, line)
+    a = one(x.run())
+    b = one(x.run('--sent', k, 'same-meaning|0000000000'))
+    os.remove(x.cfg + '/projects/-x/s0.jsonl')
+    for n in (dict(day='2026-12-29'), dict(who='user'), dict(side=True)):
+        reply(x, line, **n)
+    reply(x, '정하면 이렇게 적겠습니다: [agent-doctor] 열쇠 고침 또는 그대로: 까닭 / %s 그대로' % k)
+    c = one(x.run())
+    ok('L76', '맡긴 뒤에 Claude가 한 답만 봄: 맡기기 전의 말, 사람의 말, 하위 agent의 말, 보기로 든 꼴은 세지 않음. 맡긴 것은 맡겼다고 말함', a['pick'] == 'take' and not a['sent'] and b['pick'] == 'keep' and c['pick'] == 'keep', [a, b, c])
+    x.run('--pick', k, 'none')
+    x.run('--pick', k, 'take')
+    x.run('--sent', k)
+    c = one(x.run())
+    reply(x, '[agent-doctor] %s 고침: 한 곳에 모음' % k)
+    d = one(x.run())
+    reply(x, '- `[agent-doctor] %s 그대로: 저장소마다 조건이 다름 a.kim@example.com`' % k)
+    v = x.run()
+    e = one(v)
+    f = one(x.ask(same(0, 1)))
+    ok('L77', 'Claude Code에서 그대로 두기로 하면 앱에서도 그대로가 되고 까닭이 남음(메일은 가림). 다시 분석해도 이어짐. 고쳤다는데 남아 있으면 그렇게 말함', c['pick'] == 'take' and c['sent'] and not c['claim'] and d['pick'] == 'take' and d['claim'] and e['pick'] == 'keep' and '조건이 다름' in e['said'] and 'a.kim' not in e['said'] and not v['order'] and f['pick'] == 'keep' and f['said'] == e['said'], [c, d, e, f])
+    g = [one(x.run('--pick', f['key'], 'take')), one(x.run('--pick', f['key'], 'none')), one(x.run('--pick', f['key'], 'take')), one(x.run())]
+    ok('L78', '되돌리면 사람이 정한 것이 이김: 지난 답을 다시 쓰지 않음', [i['pick'] for i in g] == ['take', None, 'take', 'take'] and not any(i['said'] or i['sent'] for i in g), g)
+    st = json.load(open(x.root + '/layout.json'))
+    for z in ('marks', 'sent', 'said'):
+        st[z] = ['깨짐']
+    put(x.root + '/layout.json', json.dumps(st))
+    w = one(x.run())
+    for z in ('marks', 'sent', 'said'):
+        st.pop(z)
+    put(x.root + '/layout.json', json.dumps(st))
+    ok('L79', '지난 버전의 저장 파일이나 깨진 칸이 있어도 정한 것을 잃지 않음', w.get('pick') == 'take' and one(x.run()).get('pick') == 'take', w)
+    x.done()
+
+
 if '--sources' in sys.argv:
     old = [r['id'] for r in RULES['rules'] if (datetime.date.today() - datetime.date.fromisoformat(r['source']['seen'])).days > 90]
     print('출처를 다시 확인할 기준: ' + ', '.join(old) if old else '기준의 출처를 모두 90일 안에 확인함')
@@ -585,5 +665,6 @@ if '--sources' in sys.argv:
 table()
 whole()
 cards()
+decided()
 print('%d/%d 통과' % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)

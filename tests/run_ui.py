@@ -837,6 +837,19 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
             ok('U283', '지난 버전이 남긴 결과도 보임. 없는 칸은 지어내지 않음', /45개 가운데/.test(old) && !/undefined|NaN|원인|확신/.test(old) && !document.querySelector('#ly-top .ly-o'), old);
             lv = keepV; await load(); go('docs');
           }
+          { // 정한 것이 이어짐(0.26.2)
+            const keepV = lv, a = { ...st, key: 'state|a', pick: 'take', sent: '2026-12-30T01:00:00+00:00' }, b = { ...st, key: 'state|b', pick: 'take', sent: a.sent, claim: true }, c = { ...st, key: 'state|c', more: 2 }, d = { ...st, key: 'state|d', pick: 'keep', said: '조건이 <i>다름</i>' };
+            lv = { ...lv, projects: [PJ('web', [{ ...a, sent: null }, d])] }; await load(); go('docs'); sentL.length = 0; over.copy = async () => true; over.claudeOpen = async () => ({ ok: true });
+            box().querySelector('[data-lg=tidy]').click(); await tick(20); const ask = tx('#cl-text'), early = sentL.some((x) => x[0] === 'sent'); await press('#cl-go'); await tick(20); const sent = sentL.filter((x) => x[0] === 'sent'), calm = !document.querySelector('#ly-list .ly-st');
+            ok('U287', '맡기면 앱이 무엇을 맡겼는지 적고, 정한 결과를 끝에 적어 달라고 함. 열기 전에는 적지 않음. 아직 안 맡긴 것에는 안내가 없음', !early && JSON.stringify(sent) === JSON.stringify([['sent', ['state|a']]]) && /열쇠 state\|a/.test(ask) && /\[agent-doctor\] 열쇠 그대로/.test(ask) && /내가 정하기 전에는/.test(ask) && calm, [early, sent, ask]);
+            lv = { ...lv, projects: [PJ('web', [{ ...a, pick: 'keep', sent: null, said: '조건이 다름' }, d])] }; window.dispatchEvent(new Event('focus')); await tick(40); const m = tx('#dc-msg');
+            ok('U288', 'Claude Code에서 그대로 두기로 하고 돌아오면, 다시 묻지 않는다고 말하고 제안에서 빠지며 까닭은 정한 것에 남음. 태그는 글자로', /1가지는 그대로 두기로 해서/.test(m) && !/고쳐진 것을/.test(m) && !lyLive(lv.projects[0]).length && /정한 것 2개/.test(box().textContent) && /Claude Code에서 정함: 조건이 <i>다름<\/i>/.test(box().textContent), [m, box().textContent]);
+            lv = { ...lv, projects: [PJ('web', [a, b, c])] }; await load(); go('docs'); const t = [0, 1, 2].map((i) => (row(i).querySelector('.ly-st') || {}).textContent || '');
+            ok('U289', '같은 것이 다시 보이면 까닭과 누를 것을 말함: 맡겼는데 남음, 고쳤다는데 남음, 전에 정한 것에 줄이 더해짐', /맡겼습니다/.test(t[0]) && /그대로를 누르세요/.test(t[0]) && /고쳤다고 했지만/.test(t[1]) && /그대로를 누르세요/.test(t[1]) && /2줄이 더해져/.test(t[2]), t);
+            lv = { ...lv, common: { ...lv.common, items: [] }, projects: [PJ('web', [{ ...d, key: 'same-meaning|1', rule: 'same-meaning' }])] }; await lyRun(); const m2 = tx('#dc-msg');
+            ok('U290', '다시 분석한 뒤: 전에 정한 것은 다시 묻지 않는다고 말함', /새로 정할 것은 없습니다/.test(m2) && /전에 정한 1가지는 다시 묻지 않습니다/.test(m2), m2);
+            lySent = null; delete over.copy; delete over.claudeOpen; lv = keepV; await load(); go('docs');
+          }
           { // 업데이트가 바빠서 못 한 것(0.26.0)
             const got = []; over.doUpdate = async (i) => { got.push(i); return { ok: false, busy: true, error: '검사·진단이 끝난 뒤에 다시 눌러 주세요' }; };
             document.querySelector('#upd-now').hidden = false; document.querySelector('#upd-now').onclick(); await tick(20); const um = tx('#upd-msg'), still = !document.querySelector('#upd-now').hidden && !document.querySelector('#upd-now').disabled;
