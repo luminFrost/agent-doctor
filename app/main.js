@@ -900,7 +900,8 @@ ipcMain.handle('claude-open', async (_e, req) => {
   if (!claudeLinkOn()) return { ok: false, error: '이 Mac에는 아직 Claude Code를 여는 길이 등록돼 있지 않습니다' };
   const st = state();
   const roots = ((st.plan || {}).targets || []).filter((t) => t.included).map((t) => t.top)
-    .concat((((st.diag || {}).summary || {}).only || []).flatMap((x) => x.projects || [])).filter(Boolean);
+    .concat((((st.diag || {}).summary || {}).only || []).flatMap((x) => x.projects || [])).filter(Boolean)
+    .concat(ClaudeLink.places(homeDir(), readJSON(LY_VIEW, null), readJSON(DC_VIEW, null)));
   const r = ClaudeLink.build(req || {}, homeDir(), roots);
   if (!r.ok) return r;
   lastExternal = r.url;
@@ -1114,6 +1115,13 @@ async function selftest(outFile) {
     const long49 = Buffer.byteLength(prm) > 480; const clip49 = await clipboard.readText();
     const open49 = lastExternal; const short49 = await js('window.api.claudeOpen({ text: "짧은 글 & 하나", cwd: S.home })'); const url49 = new URL(lastExternal).searchParams; lastExternal = open49;
     const out49 = await js('window.api.claudeOpen({ text: "x", cwd: "/etc" })');
+    // 점검 대상에는 없고 전체 구조에만 보인 본 폴더(실제로 막혔던 것)
+    const far49 = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ad-far-')); const old49 = fs.existsSync(LY_VIEW) ? fs.readFileSync(LY_VIEW) : null;
+    const go49 = () => js(`window.api.claudeOpen({ text: "x", cwd: ${JSON.stringify(far49)} })`); const far0 = await go49();
+    writeJSON(LY_VIEW, { projects: [{ dir: far49, dirs: [] }] }); const far1 = await go49();
+    if (old49) fs.writeFileSync(LY_VIEW, old49, { mode: 0o600 }); else fs.unlinkSync(LY_VIEW);
+    fs.rmdirSync(far49); lastExternal = open49;
+    ok('A49b', '점검 대상에 없어도 전체 구조가 보인 프로젝트 폴더는 엶. 보인 적이 없으면 거절', far0.ok === false && far1.ok === true, JSON.stringify([far0, far1]));
     ok('A49', '긴 글은 클립보드에 통째로 복사하고 글 없이 폴더만 정해 엶, 짧은 글은 주소에 그대로 담음. 창이 닫히고, 점검 대상 밖의 폴더는 거절', !!u49 && lastExternal.startsWith(ClaudeLink.SCHEME) && long49 && !u49.searchParams.has('q') && clip49 === prm && short49.paste === false && url49.get('q') === '짧은 글 & 하나' && path.isAbsolute(u49.searchParams.get('cwd') || '') && out49.ok === false, `${lastExternal.slice(0, 160)} ${JSON.stringify(out49)}`);
     lastExternal = ''; linkApp = '';
     const no49 = await js('(async () => { const r = await window.api.claudeOpen({ text: "x", cwd: S.home }); await clOpen({ text: "x", cwd: S.home }); const v = [r.ok, document.querySelector("#cl-go").hidden, !document.querySelector("#cl-no").hidden]; clClose(); return v; })()');

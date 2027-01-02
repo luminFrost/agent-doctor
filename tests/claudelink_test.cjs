@@ -1,6 +1,6 @@
 // Claude Code를 여는 주소(app/claudelink.js) 시험: node tests/claudelink_test.cjs
 const fs = require('fs'); const os = require('os'); const path = require('path');
-const { build, fits } = require('../app/claudelink.js');
+const { build, fits, places } = require('../app/claudelink.js');
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ad-link-')));
 const mk = (p) => { const x = path.join(home, p); fs.mkdirSync(x, { recursive: true }); return x; };
 const shop = mk('w/shop & 가게'); const inner = mk('w/shop & 가게/api'); const other = mk('w/shop & 가게2'); const file = path.join(shop, 'a.txt'); fs.writeFileSync(file, 'x');
@@ -20,5 +20,8 @@ ok('L04', '빈 말, 제어 글자가 든 말은 주소를 만들지 않고 까�
 ok('L05', '실제로 잘린 길이(658바이트)는 채우지 않고, 그대로 들어간 길이(453바이트)는 채움. 글자 수가 아니라 바이트로 셈', !fits(HOME13, 'a'.repeat(658)) && fits(HOME13, 'a'.repeat(453)) && !fits(HOME13, '가'.repeat(220)) && fits(HOME13, '가'.repeat(150)) && !fits('/w/' + '긴폴더'.repeat(40), 'a'.repeat(453)), null);
 const long = T(shop, '가'.repeat(400)); const lu = long.ok ? new URL(long.url) : null;
 ok('L06', '긴 말은 자르지 않고 주소에서 통째로 빼며, 폴더만 정해 열고 붙여 넣어야 한다고 알림', lu && long.paste === true && lu.searchParams.get('cwd') === shop && !lu.searchParams.has('q') && a.paste === false, long);
+const views = { layout: { projects: [{ dir: shop, dirs: [inner] }, { dir: home }, { dir: path.dirname(home) }, { dir: '/' }, { dir: 7 }, {}] }, docs: { docs: [{ dir: other }, { dir: null }, {}] } };
+const ps = places(home, views.layout, views.docs); const P = (cwd) => build({ cwd, text: '해 줘' }, home, ps).ok;
+ok('L07', '전체 구조와 문서 관리가 보인 폴더는 점검 대상에 없어도 됨. 홈이나 그 위가 섞여 있어도 홈 아래 아무 폴더나 열리지는 않음. 본 것이 없거나 깨졌으면 더하지 않음', P(shop) && P(inner) && P(other) && !P(path.join(home, 'w')) && !P('/etc') && !places(home, null, null).length && !places(home, { projects: 1 }, { docs: 'x' }).length, ps);
 fs.rmSync(home, { recursive: true });
 console.log(`${n - bad}/${n} 통과`); process.exit(bad ? 1 : 0);
