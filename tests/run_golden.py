@@ -739,8 +739,8 @@ def main():
     ac = [r for r in rows_e if r['kind'] == 'dup' and '답은 표로 정리' in json.dumps(r, ensure_ascii=False)]
     results.append(('U79', '중복', 'metric', '기호·띄어쓰기를 빼면 9자인 짧은 규칙도 통째로 같으면 겹친 것으로 셈, 더 짧은 줄("짧다")은 뺌', len(ap) == 1 and len(ac) == 1 and not any(r['kind'] == 'dup' and '"짧다' in r['todo_line'] + r['how'] for r in rows_e), f'{len(ap)} {len(ac)}'))
     apj = json.dumps(ap, ensure_ascii=False); acj = json.dumps(ac, ensure_ascii=False)
-    results.append(('U80', '중복', 'metric', '따로 여는 두 프로젝트의 같은 규칙은 지우라고 하지 않음(취소선·"지움"·"확실함" 없음, 공통 파일로 옮기거나 그대로), 계정 규칙과 겹친 것은 지우라고 함',
-                    bool(ap) and ap[0]['apart'] and '지움 —' not in apj and 'class=\\"ln del' not in apj and ' del\\"' not in apj and '확실함' not in apj and '그대로 둡니다' in apj and '한쪽에서만 지우지는 마' in ap[0]['prompt'] and '나머지' not in ap[0]['prompt']
+    results.append(('U80', '중복', 'metric', '따로 여는 두 프로젝트의 같은 규칙은 지우라고 하지 않음(취소선·"지움"·"직접 잼" 없음, 공통 파일로 옮기거나 그대로), 계정 규칙과 겹친 것은 지우라고 함',
+                    bool(ap) and ap[0]['apart'] and '지움 —' not in apj and 'class=\\"ln del' not in apj and ' del\\"' not in apj and '직접 잼' not in apj and '그대로 둡니다' in apj and '한쪽에서만 지우지는 마' in ap[0]['prompt'] and '나머지' not in ap[0]['prompt']
                     and bool(ac) and not ac[0]['apart'] and '지움 —' in acj, apj[:500]))
     os.remove(acc_f); planted.remove(acc_f)
     for q_ in dupf:

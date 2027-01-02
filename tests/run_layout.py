@@ -464,7 +464,7 @@ def whole():
     one, mp, hk = items(v, 'lone-copy'), items(v, 'merged-pr'), items(v, 'hook-missing-doc')
     ok('L50', '하나뿐인 사본: 규칙이 가리키는 문서가 git에 없고 다른 작업 폴더에만 있을 때만. 어느 폴더인지 말함', not items(v0, 'lone-copy') and len(one) == 1 and [l['n'] for l in one[0]['lines']] == [1] and pc.w + '/side' in one[0]['note'], [items(v0, 'lone-copy'), one])
     ok('L51', '병합된 PR을 대기로 적음: git에 병합 기록이 있는 번호만. 글 속의 번호와 지난 말은 아님', len(mp) == 1 and [l['n'] for l in mp[0]['lines']] == [3] and mp[0]['path'] == d + '/docs/STATUS.md', mp)
-    ok('L52', '훅이 읽는 없는 문서: 지운 날을 말하고, git이 무시하는 것(돌 때 만드는 것)은 뺌', len(hk) == 1 and [(l['at'], l['n']) for l in hk[0]['lines']] == [(d + '/hooks/pre.js', 1)] and 'docs/gone.md' in hk[0]['note'] and '지움' in hk[0]['note'] and hk[0]['sure'] == '확실', hk)
+    ok('L52', '훅이 읽는 없는 문서: 지운 날을 말하고, git이 무시하는 것(돌 때 만드는 것)은 뺌', len(hk) == 1 and [(l['at'], l['n']) for l in hk[0]['lines']] == [(d + '/hooks/pre.js', 1)] and 'docs/gone.md' in hk[0]['note'] and '지움' in hk[0]['note'] and re.search(r'20\d\d-\d\d-\d\d에 지웠는데 훅은', hk[0]['cause']) and hk[0]['sure'] == '확실', hk)
     ok('L53', '문서 관리가 모르는 문서는 사본을 남길 것으로 넘기지 않음(넘기면 정리가 멈춘다)', all(x['paths'] == [] for x in mp + hk) and one[0]['paths'] == [d + '/CLAUDE.md'], [mp, hk, one])
     pc.done()
     bad = 'ROW = re.compile(r"^- (\\d+-)+(\\d+-?)+x$")\nSLOW = re.compile(r"^- \\d(.*)(.*)(.*)(.*)(.*)(.*)z$")\nDOC = ROOT / "docs/STATUS.md"\nt = DOC.read_text()\n'
@@ -475,11 +475,115 @@ def whole():
     ok('L19', '임시 폴더와 집 폴더는 프로젝트가 아님', not L.is_project('/private/tmp/x', '/Users') and not L.is_project('/a/me', '/a/me') and L.is_project('/a/me/w', '/a/me'))
 
 
+def cards():
+    """개선안 카드(0.26.0): 차례, 근거, 맞은 비율, 고쳐졌는지 다시 보기"""
+    G = [g['id'] for g in RULES.get('groups', [])]
+    ok('L60', '기준마다 무슨 일이 생기는지의 묶음과, 고쳤는지 어떻게 아는지가 적혀 있음', len(G) == 6 and all(r.get('group') in G and r.get('check') for r in RULES['rules']) and {r['group'] for r in RULES['rules']} == set(G), [r['id'] for r in RULES['rules'] if r.get('group') not in G or not r.get('check')])
+    bad, mess = '- 자세한 순서는 `docs/none.md`를 먼저 읽고 따른다\n', '## 현재 상태\n- 로그인 화면은 끝났다\n- 지금 결제 화면을 만든다\n'
+    x = PC({'api/CLAUDE.md': bad, 'shop/CLAUDE.md': mess + bad, 'web/CLAUDE.md': mess, 'web/src/a.js': '1\n', 'zoo/CLAUDE.md': '# 규칙\n- 화면 글은 짧게 쓴다\n'})
+    for day in ('2026-12-20', '2026-12-21', '2026-12-21', '2026-11-20'):
+        x.work(day, x.w + '/shop')
+    x.work('2026-12-20', x.w + '/web')
+    for day in ('2026-12-22', '2026-12-23', '2026-12-24'):
+        x.work(day, x.w + '/api')
+    v = x.run()
+    name = {p['key']: p['name'] for p in v['projects']}
+    got = [(name[k], i.split('|')[0]) for k, i in v['order']]
+    ok('L61', '차례: 생기는 일의 묶음이 먼저, 같은 묶음에서는 최근 30일에 쓴 날이 많은 프로젝트가 먼저. 프로젝트와 그 안의 제안도 같은 차례',
+       got == [('api', 'missing-ref'), ('shop', 'missing-ref'), ('shop', 'state-in-rule'), ('web', 'state-in-rule')] and [proj(v, n)['used'] for n in ('shop', 'web', 'api', 'zoo')] == [2, 1, 3, 0] and [p['name'] for p in v['projects']] == ['api', 'shop', 'web', 'zoo'] and [i['rule'] for i in proj(v, 'shop')['items']] == ['missing-ref', 'state-in-rule'], [got, [(p['name'], p['used']) for p in v['projects']]])
+    key = lambda v, n, r: next(i['key'] for i in proj(v, n)['items'] if i['rule'] == r)
+    k = key(v, 'shop', 'missing-ref')
+    v = x.run('--pick', k, 'keep')
+    ok('L62', '그대로 두거나 틀림인 것은 차례에서 빠짐', ['shop', 'missing-ref'] not in [[name[a], b.split('|')[0]] for a, b in v['order']] and len(v['order']) == 3, v['order'])
+    # 담기만 한 것은 맞은 것으로 세지 않는다. 고친 것이 확인되면 센다
+    v = x.run('--pick', k, 'take')
+    r0 = v['rules']['missing-ref']
+    put(x.w + '/shop/CLAUDE.md', mess)
+    v = x.run()
+    r1, sh = v['rules']['missing-ref'], proj(v, 'shop')
+    ok('L63', '담은 것을 고치면 다음 검사에서 고쳐짐으로 바뀌고, 그때 맞은 것으로 셈. 담기만 한 것은 세지 않음', (r0['right'], r0['wrong'], r1['right'], r1['wrong']) == (0, 0, 1, 0) and [(f['rule'], f['path']) for f in sh['fixed']] == [('missing-ref', x.w + '/shop/CLAUDE.md')] and not items(v, 'missing-ref')[1:] and proj(v, 'shop')['items'][0]['rule'] == 'state-in-rule', [r0, r1, sh['fixed']])
+    put(x.w + '/shop/CLAUDE.md', mess + bad)
+    v = x.run()
+    i = next(i for i in proj(v, 'shop')['items'] if i['rule'] == 'missing-ref')
+    ok('L64', '고쳐진 것이 다시 생기면 그렇게 말하고, 맞은 수와 고쳐짐에서 빼며, 다시 고르게 함', i['back'] and i['pick'] is None and v['rules']['missing-ref']['right'] == 0 and not proj(v, 'shop')['fixed'], i)
+    # 사라졌어도 고친 것이 아닐 때
+    k = key(v, 'web', 'state-in-rule')
+    x.run('--pick', k, 'take')
+    put(x.w + '/web/CLAUDE.md', mess + '- 배송 화면도 만든다\n')
+    v = x.run()
+    i = proj(v, 'web')['items'][0]
+    a = i['left'] and i['pick'] is None and not proj(v, 'web')['fixed'] and proj(x.run(), 'web')['items'][0]['left']
+    x.run('--pick', i['key'], 'take')
+    put(x.root + '/docs.json', json.dumps(dict(format=1, skip=[x.w + '/web/CLAUDE.md'])))
+    v = x.run()
+    b = not proj(v, 'web')['items'] and not proj(v, 'web')['fixed']
+    os.remove(x.root + '/docs.json')
+    v = x.run()
+    ok('L65', '글만 바뀌고 문제가 남으면 남았다고 말함. 목록에서 뺀 문서는 고쳐졌다고 하지 않고, 다시 보면 담은 채로', a and b and proj(v, 'web')['items'][0]['pick'] == 'take', [i, a, b])
+    st = json.load(open(x.root + '/layout.json'))
+    for t in st['taken'].values():
+        t['ver'] = '옛 판'
+    gone = dict(next(iter(st['taken'].values())), rule='missing-ref')
+    st['taken']['missing-ref|aaaaaaaaaa'] = gone
+    st['picks']['missing-ref|aaaaaaaaaa'] = 'take'
+    put(x.root + '/layout.json', json.dumps(st))
+    put(x.w + '/web/CLAUDE.md', mess + '- 배송 화면도 만든다\n\n- 화면 글은 짧게 쓴다\n')
+    v = x.run()
+    c = v['rules']['missing-ref']['right'] == 0 and not any(f['rule'] == 'missing-ref' for f in proj(v, 'web')['fixed'])
+    ok('L66', '앱의 찾는 법이 바뀌어 사라진 것은 고쳐졌다고 하지 않음(짚은 줄이 그대로면)', c, [v['rules']['missing-ref'], proj(v, 'web')['fixed']])
+    for n in range(3):
+        st['picks']['missing-ref|%010d' % n] = 'wrong'
+    put(x.root + '/layout.json', json.dumps(st))
+    r = x.run()['rules']['missing-ref']
+    ok('L67', '틀림은 틀린 것으로 셈', (r['right'], r['wrong']) == (0, 3) and r['low'], r)
+    x.done()
+    # 지침을 새로 만들어야 고쳐지는 것
+    x = PC({'bare/a.js': '1\n'}, talks=3)
+    v = x.run()
+    x.run('--pick', key(v, 'bare', 'no-guide'), 'take')
+    later = lambda: json.loads(subprocess.run([sys.executable, '-B', ROOT + '/layout.py', '--config', x.cfg, '--store', x.root + '/layout.json', '--docs', x.root + '/docs.json', '--until', '2027-06-30T00:00:00Z'], capture_output=True, text=True, env=dict(ENV, HOME=x.root + '/me')).stdout)
+    w = later()
+    a = not items(w, 'no-guide') and not proj(w, 'bare')['fixed']
+    x.run('--pick', key(x.run(), 'bare', 'no-guide'), 'take')
+    put(x.w + '/bare/CLAUDE.md', '# 규칙\n- 화면 글은 짧게 쓴다\n')
+    v = x.run()
+    ok('L68', '시간이 지나 조건에서 벗어난 것은 고쳐졌다고 하지 않고, 지침을 만들면 고쳐짐', a and [f['rule'] for f in proj(v, 'bare')['fixed']] == ['no-guide'], [a, proj(v, 'bare')['fixed']])
+    x.done()
+    # 하나뿐인 문서: 그 작업 폴더를 지운 것은 고친 것이 아니라 잃은 것이다
+    for n, save in enumerate((False, True)):
+        x = PC({'shop/CLAUDE.md': '- 이력은 `docs/old.md`에 있다\n', 'shop/.gitignore': 'docs/\n'})
+        d, side = x.w + '/shop', x.root + '/me/side'
+        git(d, 'add', '.gitignore', 'CLAUDE.md'); git(d, 'commit', '-qm', 'a'); git(d, 'worktree', 'add', '-q', '-b', 's', side)
+        put(side + '/docs/old.md', '옛 기록\n')
+        v = x.run()
+        i = items(v, 'lone-copy')[0]
+        x.run('--pick', i['key'], 'take')
+        if save:
+            put(d + '/docs/old.md', '옛 기록\n')
+        else:
+            git(d, 'worktree', 'remove', '--force', side)
+        v = x.run()
+        ok('L69.%d' % n, '하나뿐인 문서: %s' % ('옮겨 오면 고쳐짐' if save else '든 작업 폴더를 지운 것은 고쳐졌다고 하지 않음'), 'git' in i['cause'] and [f['rule'] for f in proj(v, 'shop')['fixed']] == ['lone-copy'] * save and not items(v, 'lone-copy'), [i, proj(v, 'shop')['fixed']])
+        x.done()
+    # 원인은 확인한 것만
+    log = ''.join('- **마지막 업데이트**: 2026-10-%02d · **화면 %d**%s\n' % (n, n, ' · 앱 코드도 고침' if n > 4 else '') for n in range(1, 11))
+    x = PC({'shop/docs/STATUS.md': log, 'shop/CLAUDE.md': bad, 'shop/tools/b.py': 'import re\nROW = re.compile(r"^- \\*\\*마지막 업데이트\\*\\*: (\\d{4}-\\d\\d-\\d\\d) · \\*\\*(.+?)\\*\\*\\s*$")\nt = open("docs/STATUS.md").read()\n', 'shop/docs/none.md': '순서\n'})
+    d = x.w + '/shop'
+    git(d, 'add', '-A'); git(d, 'commit', '-qm', 'a'); git(d, 'rm', '-q', 'docs/none.md'); git(d, 'commit', '-qm', 'b')
+    v = x.run()
+    h, m = items(v, 'half-read'), items(v, 'missing-ref')
+    ok('L70', '원인: 식이 끝나는 자리 뒤에 붙은 글, 문서를 지운 날처럼 확인한 것만 말함. 모르면 비움', len(h) == 1 and '6개' in h[0]['cause'] and '앱 코드도 고침' in h[0]['cause'] and len(m) == 1 and re.search(r'docs/none\.md.*20\d\d-\d\d-\d\d', m[0]['cause']) and not items(w, 'x'), [h, m])
+    put(d + '/CLAUDE.md', bad.replace('none', 'never'))
+    ok('L71', '원인을 모르면 비워 둠', [i['cause'] for i in items(x.run(), 'missing-ref')] == [''], items(x.run(), 'missing-ref'))
+    x.done()
+
+
 if '--sources' in sys.argv:
     old = [r['id'] for r in RULES['rules'] if (datetime.date.today() - datetime.date.fromisoformat(r['source']['seen'])).days > 90]
     print('출처를 다시 확인할 기준: ' + ', '.join(old) if old else '기준의 출처를 모두 90일 안에 확인함')
     sys.exit(0)
 table()
 whole()
+cards()
 print('%d/%d 통과' % (sum(res), len(res)))
 sys.exit(0 if all(res) else 1)

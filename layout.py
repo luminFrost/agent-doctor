@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import agent_doctor as A
 import diagnose as D
@@ -26,9 +26,14 @@ import repeats as R
 FORMAT = 1
 RULES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'layout_rules.json')
 SURE = ('확실', '권장', '참고')          # 참고는 세지 않고, 권하는 구조에도 넣지 않는다
+TAKEN = ('rule', 'project', 'path', 'note', 'ver', 'want', 'docs', 'files', 'peers', 'lines')
+FIXED = ('key', 'rule', 'project', 'path', 'note', 'at', 'back')
 PICKS = ('take', 'keep', 'wrong')       # 정리에 담기 · 그대로 두기 · 틀림
 LOW = 3                                 # 한 PC에서 이만큼, 그리고 절반 넘게 틀린 기준은 참고로 내린다
 FILES_MAX = 20000
+RATED = 30                              # 쓴 날을 세는 기간
+DATED = 5                               # 지운 날을 찾아볼 파일 수(git 기록을 끝까지 읽어 느리다)
+FIXED_MAX = 300
 TEXT = 160                              # 화면에 보일 글 한 줄
 STATE, LOG = 'docs/STATUS.md', 'docs/history.md'      # 같은 역할의 문서가 없을 때만 권하는 이름
 WRITE = re.compile(r'적|남기|남긴|쓰|쓴|저장|만들|만든|기록|추가|\b(?:write|append|save|log)\b', re.I)
@@ -102,11 +107,16 @@ def hooks(path):
     return sum(len(g['hooks']) for gs in (h.values() if isinstance(h, dict) else ()) if isinstance(gs, list) for g in gs if isinstance(g, dict) and isinstance(g.get('hooks'), list))
 
 
-def item(rule, path, lines, note='', go=None, sure=None, seed=None):
-    """찾은 것 하나. 열쇠에 글의 지문이 들어, 글이 바뀌면 사람에게 다시 묻는다. seed: 글 대신 지문으로 삼을 것(셀 때마다 조금씩 달라지는 것)"""
+def item(rule, path, lines, note='', go=None, sure=None, seed=None, cause='', want=()):
+    """찾은 것 하나. 열쇠에 글의 지문이 들어, 글이 바뀌면 사람에게 다시 묻는다. seed: 글 대신 지문으로 삼을 것(셀 때마다 조금씩 달라지는 것). cause: 확인한 원인(모르면 빈 글), want: 이 파일들이 생기면 고친 것"""
     seed = json.dumps([path, seed or [t for _, t in lines]], ensure_ascii=False)
-    return dict(key='%s|%s' % (rule['id'], hashlib.sha1(seed.encode()).hexdigest()[:10]), rule=rule['id'], path=path, sure=sure or rule['sure'], note=note, go=go,
-                lines=[dict(n=n, text=R.one_line(R.mask(M.MARK.sub('', t)), TEXT)) for n, t in lines])
+    return dict(key='%s|%s' % (rule['id'], hashlib.sha1(seed.encode()).hexdigest()[:10]), rule=rule['id'], path=path, sure=sure or rule['sure'], note=note, go=go, cause=R.one_line(R.mask(cause), TEXT), want=list(want),
+                lines=[dict(n=n, text=shown(t)) for n, t in lines])
+
+
+def shown(t):
+    """화면에 보일 글 한 줄"""
+    return R.one_line(R.mask(M.MARK.sub('', t)), TEXT)
 
 
 def sections(lines):
@@ -140,7 +150,8 @@ def missing(p, rule):
                 (hidden if git(p['dir'], 'check-ignore', '--', f) else gone).append((n, f))
         rel = p['rel'](x['path'])
         if gone:
-            out.append(item(rule, x['path'], gone, go=dict(p=rel, what='맞는 위치만')))
+            days = [(f, (git(p['dir'], 'log', '-1', '--diff-filter=D', '--format=%cs', '--', f) or '').strip()) for f in list(dict.fromkeys(f for _, f in gone))[:DATED]]
+            out.append(item(rule, x['path'], gone, go=dict(p=rel, what='맞는 위치만'), cause=', '.join('%s: %s에 지우거나 옮김' % x for x in days if x[1])))
         if hidden:
             out.append(item(rule, x['path'], hidden, 'git에 올리지 않는 파일이라 이 폴더에만 없을 수 있습니다', sure='참고'))
     return out
@@ -334,8 +345,11 @@ def habits(ps, works, home):
     (own, of), npm = owner(ps, works, home), {p['key']: scripts(p) for p in ps}
     names = {re.sub(r'[^A-Za-z0-9]', '-', d): p for d, (p, _) in own.items()}
     for p in ps:
-        p['did'], p['called'] = [], []
+        p['did'], p['called'], p['on'] = [], [], set()
     for i, w in enumerate(works):
+        p = names.get(re.sub(r'[^A-Za-z0-9]', '-', w['cwd'])) or of(w['cwd'])[0]
+        if p:
+            p['on'].add(w['day'])
         by, most = defaultdict(list), Counter()
         for d, name, kind in w['runs']:
             p, top = of(d if kind == 'cmd' else name)
@@ -447,7 +461,7 @@ def related(find):
     def run(p, rule):
         known = {x['path'] for x in p['docs']}
         return [dict(x, paths=[g['path']] if g['path'] in known else [], lines=[dict(l, at=f) for l, (f, _, _) in zip(x['lines'], g['lines'])])
-                for g in find(p, rule, git) for x in [item(rule, g['path'], [(n, t) for _, n, t in g['lines']], g['note'], seed=g.get('seed'))]]
+                for g in find(p, rule, git) for x in [item(rule, g['path'], [(n, t) for _, n, t in g['lines']], g['note'], seed=g.get('seed'), cause=g.get('cause', ''), want=g.get('want', ()))]]
     return run
 
 
@@ -532,6 +546,59 @@ def inside(p, items, parts):
     return out
 
 
+# ---------- 담은 것이 고쳐졌나
+def digest(f):
+    try:
+        with open(f, 'rb') as fh:
+            return hashlib.sha1(fh.read()).hexdigest()[:12]
+    except OSError:
+        return ''
+
+
+def mended(t, rule, docs, ver):
+    """담은 것이 사라진 까닭이 고쳤기 때문인가. 사라진 것만으로는 말하지 않는다: 기간이 지났거나, 앱의 찾는 법이 바뀌었거나, 잃었을 수 있다"""
+    if t['want'] and all(os.path.exists(f) for f in t['want']):
+        return True
+    if rule.get('proof') == 'new':
+        return bool(set(docs) - set(t['docs']))
+    if all(digest(f) == h for f, h in t['files'].items()):
+        return rule.get('proof') == 'exists' and ver == t['ver']      # 문서는 그대로인데 가리키던 것이 생김
+    if ver == t['ver'] and rule['how'] != 'ai':
+        return True
+    have = {f: {shown(x) for x in M.read(f).split('\n')} if os.path.isfile(f) else set() for f in t['files']}
+    return any(not any(x.rstrip('…') in y for y in have[f]) for f, x in t['lines'] if f in have)      # 짚은 줄이 정말 없어졌나
+
+
+def settle(store, groups, rules, hidden, ver, now):
+    """담은 것을 적어 두었다가, 사라지면 고쳐졌는지 정한다. groups: [(프로젝트 열쇠, 제안들, 문서 경로들)]"""
+    rule, live = {r['id']: r for r in rules}, {x['key']: x for _, xs, _ in groups for x in xs}
+    where, picks, taken, left = {k: (xs, ds) for k, xs, ds in groups}, store['picks'], store['taken'], store['left']
+    for key, t in list(taken.items()):
+        if key in live or t['project'] not in where or t['rule'] not in rule or set(t['files']) & hidden:
+            continue      # 지금 보지 않는 것은 판단하지 않는다
+        xs, docs = where[t['project']]
+        new = [x for x in xs if x['rule'] == t['rule'] and x['path'] == t['path'] and x['key'] not in t['peers'] and x['sure'] != '참고']
+        del taken[key]
+        picks.pop(key, None)
+        if new:
+            left += [x['key'] for x in new]
+        elif mended(t, rule[t['rule']], docs, ver):
+            store['fixed'] = [f for f in store['fixed'] if f['key'] != key] + [dict(key=key, rule=t['rule'], project=t['project'], path=t['path'], note=t['note'], at=now, back=False)]
+    for f in store['fixed']:
+        f['back'] = f['back'] or f['key'] in live
+    store['fixed'], store['left'] = store['fixed'][-FIXED_MAX:], sorted({k for k in left if k in live})
+    back = {f['key'] for f in store['fixed'] if f['back']}
+    for k, xs, docs in groups:
+        for x in xs:
+            x.update(pick=picks.get(x['key']), left=x['key'] in store['left'], back=x['key'] in back)
+            if x['pick'] != 'take':
+                taken.pop(x['key'], None)
+                continue
+            files = sorted({l.get('at') or x['path'] for l in x['lines']} | set(x.get('paths') or [x['path']]))
+            taken[x['key']] = dict(rule=x['rule'], project=k, path=x['path'], note=x['note'], ver=ver, want=x['want'], docs=docs if rule[x['rule']].get('proof') == 'new' else [], files={f: digest(f) for f in files if os.path.isfile(f)},
+                                   peers=[y['key'] for y in xs if y['rule'] == x['rule'] and y['path'] == x['path']], lines=[[l.get('at') or x['path'], l['text']] for l in x['lines']])
+
+
 def gather(config, skip, home):
     """(대화들, 프로젝트들, 모든 문서, 볼 문서, 규칙 줄)"""
     talks = list(R.talks_of(os.path.join(config, 'projects')))
@@ -578,36 +645,49 @@ def view(config, store, skip, rules, now, home, again=False):
         for p in ps:
             p['wide'] = wide
         habits(ps, H.works(os.path.join(config, 'projects'), max(r['span'] for r in habit), D.parse_ts(now), re.compile(next(r['run'] for r in habit if 'run' in r)), home), home)
-        old = store['habits'] = dict(version=rules['version'], found={p['key']: [x for r in habit for x in FIND[r['find']](p, r)] for p in ps})
+        first = (D.parse_ts(now).astimezone() - timedelta(days=RATED)).date().isoformat()
+        old = store['habits'] = dict(version=rules['version'], used={p['key']: sum(d >= first for d in p['on']) for p in ps}, found={p['key']: [x for r in habit for x in FIND[r['find']](p, r)] for p in ps})
     ai = store['ai'] or dict(at=None, groups=[], seen=[])
     for p in [top, *ps]:
         p['ai'], p['names'] = list(N.still(ai['groups'], lines)), {'': '전역', **{q['key']: q['name'] for q in ps}}
     known = set(ai['seen'])
-    picks, info = store['picks'], {}
+    picks, info, ver, rank = store['picks'], {}, '%s/%s' % (A.VERSION, rules['version']), {r['id']: [g['id'] for g in rules['groups']].index(r['group']) for r in rules['rules']}
     for r in rules['rules']:
         said = [v for k, v in picks.items() if k.split('|')[0] == r['id']]
         n = said.count('wrong')
-        info[r['id']] = dict(name=r['name'], to=r['to'], why=r['why'], sure=r['sure'], source=r['source'], low=n >= LOW and 2 * n > len(said))
+        info[r['id']] = dict(name=r['name'], to=r['to'], why=r['why'], sure=r['sure'], source=r['source'], group=r['group'], check=r['check'], low=n >= LOW and 2 * n > len(said) + sum(f['rule'] == r['id'] and not f['back'] for f in store['fixed']))
 
     def find(p):
         out = [x for r in rules['rules'] if r['find'] in FIND and r not in habit for x in FIND[r['find']](p, r)] + [dict(x) for x in old['found'].get(p.get('key'), ())]
         out = [x for x in out if not os.path.isfile(x['path']) or not M.owned(M.read(x['path']))]      # 고쳐도 되돌아가는 문서
         for x in out:
-            x['pick'] = picks.get(x['key'])
             if info[x['rule']]['low']:
                 x['sure'] = '참고'
-        return sorted(out, key=lambda x: SURE.index(x['sure']))
+        return sorted(out, key=lambda x: (x['sure'] == '참고', rank[x['rule']]))
     common = [x for x in docs if not x['dir']]
-    out = []
+    out, found = [], {p.get('key', ''): find(p) for p in [top, *ps]}
+    settle(store, [(k, xs, sorted(x['path'] for x in (next((p['all'] for p in ps if p['key'] == k), common)))) for k, xs in found.items()], rules['rules'], {x['path'] for x in docs} - {x['path'] for x in seen}, ver, now)
+    for r in rules['rules']:      # 맞은 것은 담은 뒤 고쳐진 것, 틀린 것은 사람이 틀림을 누른 것. 담기만 한 것은 세지 않는다
+        info[r['id']].update(right=sum(f['rule'] == r['id'] and not f['back'] for f in store['fixed']), wrong=sum(k.split('|')[0] == r['id'] and v == 'wrong' for k, v in picks.items()))
+    used = old.get('used') or {}
     for p in ps:
-        got, rows = find(p), tree(p, rules['roles'])
+        got, rows = found[p['key']], tree(p, rules['roles'])
         nxt = target(rows, got, p['rel'], {*p['files'], *(f for fs in p['art'].values() for f in fs)})
-        out.append(dict({k: p[k] for k in ('key', 'name', 'dir', 'repo', 'dirs', 'talks', 'memory')}, items=got, now=rows, next=nxt, inside=inside(p, got, rules['parts']),
+        out.append(dict({k: p[k] for k in ('key', 'name', 'dir', 'repo', 'dirs', 'talks', 'memory')}, items=got, used=used.get(p['key'], 0), fixed=mends(store, p['key'], now), now=rows, next=nxt, inside=inside(p, got, rules['parts']),
                         readers=W.find(p['dir'], p['files'], sorted({p['rel'](x['path']) for x in p['all'] if x['path'].endswith('.md')} | set(p['told'])))))
-    out.sort(key=lambda p: (-sum(x['sure'] != '참고' for x in p['items']), -len(p['items']), p['name']))
-    return dict(format=FORMAT, made=now, version=rules['version'], rules=info, projects=out, unseen=unseen(ps, home), ai=dict(at=ai['at'], lines=len(lines), new=sum(N.mark(x) not in known for x in lines)),
-                common=dict(items=find(top), rules=sum(x['role'] == 'global' for x in common), chars=sum(len(M.read(x['path'])) for x in common if x['role'] == 'global'),
+    hot = lambda xs: [x for x in xs if x['sure'] != '참고' and x['pick'] not in ('keep', 'wrong')]
+    out.sort(key=lambda p: (min([rank[x['rule']] for x in hot(p['items'])], default=len(rank)), -p['used'], -len(hot(p['items'])), -len(p['items']), p['name']))
+    most = max([p['used'] for p in out], default=0)      # 전체 공통은 모든 프로젝트에 걸린다
+    order = sorted([(rank[x['rule']], -u, k, x['key']) for k, u, xs in [('', most, found[''])] + [(p['key'], p['used'], p['items']) for p in out] for x in hot(xs)], key=lambda x: x[:2])
+    return dict(format=FORMAT, made=now, version=rules['version'], rules=info, groups=rules['groups'], order=[x[2:] for x in order], projects=out, unseen=unseen(ps, home), ai=dict(at=ai['at'], lines=len(lines), new=sum(N.mark(x) not in known for x in lines)),
+                common=dict(items=found[''], fixed=mends(store, '', now), rules=sum(x['role'] == 'global' for x in common), chars=sum(len(M.read(x['path'])) for x in common if x['role'] == 'global'),
                             skills=sum(x['path'].endswith('/SKILL.md') for x in common), agents=sum(x['role'] == 'agent' for x in common), hooks=hooks(os.path.join(config, 'settings.json'))))
+
+
+def mends(store, key, now):
+    """이 프로젝트에서 최근에 고쳐진 것. 새것부터"""
+    end = D.parse_ts(now)
+    return [{k: f[k] for k in ('key', 'rule', 'path', 'note', 'at')} for f in reversed(store['fixed']) if f['project'] == key and not f['back'] and end - timedelta(days=RATED) <= D.parse_ts(f['at'])]
 
 
 def load(path):
@@ -615,7 +695,10 @@ def load(path):
     s = s if isinstance(s, dict) and s.get('format') == FORMAT and isinstance(s.get('picks'), dict) else {}
     h = s.get('habits')
     ai = s.get('ai')
-    return dict(format=FORMAT, ai=ai if isinstance(ai, dict) and isinstance(ai.get('groups'), list) and isinstance(ai.get('seen'), list) else None, picks={k: v for k, v in s.get('picks', {}).items() if v in PICKS}, habits=h if isinstance(h, dict) and isinstance(h.get('found'), dict) else None)
+    taken, fixed, left = s.get('taken'), s.get('fixed'), s.get('left')
+    full = lambda x, ks: isinstance(x, dict) and all(k in x for k in ks)
+    return dict(format=FORMAT, taken={k: t for k, t in taken.items() if full(t, TAKEN)} if isinstance(taken, dict) else {}, left=[k for k in left if isinstance(k, str)] if isinstance(left, list) else [],
+                fixed=[f for f in fixed if full(f, FIXED) and D.parse_ts(f['at'])] if isinstance(fixed, list) else [], ai=ai if isinstance(ai, dict) and isinstance(ai.get('groups'), list) and isinstance(ai.get('seen'), list) else None, picks={k: v for k, v in s.get('picks', {}).items() if v in PICKS}, habits=h if isinstance(h, dict) and isinstance(h.get('found'), dict) else None)
 
 
 def save(path, s):

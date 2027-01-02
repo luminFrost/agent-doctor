@@ -284,10 +284,12 @@ const untilArgs = () => (process.env.CA_UNTIL ? ['--until', process.env.CA_UNTIL
 
 // 진단 자물쇠: 요청이 들어오는 즉시 잠근다(셸 묻기 등 기다리는 동안 두 번째 요청이 끼어들어 엔진이 둘 돌지 않게)
 let diagLock = false;
+let lockOp = '';   // 지금 도는 것. refresh는 앱이 저절로 다시 읽는 것이라 업데이트가 기다려 준다
 const withLock = (fn) => async (...a) => {
   if (child || diagLock) return { ok: false, busy: true };
   diagLock = true;
-  try { return await fn(...a); } finally { diagLock = false; }
+  lockOp = typeof a[1] === 'string' ? a[1] : '';
+  try { return await fn(...a); } finally { diagLock = false; lockOp = ''; }
 };
 let lastDiagArgs = [];  // 앱 시험: 진단 엔진에 무엇을 넘겼는지
 ipcMain.handle('diag-plan', withLock(async (_e, kind, opts) => {
@@ -656,13 +658,19 @@ ipcMain.handle('check-update', async () => {
 });
 // 지금 업데이트: 최신 Release의 dmg를 받아 → Release에 적힌 sha256과 대조 → 옆에 새 버전을 복사 → 옛 버전과 바꿔치기 → 다시 연다.
 // 설치 명령(install-app.sh)과 같은 일을 앱 안에서 한다. 앱이 직접 받은 파일에는 "인터넷에서 받음" 표시가 붙지 않는다. 실패하면 깔린 앱은 그대로
-async function doUpdate() {
+const UPD_WAIT = 120000;
+async function doUpdate(idle) {      // idle: 화면에서 사람이 시작한 검사가 돌지 않음
   const target = updateTarget();
   if (!target) return { ok: false, error: '이 위치에서 연 앱은 스스로 바꿀 수 없습니다' };
-  if (child || diagLock) return { ok: false, error: '검사·진단이 끝난 뒤에 다시 눌러 주세요' };
   if (updating) return { ok: false, error: '이미 업데이트하는 중입니다' };
-  updating = true;
   const say = (m) => win && win.webContents.send('update-progress', m);
+  if ((child || diagLock) && !(idle === true && lockOp === 'refresh')) return { ok: false, busy: true, error: '검사·진단이 끝난 뒤에 다시 눌러 주세요' };
+  updating = true;      // 기다리는 동안 다른 일이 새로 시작되지 않게 먼저 잠근다
+  if (child || diagLock) say('문서를 다시 읽는 중입니다. 끝나면 업데이트합니다…');
+  for (const end = Date.now() + UPD_WAIT; child || diagLock;) {
+    if (Date.now() > end) { updating = false; return { ok: false, busy: true, error: '문서를 읽는 일이 끝나지 않았습니다. 잠시 뒤 다시 눌러 주세요' }; }
+    await new Promise((r) => setTimeout(r, 200));
+  }
   const tmp = path.join(DATA, 'update');
   const mnt = path.join(tmp, 'mnt');
   const nw = target + '.new';
@@ -725,7 +733,7 @@ async function doUpdate() {
     updating = false;
   }
 }
-ipcMain.handle('do-update', () => doUpdate());
+ipcMain.handle('do-update', (_e, idle) => doUpdate(idle));
 // 의견: 틀렸다고 표시한 것과 앱이 스스로 찾은 것을 모아 두고, 사람이 "보내기"를 누를 때만 받는 창구로 보낸다
 const fbUrl = () => process.env.CA_FEEDBACK_URL || (require('./package.json').feedback || {}).url || '';
 const fbBook = () => { const b = readJSON(FB_STORE, null) || {}; return { marks: b.marks && typeof b.marks === 'object' ? b.marks : {}, sent: Array.isArray(b.sent) ? b.sent : [] }; };
@@ -874,6 +882,11 @@ function allowedPath(p) {
   const roots = [DATA, path.join(home, '.claude'), ...((plan.targets || []).filter((t) => t.included).map((t) => t.top))].filter(Boolean).map(realOr);
   return savedReports.has(r) || roots.some((x) => r === x || r.startsWith(x + path.sep));
 }
+// 전체 구조가 근거로 보인 프로젝트의 파일: 대화 기록이 있는 곳은 검사 대상에서 빠졌어도 본다
+function layoutPath(p) {
+  const v = readJSON(LY_VIEW, null) || {}, r = realOr(p);
+  return (Array.isArray(v.projects) ? v.projects : []).flatMap((x) => [x.dir, ...(x.dirs || [])]).filter((d) => typeof d === 'string' && d.length > 1).map(realOr).some((d) => r.startsWith(d + path.sep));
+}
 function openExternal(url) {  // 바깥 주소는 https만, 기본 브라우저로
   if (!/^https:\/\//.test(String(url))) return;
   lastExternal = url;
@@ -897,7 +910,7 @@ ipcMain.handle('claude-open', async (_e, req) => {
 ipcMain.handle('open-path', async (_e, p0) => {
   const p = String(p0 || '').replace(/^~(?=\/)/, process.env.CA_ENGINE_HOME || app.getPath('home'));   // 결과 파일은 홈을 ~로 줄여 적는다
   if (!p || !fs.existsSync(p)) return { ok: false, error: '파일이 없습니다' };
-  if (!allowedPath(p)) return { ok: false, error: '점검 대상·결과 폴더 밖의 파일은 열 수 없습니다' };
+  if (!allowedPath(p) && !(layoutPath(p) && /\.md$/i.test(realOr(p)))) return { ok: false, error: '점검 대상·결과 폴더 밖의 파일은 열 수 없습니다' };
   if (IS_TEST) return { ok: true, test: true };
   const e = await shell.openPath(p);
   return { ok: !e, error: e };
@@ -908,7 +921,7 @@ ipcMain.handle('open-report', (_e, { dir, page }) => {
   if (process.argv.some((a) => a.startsWith('--selftest'))) return '';  // 시험 중에는 브라우저를 띄우지 않는다
   return shell.openPath(p);
 });
-ipcMain.handle('show-in-folder', (_e, p) => { if (p && fs.existsSync(p) && allowedPath(p)) shell.showItemInFolder(p); return true; });
+ipcMain.handle('show-in-folder', (_e, p) => { if (!p || !fs.existsSync(p) || !(allowedPath(p) || layoutPath(p))) return false; if (!IS_TEST) shell.showItemInFolder(p); return true; });
 
 // AI에게 넘길 지시서: 다운로드 폴더에 바로 두고, 엔진이 결과 폴더에서 그 묶음만 Markdown으로 쓴다(숨김 항목은 뺌)
 const AI_SCOPE = { all: 'act', red: 'red', yellow: 'yellow', gray: 'gray' };
@@ -1503,6 +1516,11 @@ async function selftest(outFile) {
     ok('A43', '새 버전이 있으면 "지금 업데이트"(설치 명령 복사는 숨김) → 받아서 지문 확인 뒤 깔린 앱을 새 버전으로 바꾸고 다시 열기, 임시 파일·옆 사본·붙인 설치 파일 남지 않음, "인터넷에서 받음" 표시 없음',
       nowShown && mark() === 'new' && relaunchAsked && !fs.existsSync(TGT + '.new') && !fs.existsSync(TGT + '.old') && !fs.existsSync(path.join(DATA, 'update')) && !mounted() && !quar && um1.includes('다시 엽니다'),
       `${nowShown} ${mark()} 다시열기 ${relaunchAsked} ${um1}`);
+    // 앱이 저절로 문서를 다시 읽는 중이면 거절하지 않고, 끝난 뒤 이어서 업데이트한다
+    fs.writeFileSync(path.join(TGT, 'Contents', 'marker'), 'old');
+    relaunchAsked = false;
+    const w44 = await js(`(async () => { const say = []; window.api.onUpdateProgress((m) => say.push(m)); let read = false; const a = window.api.layout('refresh').then((r) => { read = true; return r; }); const no = await window.api.doUpdate(); const b = window.api.doUpdate(true).then((r) => [r, read]); await new Promise((r) => setTimeout(r, 300)); const c = await window.api.docs('refresh'); return { no, a: (await a).ok, b: await b, c, say }; })()`);
+    ok('A44', '앱이 저절로 다시 읽는 중에 누른 업데이트는 기다렸다가 이어서 함. 그동안 새 일은 시작하지 않고, 사람이 시작한 일이면 바쁘다고 답함', w44.no.busy === true && w44.a === true && w44.b[0].ok === true && w44.b[1] === true && w44.c.ok === false && /다시 읽는 중/.test(w44.say[0] || '') && mark() === 'new' && relaunchAsked, JSON.stringify(w44).slice(0, 500));
     fs.writeFileSync(path.join(TGT, 'Contents', 'marker'), 'old');
     await js('window.__r3 = 1; location.reload()');  // 실제로는 새 버전으로 다시 열린다 — 화면을 다시 읽어 흉내 낸다
     await wait('!window.__r3 && !!document.querySelector("#home.on")', 10000);
