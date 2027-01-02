@@ -403,18 +403,20 @@ async function clOpen(req) {
   $('#cl-go').hidden = !can;
   $('#cl-go').textContent = clPaste ? '복사하고 Claude Code 열기' : 'Claude Code 열기';
   $('#cl-copy').className = can ? 'btn g' : 'btn';
-  $('#cl-msg').textContent = '';
+  clSay('');
+  $('#note2').hidden = true;      // 앞서 연 알림이 남아 이번에 열린 것처럼 보이지 않게
   $('#cl-sheet').hidden = false;
   $(can ? '#cl-go' : '#cl-copy').focus();
 }
 const clGone = () => { clAway = true; if (clReq.went) clReq.went(); };
+const clSay = (t, bad) => { $('#cl-msg').textContent = t; $('#cl-msg').className = bad ? 'cl-bad' : 'muted'; };
 const clClose = () => { $('#cl-sheet').hidden = true; };
 $('#cl-x').onclick = clClose;
-$('#cl-copy').onclick = async () => { const ok = await window.api.copy(clReq.text).catch(() => false); if (ok) clGone(); $('#cl-msg').textContent = ok ? '복사했습니다. Claude Code에 붙여 넣으세요.' : COPY_FAIL; };
+$('#cl-copy').onclick = async () => { const ok = await window.api.copy(clReq.text).catch(() => false); if (ok) clGone(); clSay(ok ? '복사했습니다. Claude Code에 붙여 넣으세요.' : COPY_FAIL, !ok); };
 $('#cl-go').onclick = async () => {
-  if (clPaste && !(await window.api.copy(clReq.text).catch(() => false))) { $('#cl-msg').textContent = COPY_FAIL; return; }   // 복사하지 못했으면 빈 채로 열지 않는다
+  if (clPaste && !(await window.api.copy(clReq.text).catch(() => false))) { clSay(COPY_FAIL, true); return; }   // 복사하지 못했으면 빈 채로 열지 않는다
   const r = await window.api.claudeOpen({ cwd: clReq.cwd, text: clReq.text }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-  if (!r || !r.ok) { $('#cl-msg').textContent = `${(r && r.error) || '열지 못했습니다'}. “글만 복사”로 붙여 넣을 수 있습니다.`; return; }
+  if (!r || !r.ok) { clSay(`Claude Code를 열지 못했습니다(${(r && r.error) || '까닭을 모름'}). ${clPaste ? '글은 복사했으니' : '“글만 복사”를 누른 뒤'}, 위 폴더에서 직접 연 Claude Code에 ⌘V로 붙여 넣으세요.`, true); return; }
   clGone();
   clClose();
   if (clPaste) toast2('복사했습니다. 열린 Claude Code에 ⌘V로 붙여 넣으세요');

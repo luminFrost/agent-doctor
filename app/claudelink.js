@@ -13,14 +13,22 @@ const real = (p) => { try { return fs.realpathSync(p); } catch { return ''; } };
 function build({ cwd, text } = {}, home, roots) {
   const say = typeof text === 'string' ? text.trim() : '';
   if (!say) return { ok: false, error: '보낼 말이 없습니다' };
-  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(say)) return { ok: false, error: '글에 쓸 수 없는 글자가 있습니다. 복사해서 붙여 넣으세요' };
+  if (/[\u0000-\u0008\u000b-\u001f\u007f]/.test(say)) return { ok: false, error: '글에 쓸 수 없는 글자가 있습니다' };
   const dir = path.isAbsolute(String(cwd || '')) ? real(cwd) : '';
   let isDir = false;
   try { isDir = !!dir && fs.statSync(dir).isDirectory(); } catch { /* 없는 폴더 */ }
-  if (!isDir) return { ok: false, error: '폴더를 찾지 못했습니다. 복사해서 붙여 넣으세요' };
+  if (!isDir) return { ok: false, error: '폴더를 찾지 못했습니다' };
   const inside = (r) => !!r && (dir === r || dir.startsWith(r + path.sep));
-  if (dir !== real(home) && !(roots || []).map(real).some(inside)) return { ok: false, error: '점검 대상이 아닌 폴더입니다. 복사해서 붙여 넣으세요' };
+  if (dir !== real(home) && !(roots || []).map(real).some(inside)) return { ok: false, error: '앱이 검사한 폴더가 아닙니다' };
   const paste = !fits(dir, say);   // 길면 폴더만 정해 열고, 글은 사람이 붙여 넣는다(잘린 채로 보내지 않게)
   return { ok: true, paste, url: `${SCHEME}open?cwd=${encodeURIComponent(dir)}${paste ? '' : `&q=${encodeURIComponent(say)}`}` };
 }
-module.exports = { SCHEME, fits, build };
+// 전체 구조와 문서 관리가 사람에게 보인 프로젝트 폴더: 점검 대상에는 같은 저장소의 다른 작업 폴더만 올라 있을 수 있다.
+// 홈이나 그 위 폴더는 뺀다(넣으면 홈 아래 아무 폴더나 열린다)
+function places(home, layout, docs) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const h = real(home) + path.sep;
+  return [...list((layout || {}).projects).flatMap((p) => [p.dir, ...list(p.dirs)]), ...list((docs || {}).docs).map((d) => d.dir)]
+    .filter((d) => typeof d === 'string' && path.isAbsolute(d)).map(real).filter((d) => d && d !== path.sep && !h.startsWith(d + path.sep));
+}
+module.exports = { SCHEME, fits, build, places };
