@@ -70,6 +70,13 @@ def main():
     ok('D3', '규칙처럼 보이는데 저절로 읽히지 않는 문서만 알림. 보통 문서·받은 skill·코드 속 @는 아님', role.get('w/shop/CLAUDE_deploy.md') == 'loose' and not {'w/shop/README.md', 'w/shop/docs/no.md', 'home/.claude/skills/synced/a/SKILL.md'} & set(role), role)
     bad = {k: [(b['why'], b['line']) for b in x['bad']] for k, x in d.items() if x['bad']}
     ok('D4', '자리가 맞지 않는 내용: 전역에도 있는 것, 문단 속 이력. 여러 프로젝트에 같은 규칙은 문서마다가 아니라 한 번만. 주석과 프로젝트마다 다른 명령은 아님', bad.get('w/shop/CLAUDE.md') == [('both', 3), ('hist', 6)] and [(x['text'], x['more'], [(os.path.relpath(p['path'], root), p['line']) for p in x['at']]) for x in v['same']] == [(spread, 'api-server, shop', [('w/api-server/CLAUDE.md', 1), ('w/shop/CLAUDE.md', 4)])] and 'w/api-server/CLAUDE.md' not in bad, (bad, v['same']))
+    import docs as whole
+    made = []
+    for name, say in (('m1', 'Orca writes this file; edits are replaced.\n'), ('m2', '')):
+        put(root + '/own/%s/CLAUDE.md' % name, say + '- 결제 시험은 먼저 쓴다(2026-11-03에 세 번 틀려서 더함)\n- 배포는 금요일에 하지 않고 월요일에 한다\n')
+        made.append(dict(path=root + '/own/%s/CLAUDE.md' % name, role='project', dir=root + '/own/' + name))
+    b43, s43 = whole.judge(made)
+    ok('D43', '다른 프로그램이 쓴다고 스스로 적은 문서는 정리할 것으로도 겹친 규칙으로도 세지 않음', list(b43) == [made[1]['path']] and not s43, [dict(b43), s43])
     ok('D5', '전역 규칙에 든 한 프로젝트 이야기', [(b['why'], b['line'], b['more']) for b in d['home/.claude/CLAUDE.md']['bad']] == [('down', 2, 'api-server')], d['home/.claude/CLAUDE.md']['bad'])
     ok('D6', '같은 저장소의 다른 작업 폴더에 같은 규칙이 있는 것은 정상', 'w/shop-two/CLAUDE.md' not in bad, bad)
     ok('D7', 'hook에 적은 지난 일과 긴 skill', bad.get('home/.claude/hooks/say.py') == [('hist', 2)] and d['home/.claude/skills/big/SKILL.md']['long'] and not d['home/.claude/skills/deploy/SKILL.md']['long'], bad)

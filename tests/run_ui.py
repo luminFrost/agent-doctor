@@ -724,6 +724,11 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           const lv0 = lv, dv0 = dv, sm = I('same-in-projects|1', '/h/w/web/CLAUDE.md', '권장', [{ n: null, text: '같은 규칙' }], { go: null });
           lv = { ...lv, rules: { ...lv.rules, 'same-in-projects': RL('여러 프로젝트에 똑같이 있음', '한 곳으로', '권장') }, common: { ...lv.common, hooks: 21, items: [sm] } }; dv = { ...dv, same: [{ key: 'same|1', text: '같은 규칙', more: 'web, shop', at: [{ path: '/h/w/web/CLAUDE.md', line: 3 }], skip: false }] }; await load(); go('docs');
           ok('U234', '겹친 규칙을 전체 공통과 문서 목록에서 두 번 세지 않음. 전역 훅 수도 보임', tx('#nav-dc') === '4' && /전체 공통, 프로젝트 3곳/.test(tx('#dc-top')) && !/3곳, 겹친 규칙/.test(tx('#dc-top')) && /전역 훅 21개/.test(tx('#ly-list')), [tx('#nav-dc'), tx('#dc-top')]);
+          { // 훅이 이미 넣어 주는 규칙(0.25.2)
+            lv = { ...lv, common: { ...lv.common, items: [{ ...sm, pick: 'take', to: '이미 들어오는 <i>사본</i> 지우기', why: '훅이 넣은 기록: web', gives: ['web'] }] } }; await load(); go('docs');
+            const rw = document.querySelector('#ly-list tr[data-k="same-in-projects|1"]'), ra = rw.textContent, tag = rw.querySelector('i'), ak = lyAsk(lv.common, lv.common.items), ak0 = lyAsk(lv.common, [{ ...sm, pick: 'take' }]);
+            ok('U277', '훅이 이미 넣는 규칙: 그 항목의 제안과 까닭을 보이고 태그는 글자로. 맡길 때도 같은 제안을 적고, 지우기 전에 볼 것을 말함. 다른 항목에는 말하지 않음', /이미 들어오는 <i>사본<\/i> 지우기/.test(ra) && /훅이 넣은 기록: web/.test(ra) && !/한 곳으로/.test(ra) && !tag && /제안: 이미 들어오는/.test(ak) && /저장소를 함께 쓰는 사람/.test(ak) && /제안: 한 곳으로/.test(ak0) && !/저장소를 함께 쓰는 사람/.test(ak0), [ra, ak, ak0]);
+          }
           lv = lv0; dv = dv0; await load(); go('docs');
           await hit(0, 'take'); await hit(1, 'keep'); const l1 = box().textContent;
           await press('#ly-list .ly [data-lg=tidy]'); const ask = tx('#cl-text'); clClose();
