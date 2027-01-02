@@ -540,6 +540,8 @@ ipcMain.handle('layout', withLock(async (_e, op, arg) => {
     return { ok: true, canRun, ...v };
   }
   writeJSON(LY_VIEW, v);
+  const book = fbBook();
+  if (Feedback.move(book.marks, v.moved)) writeJSON(FB_STORE, book);
   [LY_VIEW, LY_STORE].forEach((f) => { try { fs.chmodSync(f, 0o600); } catch { /* 없으면 다음 검사에서 다시 씀 */ } });
   return { ok: true, view: v };
 }));
@@ -2022,6 +2024,14 @@ async function selftest(outFile) {
     await js('document.querySelector("#ly-yes").click()');
     const doneL = await wait('document.querySelector("#ly-list").textContent.includes("가짜 까닭")', 60000), againL = await js('window.api.layout("run")');
     ok('E29', '규칙 뜻 분석: 계획을 보지 않은 요청은 거절, 보낼 글이 그대로 보이고 홈 경로가 없으며, 동의하면 claude를 한 번 부르고 같은 동의로 다시 보내지 못함', noL.ok === false && !noL.busy && shL && sentLy.includes('묻지 않고 알아서') && !/\/Users\/\w/.test(sentLy) && cN === cL && doneL && calls().length === cL + 1 && againL.ok === false && !againL.busy, JSON.stringify([noL, shL, sentLy.slice(-200), cN - cL, calls().length - cL, againL, await js('document.querySelector("#dc-msg").textContent')]).slice(0, 700));
+    // 열쇠가 바뀐 제안의 틀림 의견: 저장한 것을 옛 열쇠로 바꿔 두고 다시 본다
+    const clL = async () => (((await js('window.api.layout("refresh")')).view || {}).common || { items: [] }).items.find((x) => x.rule === 'rules-clash') || {};
+    const kC = (await clL()).key, oldC = 'rules-clash|0000000000', fbKeys = () => Object.keys((readJSON(FB_STORE, {}) || {}).marks || {});
+    await js(`window.api.layout("pick", ["${kC}", "wrong"]).then(() => window.api.feedbackMark("layout:${kC}", "advice"))`);
+    fs.writeFileSync(LY_STORE, fs.readFileSync(LY_STORE, 'utf8').split(kC).join(oldC)); fs.writeFileSync(FB_STORE, fs.readFileSync(FB_STORE, 'utf8').split(kC).join(oldC));
+    const k0 = fbKeys(), mC = await clL(), k1 = fbKeys();
+    await js(`window.api.layout("pick", ["${kC}", "none"]).then(() => window.api.feedbackMark("layout:${kC}", null))`);
+    ok('E29b', '다시 분석해 열쇠가 바뀐 제안: 틀림과 그 의견이 함께 옮겨지고, 되돌리면 보낼 의견에서도 사라짐', k0.includes(`layout:${oldC}`) && mC.pick === 'wrong' && k1.includes(`layout:${kC}`) && !k1.includes(`layout:${oldC}`) && !fbKeys().some((k) => k.startsWith('layout:rules-clash')), JSON.stringify([k0, mC.pick, k1, fbKeys()]));
     fs.writeFileSync(mdE, mL);
     if (mdK === null) fs.unlinkSync(mdE); else fs.writeFileSync(mdE, mdK);
     fs.rmSync(path.dirname(logK), { recursive: true, force: true });

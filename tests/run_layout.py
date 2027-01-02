@@ -657,6 +657,102 @@ def decided():
     ok('L79', '지난 버전의 저장 파일이나 깨진 칸이 있어도 정한 것을 잃지 않음', w.get('pick') == 'take' and one(x.run()).get('pick') == 'take', w)
     x.done()
 
+    # 리뷰에서 나온 것(0.26.3)
+    def handed(f=F, ns=(0, 1, 2)):
+        x = PC(f)
+        k = one(x.ask(same(*ns)))['key']
+        x.run('--pick', k, 'take')
+        x.run('--sent', k)
+        return x, k
+    bad = []
+    for form in ('[agent-doctor] 열쇠 %s 그대로: 까닭', '[agent-doctor] (열쇠 %s) 그대로: 까닭', '[agent-doctor] %s **그대로**: 까닭', '**[agent-doctor]** `%s` — 그대로 — 까닭', '| [agent-doctor] %s | 그대로 | 까닭 |', '[agent-doctor] %s: 그대로(까닭)', 'ESC[agent-doctor] %s 그대로: 까닭'):
+        x, k = handed()
+        reply(x, form.replace('ESC', '') % (k.replace('|', '\\|') if 'ESC' in form else k))
+        i = one(x.run())
+        if i['pick'] != 'keep' or i['said'].strip('()') != '까닭':
+            bad.append([form, i['pick'], i['said']])
+        x.done()
+    ok('L80', '답 줄의 꼴이 조금 달라도 읽음: 열쇠라는 말, 괄호, 굵은 글씨, 표', not bad, bad)
+    x, k = handed()
+    reply(x, '[agent-doctor] state-in-rule|0123456789 고침\n[agent-doctor] %s 그대로\n다음에 볼 것이 있습니다' % k)
+    i = one(x.run())
+    ok('L81', '까닭이 없는 답이 다음 줄을 삼키지 않음', i['pick'] == 'keep' and i['said'] == '', i)
+    x.done()
+    x, k = handed()
+    a = one(x.ask(same(0, 1)))
+    b = one(x.ask(same(1, 0, 2)))
+    a2 = one(x.ask(same(0, 1)))
+    reply(x, '[agent-doctor] %s 그대로: 까닭' % k)
+    i = one(x.run())
+    ok('L82', '맡긴 뒤 다시 분석해 묶음이 달라져도, 처음 열쇠로 온 답을 받음', a['key'] != k and a['pick'] == a2['pick'] == 'take' and i['pick'] == 'keep' and i['said'] == '까닭', [k, a, b, i])
+    x.done()
+    x, k = handed(ns=(0, 1, 2, 3))
+    ks = [k] + [one(x.ask(same(*ns)))['key'] for ns in ((0, 1, 2), (0, 1))]
+    reply(x, '[agent-doctor] %s 그대로: 까닭' % k)
+    i, left = one(x.run()), json.load(open(x.root + '/layout.json'))['alias']
+    ok('L82b', '열쇠가 두 번 바뀌어도 처음 열쇠로 온 답을 받고, 다 정하면 적어 둔 옛 열쇠를 지움', len(set(ks)) == 3 and i['key'] == ks[2] and i['pick'] == 'keep' and left == {}, [ks, i, left])
+    x.done()
+    x = PC(dict(F, **{'d/CLAUDE.md': '- %s\n- %s\n' % (T[3], '색은 토큰만 쓴다 언제나')}))
+    k = one(x.ask(same(0, 1, 2, 3)))['key']
+    x.run('--pick', k, 'wrong')
+    put(x.w + '/d/CLAUDE.md', '- 색은 토큰만 쓴다 언제나\n')
+    v = x.ask(same(0, 1))
+    ok('L82c', '글이 줄고 묶음도 달라져 한 번에 열쇠가 두 번 바뀌면, 처음 열쇠가 마지막에 어디로 갔는지 말함', one(v)['pick'] == 'wrong' and v['moved'].get(k) == one(v)['key'], [k, v.get('moved'), one(v)])
+    x.done()
+    G = dict(F, **{'c/CLAUDE.md': '- %s\n- %s\n' % (T[2], '색은 토큰만 쓴다 언제나')})
+    x, k = handed(G)
+    put(x.w + '/c/CLAUDE.md', '- 색은 토큰만 쓴다 언제나\n')
+    a = one(x.run())
+    reply(x, '[agent-doctor] %s 그대로: 나머지는 둠' % k)
+    b = one(x.run())
+    ok('L83', '일하는 도중에 앱이 다시 봐서 열쇠가 바뀌어도, 나머지를 그대로 두기로 한 답을 받음', a['key'] != k and a['pick'] is None and b['pick'] == 'keep' and b['said'] == '나머지는 둠', [a, b])
+    x.done()
+    x, k = handed(G)
+    put(x.w + '/c/CLAUDE.md', '- 색은 토큰만 쓴다 언제나\n')
+    a = one(x.run())
+    x.run('--pick', a['key'], 'take')
+    x.run('--pick', a['key'], 'none')
+    reply(x, '[agent-doctor] %s 그대로: 나머지는 둠' % k)
+    b = one(x.run())
+    ok('L84', '열쇠가 바뀐 뒤 사람이 앱에서 다시 정했으면 늦게 온 답이 이기지 않음', b['pick'] is None, b)
+    x.done()
+    x, k = handed()
+    a = one(x.ask(same(0, 1)))
+    reply(x, '[agent-doctor] %s 고침: 한 곳에 모음' % k, '2026-12-30')
+    b = one(x.run())
+    c = one(x.run('--sent', a['key'], '--until', '2026-12-30T02:00:00Z'))
+    ok('L88', '열쇠가 바뀐 것을 다시 맡기면, 그 전에 온 답은 쓰지 않음', b['claim'] and c['pick'] == 'take' and not c['claim'], [b, c])
+    x.done()
+    long = T[0] + ' ' + '가나다라 ' * 40
+    for what in ('keep', 'wrong'):
+        x = PC(dict(F, **{'a/CLAUDE.md': '- %s끝은 지킨다\n' % long}))
+        x.run('--pick', one(x.ask(same(0, 1, 2)))['key'], what)
+        put(x.w + '/a/CLAUDE.md', '- %s끝은 안 지켜도 된다\n' % long)
+        a = one(x.ask(same(0, 1, 2)))
+        ok('L85.' + what, '긴 규칙의 뒷부분(화면에 안 보이는 곳)만 바뀌어도 다시 물음', a['pick'] is None and a['more'] == 1, a)
+        x.done()
+    x, k = handed()
+    d = x.cfg + '/projects/-x/'
+    for n, t in (('a', '[1]\n'), ('b', json.dumps(dict(type='assistant', timestamp='2026-12-31T01:00:00.000Z', message='[agent-doctor] "assistant"')) + '\n'), ('c', json.dumps(dict(type='assistant', timestamp='2026-12-31T01:00:00.000Z', message=dict(role='assistant', content=[dict(type='text', text=['[agent-doctor]'])]))) + '\n'), ('d', '{}\n')):
+        put(d + n + '.jsonl', t)
+    os.chmod(d + 'd.jsonl', 0)
+    reply(x, '[agent-doctor] %s 그대로: 까닭' % k)
+    v = x.run()
+    ok('L86', '읽지 못하거나 꼴이 깨진 대화 파일은 건너뛰고 나머지에서 답을 읽음', isinstance(v, dict) and one(v)['pick'] == 'keep', v if isinstance(v, str) else one(v))
+    os.chmod(d + 'd.jsonl', 0o600)
+    x.done()
+    for what in ('keep', 'wrong'):
+        x = PC(F)
+        k = one(x.ask(same(0, 1, 2, 3)))['key']
+        x.run('--pick', k, what)
+        st = json.load(open(x.root + '/layout.json'))
+        for z in ('marks', 'sent', 'said'):
+            st.pop(z)
+        put(x.root + '/layout.json', json.dumps(st))
+        v = x.ask(same(0, 1, 2))
+        ok('L87.' + what, '지난 버전에서 정한 것도, 검사 없이 바로 다시 분석해도 이어짐. 어느 열쇠가 어디로 갔는지 말함', one(v)['pick'] == what and v['moved'] == {k: one(v)['key']} and x.run()['moved'] == {}, [one(v), v.get('moved')])
+        x.done()
+
 
 if '--sources' in sys.argv:
     old = [r['id'] for r in RULES['rules'] if (datetime.date.today() - datetime.date.fromisoformat(r['source']['seen'])).days > 90]

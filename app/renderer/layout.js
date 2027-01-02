@@ -122,7 +122,8 @@ function lyAsk(p, xs) {
     + '1. 먼저 항목마다 원문을 읽고 제안이 맞는지 판정해서 표로 보여 줘(내용, 판정, 원인, 갈 곳). 앱이 틀렸을 수 있어. 아직 고치지 마.\n'
     + '2. 내가 확인하면 그대로 해 줘. 같은 역할의 문서가 이미 있으면 새로 만들지 말고 그 문서에 넣어. 한 줄에 규칙과 지난 일이 섞였으면 규칙은 남겨.\n'
     + '3. 고르지 않은 것은 건드리지 마. 옮긴 문서는 CLAUDE.md에서 한 줄로 가리켜 줘.\n4. 끝나면 옮긴 것과 지운 것을 알려 줘.\n'
-    + '5. 항목마다 어떻게 할지 내가 정하고 일이 끝나면, 마지막 답의 맨 끝에 항목마다 한 줄씩 아래 꼴로 적어 줘. 앱이 이 줄을 읽어 그대로 두기로 한 것을 다시 묻지 않아. 내가 정하기 전에는 적지 마.\n[agent-doctor] 열쇠 고침: 한 일 한 줄\n[agent-doctor] 열쇠 그대로: 까닭 한 줄\n'
+    + '5. 항목마다 어떻게 할지 내가 정하고 일이 끝나면, 마지막 답의 맨 끝에 항목마다 한 줄씩 아래 꼴로 적어 줘. 앱이 이 줄을 읽어 그대로 두기로 한 것을 다시 묻지 않아. 내가 정하기 전에는 적지 마. 보기는 첫 항목의 열쇠로 적었으니 항목마다 위에 적힌 제 열쇠로 바꾸고, 굵게 하거나 표로 만들지 마.\n'
+    + `[agent-doctor] ${xs[0].key} 고침: 한 일 한 줄\n[agent-doctor] ${xs[0].key} 그대로: 까닭 한 줄\n`
     + (has('repeat-steps') ? '\nskill을 만들 때는 이미 있는 skill과 문서에 같은 차례가 있는지 먼저 봐. 언제 쓰는지, 단계의 차례, 실패하면 어디서 멈추는지만 짧게 적고, 다른 문서에 있는 글은 옮겨 적지 말고 가리켜. 올리기, 병합, 내보내기처럼 되돌리기 어려운 단계는 먼저 묻게 하고, 사람이 부를 때만 돌게 할지 나에게 물어봐.\n' : '')
     + (has('repeat-role') ? '\nagent를 만들 때는 지난 대화 기록에서 그 이름으로 시킨 글을 찾아 공통인 것만 agent에 적고, 부를 때마다 달라지는 것은 부르는 말로 넘겨. 하는 일에 필요한 도구만 줘.\n' : '')
     + (mixed.length ? `\n${mixed.map((d) => lyDoc(p, d)).join(', ')}에 남는 글은 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 차례로 모아 줘. 있는 글만 옮기고 새 글은 지어내지 마. 넣을 것이 없는 칸은 만들지 마.\n` : '')
@@ -140,10 +141,11 @@ async function lyTidy(p) {
   if (!xs.length) return;
   const docs = [...new Set(xs.flatMap((x) => x.paths || [x.path]))].filter((x) => x !== p.dir);      // 새로 만들기만 하면 남길 사본이 없다
   if (docs.length) { const r = await dcCall('snap', docs); if (!r.ok) { dcSay(kpFail(r)); return; } }      // 같은 저장소의 문서를 함께 남긴다
-  await clOpen({ text: lyAsk(p, xs), cwd: p.dir || S.home, went: () => { lySent = { key: p.key, was: lyMark(p), had: (p.fixed || []).map((f) => f.key + f.at), kept: lyKept(p) }; lyCall('sent', xs.map((x) => x.key)); } });
+  await clOpen({ text: lyAsk(p, xs), cwd: p.dir || S.home, went: async () => { lySent = { key: p.key, had: (p.fixed || []).map((f) => f.key + f.at) }; lyBase(); await lyCall('sent', xs.map((x) => x.key)); lyBase(); } });
 }
 const lyMark = (p) => JSON.stringify(p ? p.items.map((x) => [x.key, x.pick || '', !!x.claim]) : []);
 const lyKept = (p) => (p ? p.items.filter((x) => x.pick === 'keep').length : 0);
+const lyBase = () => { if (lySent) Object.assign(lySent, { was: lyMark(lyOf(lySent.key)), kept: lyKept(lyOf(lySent.key)) }); };      // 앱에서 바뀐 것은 Claude Code에서 정한 것으로 보지 않는다
 async function lyCall(op, arg) {
   lockBtns(true);
   let r;
@@ -156,6 +158,7 @@ async function lyPick(key, v) {
   const to = was === v ? 'none' : v;      // 누른 것을 다시 누르면 풀린다
   const r = await lyCall('pick', [key, to]);
   if (!r.ok) { dcSay(kpFail(r)); return; }
+  lyBase();
   let said = '';
   if (to === 'wrong' || was === 'wrong') {
     const f = await window.api.feedbackMark(`layout:${key}`, to === 'wrong' ? 'advice' : null).catch(() => null);

@@ -416,7 +416,7 @@ $('#cl-copy').onclick = async () => { const ok = await window.api.copy(clReq.tex
 $('#cl-go').onclick = async () => {
   if (clPaste && !(await window.api.copy(clReq.text).catch(() => false))) { clSay(COPY_FAIL, true); return; }   // 복사하지 못했으면 빈 채로 열지 않는다
   const r = await window.api.claudeOpen({ cwd: clReq.cwd, text: clReq.text }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-  if (!r || !r.ok) { clSay(`Claude Code를 열지 못했습니다(${(r && r.error) || '까닭을 모름'}). ${clPaste ? '글은 복사했으니' : '“글만 복사”를 누른 뒤'}, 위 폴더에서 직접 연 Claude Code에 ⌘V로 붙여 넣으세요.`, true); return; }
+  if (!r || !r.ok) { clSay(`Claude Code를 열지 못했습니다(${(r && r.error) || '까닭을 모름'}). ${clPaste ? '글은 복사했으니' : '“글만 복사”를 누른 뒤'}, 위 폴더에서 직접 연 Claude Code에 ⌘V로 붙여 넣으세요.`, true); if (clPaste) clGone(); return; }      // 복사했으면 직접 붙여 넣을 수 있으니 맡긴 것으로 본다
   clGone();
   clClose();
   if (clPaste) toast2('복사했습니다. 열린 Claude Code에 ⌘V로 붙여 넣으세요');

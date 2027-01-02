@@ -21,6 +21,8 @@ const base = () => ({
 const all = (d) => F.auto(d);
 const text = (xs) => JSON.stringify(xs);
 
+{ const m = { 'layout:a|1': { id: 'x' }, 'layout:b|2': { id: 'y' }, 'row:a|1': { id: 'z' } }; const on = F.move(m, { 'a|1': 'a|9', 'c|3': 'c|4' }); const off = F.move(m, {}), none = F.move(m, undefined);
+  ok('F00', '다시 분석해 열쇠가 바뀌면 틀림 의견도 새 열쇠로 옮김. 다른 의견은 그대로', on === true && off === false && none === false && JSON.stringify(m) === JSON.stringify({ 'layout:b|2': { id: 'y' }, 'row:a|1': { id: 'z' }, 'layout:a|9': { id: 'x' } }), [on, off, none, m]); }
 ok('F01', '값이 서로 맞고 오류가 없으면 스스로 찾은 것이 없음', all(base()).length === 0, all(base()));
 { const d = base(); d.gains.causes[0].last = '2026-12-24'; d.gains.changes[0].after.n = 67;
   ok('F02', '끈 플러그인이 그 뒤에도 돈 것은 담지 않음(프로젝트 설정에서 켜 둔 것일 수 있어 앱의 잘못이라고 확인할 수 없음)', all(d).length === 0, all(d)); }
