@@ -724,10 +724,11 @@ window.api.onUpdateProgress((m) => { $('#upd-msg').textContent = m; });
 $('#upd-now').onclick = async () => {
   $('#upd-now').disabled = true;
   $('#upd-btn').disabled = true;
-  const r = await window.api.doUpdate();
+  const r = await window.api.doUpdate(!scanning);
   if (r.ok) return;  // 곧 새 버전으로 다시 열린다
   $('#upd-now').disabled = false;
   $('#upd-btn').disabled = false;
+  if (r.busy) { $('#upd-msg').textContent = `${r.error}.`; return; }  // 고장이 아니라 바쁜 것: 단추를 그대로 둔다
   $('#upd-now').hidden = true;
   $('#upd-copy').hidden = !installCmd;
   $('#upd-msg').textContent = `업데이트하지 못했습니다: ${r.error}. 깔린 앱은 그대로입니다. 대신 ${COPY_HOW}`;

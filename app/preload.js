@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('api', {
   feedbackMark: (key, why) => ipcRenderer.invoke('feedback-mark', { key, why }),
   feedbackSend: (req) => ipcRenderer.invoke('feedback-send', req),
   checkUpdate: () => ipcRenderer.invoke('check-update'),
-  doUpdate: () => ipcRenderer.invoke('do-update'),
+  doUpdate: (idle) => ipcRenderer.invoke('do-update', idle),
   onUpdateProgress: (fn) => ipcRenderer.on('update-progress', (_e, m) => fn(m)),
   openRelease: (page) => ipcRenderer.invoke('open-release', page),
   onProgress: (fn) => ipcRenderer.on('progress', (_e, p) => fn(p)),

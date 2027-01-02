@@ -1829,7 +1829,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         gx['fails'] = nfail
         add(0 if urgent else 4, k, label(k) if f else f"{xs[0]['project']} / {os.path.basename(k)}", todo,
             '없는 파일을 만들지, 문장을 고칠지, 지울지 정하세요. 지난 일을 적어 둔 문장이면 그대로 둬도 됩니다.', show, n=len(xs), s=sess(f),
-            sure='확실함', sure_why='가리키는 파일·명령이 실제로 없음' + ('' if ev == 'ok' else ' · 이 프로젝트는 대화 기록이 적어 실제로 얼마나 부딪혔는지는 모름'),
+            sure='직접 잼', sure_why='가리키는 파일·명령이 실제로 없음' + ('' if ev == 'ok' else ' · 이 프로젝트는 대화 기록이 적어 실제로 얼마나 부딪혔는지는 모름'),
             ev=ev_txt[ev], hook=hook, auto=bool(f and (f['loaded'] or f['kind'] == '규칙')), fails=nfail, gx=gx)
     # 2 안 쓰는데 매번 읽는 것
     for p in plugins:
@@ -1838,7 +1838,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             show = '<div class="ln"><span class="no">skill</span> ' + E(', '.join(names[:15])) + (f' … 외 {len(names) - 15}개' if len(names) > 15 else '') + '</div>'
             add(1, '플러그인 ' + p['name'], f"플러그인 {p['name']}", ('skill은 한 번도 안 씀 — 끄는 것을 권함. 끄면 이 플러그인의 자동 검사(hook)도 함께 꺼짐(skill만 따로 뺄 수는 없음)' if p.get('hook_runs') else '한 번도 안 씀 — 끄거나, 쓰는 프로젝트에서만 켜세요') + f" (skill {p['skills']}개)",
                 '앞으로 이 기능을 쓸 계획이 없으면 끄세요. 특정 프로젝트에서만 쓴다면 그 프로젝트 설정에서만 켜세요.', show, ch=p.get('listing', 0), s=S,
-                sure='아마도', sure_why='기록에서 한 번도 안 씀(기록이 남지 않은 곳에서 썼을 수는 있음)', ev='기록 기간 안',
+                sure='짐작', sure_why='기록에서 한 번도 안 씀(기록이 남지 않은 곳에서 썼을 수는 있음)', ev='기록 기간 안',
                 gx=dict(kind='plugin', name=p['name'], id=p['id'], skills=p['skills'], hook_runs=p.get('hook_runs'), names=names, path=p['path']))
     syn = [x for x in F if x['cat'] == 'unused' and '/skills/synced/' in x['file']]
     if syn:
@@ -1852,7 +1852,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             ch += len(m1.group(1) if m1 else '') + len(m2.group(1) if m2 else '')
         show = '<div class="ln"><span class="no">skill</span> ' + E(', '.join(sorted(os.path.basename(os.path.dirname(x['file'])) for x in syn))) + '</div>'
         add(1, '동기화 skill', f'claude.ai에서 내려온 skill {len(syn)}개', 'claude.ai에서 쓰지 않는 것만 끄세요' if also else 'claude.ai에서 끄거나, 설정 syncClaudeAiSkills를 false로 바꾸세요',
-            '이 PC의 파일을 지워도 다시 내려옵니다. 쓰지 않을 skill은 claude.ai에서 끄세요.', show, ch=ch, s=S, sure='아마도', sure_why='기록에서 한 번도 안 씀', ev='기록 기간 안',
+            '이 PC의 파일을 지워도 다시 내려옵니다. 쓰지 않을 skill은 claude.ai에서 끄세요.', show, ch=ch, s=S, sure='짐작', sure_why='기록에서 한 번도 안 씀', ev='기록 기간 안',
             gx=dict(kind='synced', names=sorted(os.path.basename(os.path.dirname(x['file'])) for x in syn), also=also))
     # 3 길거나 지난 이야기
     mx = cfg['checks']['unneeded'].get('max_rule_lines', 200)
@@ -1862,7 +1862,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             k = sh(f['path'])
             add(2, k, label(k), f"{f['lines']}줄 중 {mx}줄 뒤 {f['lines'] - mx}줄을 다른 문서로 옮기세요",
                 '아래 절 가운데 늘 지켜야 할 것만 남기고, 특정 파일·작업에만 필요한 절은 docs 문서나 .claude/rules(paths 지정)로 옮기세요.', _outline(f, mx),
-                n=f['lines'] - mx, ch=f['chars'] - keep, s=sess(f), sure='확실함', sure_why='줄 수를 센 값' + ('' if sess(f) is not None else ' · 대화 기록이 없어 절감량은 모름'), ev=ev_txt[f.get('evidence', 'ok')],
+                n=f['lines'] - mx, ch=f['chars'] - keep, s=sess(f), sure='직접 잼', sure_why='줄 수를 센 값' + ('' if sess(f) is not None else ' · 대화 기록이 없어 절감량은 모름'), ev=ev_txt[f.get('evidence', 'ok')],
                 gx=dict(kind='long', path=f['path'], lines=f['lines'], chars=f['chars'], mx=mx, outline=_outline(f, mx)))
     hist = defaultdict(list)
     for x in F:
@@ -1875,7 +1875,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             ch_ = sum(len(x['text']) for x in xs)
             add(2 if f['kind'] == '규칙' and ch_ >= HIST_MIN else 4, k, label(k), f'지난 일(날짜·회차·사건)을 적은 {len(xs)}줄에서 그 부분을 지우거나 기록 문서로 옮기세요',
                 '날짜와 지난 경위만 지우세요. 지금도 통하는 까닭은 짧게 남기고, 긴 경위는 docs의 기록 문서로 옮기세요.', show,
-                n=len(xs), ch=ch_, s=sess(f) if f['kind'] == '규칙' else None, sure='아마도', sure_why='날짜·회차 같은 표현으로 찾음 — 줄을 보고 정하세요', ev=ev_txt[f.get('evidence', 'ok')],
+                n=len(xs), ch=ch_, s=sess(f) if f['kind'] == '규칙' else None, sure='짐작', sure_why='날짜·회차 같은 표현으로 찾음 — 줄을 보고 정하세요', ev=ev_txt[f.get('evidence', 'ok')],
                 gx=dict(kind='hist', path=f['path'], texts=[x['text'] for x in xs], items=[(x['line'], [m.group(0) for m in [re.search(cfg['checks']['unneeded']['history_pattern'], x['text']) or re.search(HIST_PAREN, x['text'])] if m]) for x in xs]))
     # 4 같은 내용
     grp = defaultdict(list)
@@ -1913,7 +1913,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
         add(3, keep, f'같은 문장이 파일 {len(fs)}개에', f'"{text[:50]}…" — 한 곳({label(keep)})에만 남기고 나머지 {len(fs) - 1}곳에서 지우세요',
             ('지난 기록 문서끼리 겹친 것이라 고칠 필요는 낮습니다.' if rec else '모든 프로젝트에 해당하는 규칙이면 계정 공통 파일(~/.claude/CLAUDE.md) 한 곳에, 이 프로젝트만이면 그 프로젝트 CLAUDE.md에 남기세요.'), show,
             n=len(fs) - 1, ch=len(text), s=(sum(known) if known and len(known) == len(ss) else None) if ss else 0,
-            sure='고칠 필요 낮음' if rec else '확실함', sure_why='지난 기록 문서끼리' if rec else '글자가 거의 같음(60% 이상)', rec=rec,
+            sure='고칠 필요 낮음' if rec else '직접 잼', sure_why='지난 기록 문서끼리' if rec else '글자가 거의 같음(60% 이상)', rec=rec,
             gx=dict(kind='dup', files=sorted({(x['file'], x['line'], full(x['file'], x['line'], x['text'])) for x in xs}, key=lambda z: (z[0] != keep, z[0], z[1])), keep=keep, rec=rec, text=text))
     # 5 직접 보고 정할 것
     for x in F:
@@ -1931,7 +1931,7 @@ def plan_rows(files, plugins, F, G, P, cfg, cpt, days=30):
             show = ''.join(_ln(os.path.basename(f['path']), 0, next((l.strip() for l in f['body'].split('\n') if l.strip().startswith('#')), '')[:90] + f" ({f['lines']}줄)") for f in inside[:12])
             add(4, k, k.split('/')[-1] + '/ 폴더', f"안의 문서 {len(inside)}개가 대화에서 한 번도 읽히지 않았습니다 — 보관하거나 지울지 정하세요",
                 '사람이 직접 보는 문서면 그대로 두세요. 앞으로 볼 일이 없으면 보관 폴더로 옮기거나 지우세요. 대화마다 실리지는 않아 비용은 줄지 않습니다.', show,
-                n=0, s=None, sure='아마도', sure_why='대화 기록에서 읽힌 적 없음(사람이 편집기로 연 것은 모름)',
+                n=0, s=None, sure='짐작', sure_why='대화 기록에서 읽힌 적 없음(사람이 편집기로 연 것은 모름)',
                 gx=dict(kind='folder', folder=folder, inside=[(os.path.basename(f['path']), next((l.strip() for l in f['body'].split('\n') if l.strip().startswith('#')), '')[:90], f['lines']) for f in inside]))
     seen_id = Counter()  # 같은 파일에 같은 글 줄이 둘이면 두 번째부터 순서를 붙인다
     for r in rows:
@@ -2324,7 +2324,7 @@ def render(out, files, hooks, plugins, F, P, G, ntr, cpt, samples, cfg, notes, i
     return tiles, by_cat
 
 
-VERSION = '0.25.2'
+VERSION = '0.26.0'
 
 
 def fail(msg, code=2):

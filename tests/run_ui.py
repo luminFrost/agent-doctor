@@ -715,7 +715,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           const sentL = [], marks = []; over.layoutView = async () => lv; over.feedbackMark = async (k, y) => { marks.push([k, y]); return { ok: true, view: { ready: true, why: { advice: '권하는 방법이 안 맞음' }, marks: [], auto: [] } }; };
           over.layout = async (op, a) => { sentL.push([op, a]); if (op === 'pick') lv = { ...lv, projects: lv.projects.map((p) => ({ ...p, items: p.items.map((x) => (x.key === a[0] ? { ...x, pick: a[1] === 'none' ? null : a[1] } : x)) })) }; return { ok: true, view: lv }; };
           dv = { ...dv, stale: [], docs: [G, P], same: [] }; await load(); go('docs'); sentD.length = 0;
-          const at0 = (n) => document.querySelector(`#ly-list .ly[data-p="/h/w/${n}"]`), box = () => at0('web'), row = (n) => box().querySelectorAll('tr[data-k]')[n], hit = async (n, v) => { row(n).querySelector(`[data-ly=${v}]`).click(); await tick(20); };
+          const at0 = (n) => document.querySelector(`#ly-list .ly[data-p="/h/w/${n}"]`), box = () => at0('web'), row = (n) => box().querySelectorAll('.ly-x')[n], hit = async (n, v) => { row(n).querySelector(`[data-ly=${v}]`).click(); await tick(20); };
           const t0 = tx('#ly-top'), l0 = tx('#ly-list'), b0 = box().querySelector('[data-lg=tidy]');
           ok('U225', '전체 구조: 제안이 있는 프로젝트 수와 제안 수(참고는 세지 않음), 전체 공통, 지금과 권하는 구조. 글 속 태그는 글자로', /프로젝트 4개 가운데 3개에 제안이 있습니다/.test(t0) && /제안 4가지/.test(t0) && /전체 공통/.test(l0) && /436자/.test(l0) && /권하는 구조/.test(box().textContent) && /docs\/STATUS\.md/.test(box().textContent) && /<b>지금 상태<\/b>/.test(l0) && b0.disabled && /제안이 없는 프로젝트 1개/.test(l0), [t0, l0.slice(0, 900)]);
           ok('U226', '메뉴 숫자는 같은 프로젝트를 문서 목록과 두 번 세지 않음', tx('#nav-dc') === '3', tx('#nav-dc'));
@@ -726,7 +726,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
           ok('U234', '겹친 규칙을 전체 공통과 문서 목록에서 두 번 세지 않음. 전역 훅 수도 보임', tx('#nav-dc') === '4' && /전체 공통, 프로젝트 3곳/.test(tx('#dc-top')) && !/3곳, 겹친 규칙/.test(tx('#dc-top')) && /전역 훅 21개/.test(tx('#ly-list')), [tx('#nav-dc'), tx('#dc-top')]);
           { // 훅이 이미 넣어 주는 규칙(0.25.2)
             lv = { ...lv, common: { ...lv.common, items: [{ ...sm, pick: 'take', to: '이미 들어오는 <i>사본</i> 지우기', why: '훅이 넣은 기록: web', gives: ['web'] }] } }; await load(); go('docs');
-            const rw = document.querySelector('#ly-list tr[data-k="same-in-projects|1"]'), ra = rw.textContent, tag = rw.querySelector('i'), ak = lyAsk(lv.common, lv.common.items), ak0 = lyAsk(lv.common, [{ ...sm, pick: 'take' }]);
+            const rw = document.querySelector('#ly-list .ly-x[data-k="same-in-projects|1"]'), ra = rw.textContent, tag = rw.querySelector('i'), ak = lyAsk(lv.common, lv.common.items), ak0 = lyAsk(lv.common, [{ ...sm, pick: 'take' }]);
             ok('U277', '훅이 이미 넣는 규칙: 그 항목의 제안과 까닭을 보이고 태그는 글자로. 맡길 때도 같은 제안을 적고, 지우기 전에 볼 것을 말함. 다른 항목에는 말하지 않음', /이미 들어오는 <i>사본<\/i> 지우기/.test(ra) && /훅이 넣은 기록: web/.test(ra) && !/한 곳으로/.test(ra) && !tag && /제안: 이미 들어오는/.test(ak) && /저장소를 함께 쓰는 사람/.test(ak) && /제안: 한 곳으로/.test(ak0) && !/저장소를 함께 쓰는 사람/.test(ak0), [ra, ak, ak0]);
           }
           lv = lv0; dv = dv0; await load(); go('docs');
@@ -763,7 +763,7 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
             ok('U238', '섞인 문서를 맡길 때 남는 글의 차례를 말하고 새 글을 지어내지 말라고 함. 문서가 없는 제안에는 말하지 않음', /정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 차례로/.test(a5) && /지어내지 마/.test(a5) && !/차례로 모아/.test(a4) && JSON.stringify(sentD) === JSON.stringify([['snap', ['/h/w/two/CLAUDE.md']]]), [a5, sentD]);
             { const RD = [{ doc: 'CLAUDE.md', path: '/h/w/two/CLAUDE.md', by: 'hooks/<i>pre</i>.js', n: 17, kind: 'hook', heads: ['작업 방식'] }, { doc: 'README.md', path: '/h/w/two/README.md', by: '.claude/settings.json', n: 0, kind: 'hook', heads: [] }];
               lv = { ...lv, projects: lv.projects.map((p) => (p.name === 'two' ? { ...p, readers: RD } : p)) }; await load(); go('docs');
-              const row = at0('two').querySelector('tr[data-k]').textContent, card = at0('two').textContent;
+              const row = at0('two').querySelector('.ly-x').textContent, card = at0('two').textContent;
               ok('U245', '프로그램이 읽는 문서: 제안 옆에 어느 훅이 읽고 어떤 제목을 찾는지, 카드에 모두. 태그는 글자로. 읽는 것이 없으면 말하지 않음', /훅 hooks\/<i>pre<\/i>\.js/.test(row) && /제목 “작업 방식”/.test(row) && !/README/.test(row) && /프로그램이 읽는 문서 2개/.test(card) && /README\.md/.test(card) && !at0('two').querySelector('i') && !/프로그램이 읽/.test(box().textContent), [row, card]);
               if (!at0('two').querySelector('[data-ly=take][aria-pressed]')) { at0('two').querySelector('[data-ly=take]').click(); await tick(20); } at0('two').querySelector('[data-lg=tidy]').click(); await tick(20); const r1 = tx('#cl-text'); clClose();
               const D0 = { path: '/h/w/two/CLAUDE.md', role: 'project', dir: '/h/w/two', repo: '/h/w/two', bad: [], chars: 10 }, r2 = dcAsk(D0), r3 = dcAsk({ ...D0, path: '/h/w/web/CLAUDE.md' }), r4 = dcSameAsk([{ text: 'x', at: [{ path: D0.path, line: 1 }] }]), r5 = dcGroupAsk({ name: 'two', docs: [[D0, 0], [{ ...D0, path: '/h/w/two/b.md' }, 1]] });
@@ -811,6 +811,36 @@ const exOf = () => { const c = calls.filter((x) => x[0] === 'diagPlan' && x[1] =
             over.layout = layoutR; lv = lvR; await load(); go('docs'); }
           dv = { ...dv, docs: [G] }; kv2 = { ...kv2, rules: [], tidy: [] }; await load(); const ht = lyTask();
           ok('U230', '홈에서 권하고, 모두 정하면 사라짐', ht && /web/.test(ht.t) && homeTasks().some((x) => x.k === ht.k), ht);
+          { // 개선안 카드와 차례(0.26.0)
+            const keepV = lv, GR = [{ id: 'now', name: '지금 틀린 결과가 나옴' }, { id: 'stale', name: '늘 읽는 글이 <i>틀림</i>' }], RN = (name, to, group, right, wrong) => ({ ...RL(name, to, '권장'), group, check: `${name} 볼 것`, right, wrong });
+            const hf = I('half|1', '/h/w/web/docs/S.md', '권장', [{ n: 68, at: '/h/w/web/docs/S.md', text: '새 기록' }, { n: 69, at: '/h/w/web/docs/S.md', text: '또 기록' }, { n: 70, at: '/h/w/web/docs/S.md', text: '셋째 기록' }, { n: 421, at: '/h/w/web/tools/board.py', text: 'ROW = 식' }], { note: '45개 가운데 25개만 읽음', go: null, cause: '식 뒤에 <i>글</i>이 더 있음', back: true }), s1 = { ...st, cause: '', left: true }, s2 = { ...st, key: 'state|5', path: '/h/w/two/CLAUDE.md', cause: '' };
+            lv = { ...lv, groups: GR, order: [['/h/w/web', 'half|1'], ['/h/w/web', 'state|1'], ['/h/w/two', 'state|5']], rules: { half: RN('일부만 읽음', '식 고치기', 'now', 9, 1), state: RN('지금 상태가 규칙 문서에 있음', '상태 문서로 옮기기', 'stale', 1, 0), ref: RN('없는 파일', '고치기', 'now', 0, 0) }, common: { ...lv.common, items: [] },
+              projects: [PJ('web', [hf, s1], { used: 3, fixed: [{ key: 'ref|7', rule: 'ref', path: '/h/w/web/CLAUDE.md', note: '', at: '2026-12-29T00:00:00+00:00' }] }), PJ('two', [s2], { used: 0, fixed: [] }), PJ('done', [], { used: 1, fixed: [{ key: 'state|8', rule: 'state', path: '/h/w/done/CLAUDE.md', note: '', at: '2026-12-29T00:00:00+00:00' }] })] };
+            await load(); go('docs');
+            const c0 = row(0).textContent, c1 = row(1).textContent, want = ['증상', '근거', '원인', '영향', '확신', '고침', '확인'], dts = [...row(0).querySelectorAll('dt')].map((x) => x.textContent);
+            ok('U278', '개선안 카드: 증상부터 확인까지 칸마다 채우고, 모르는 원인은 모른다고 함. 확인한 것이 10건이 안 되면 비율을 말하지 않음. 태그는 글자로', JSON.stringify(dts) === JSON.stringify(want) && /식 뒤에 <i>글<\/i>이 더 있음/.test(c0) && /30일 중 3일/.test(c0) && /10건 중 9건 맞음 \(90%\)/.test(c0) && /일부만 읽음 볼 것/.test(c0) && /다시 생김/.test(c0) && /확인하지 못함/.test(c1) && /1건 중 1건 맞음\. 10건이 안 돼 아직 모름/.test(c1) && !/%/.test(c1) && /남아 있음/.test(c1) && !/남아 있음/.test(c0) && !box().querySelector('dl i, .tagk i'), [dts, c0, c1]);
+            const os = [...document.querySelectorAll('#ly-top .ly-o tbody tr')].map((x) => x.textContent); document.querySelector('#ly-top [data-lj="state|5"]').click(); const foc = document.activeElement.closest('.ly-x');
+            ok('U279', '고칠 차례: 엔진이 준 차례 그대로, 생기는 일과 프로젝트를 말하고, 보기를 누르면 그 카드로 감', os.length === 3 && /^1지금 틀린 결과가 나옴web · 일부만 읽음3일/.test(os[0]) && /^3.*two/.test(os[2]) && foc && foc.dataset.k === 'state|5' && !document.querySelector('#ly-top i'), [os, foc && foc.dataset.k]);
+            const opened = []; over.openPath = async (f) => { opened.push(['open', f]); return { ok: true }; }; over.showInFolder = async (f) => { opened.push(['show', f]); return true; };
+            const los = [...row(0).querySelectorAll('[data-lo]')]; for (const b of los) { b.click(); await tick(5); }
+            const both = [...row(0).querySelectorAll('dd > div')].map((x) => x.textContent).join(), cards = [...document.querySelectorAll('#ly-list > .ly')].map((x) => x.dataset.p);
+            ok('U280', '근거: 문서와 코드 양쪽을 접지 않고 보임. 파일마다 한 번 여는 단추. 문서는 열고, 코드는 실행되지 않게 자리만 보임', /68번째 줄/.test(both) && /421번째 줄/.test(both) && JSON.stringify(opened) === JSON.stringify([['open', '/h/w/web/docs/S.md'], ['show', '/h/w/web/tools/board.py']]), [opened, both]);
+            lv = { ...lv, common: { ...lv.common, items: [{ ...s1, key: 'state|c', path: '/h/.claude/CLAUDE.md' }] }, order: [...lv.order.slice(0, 2), ['', 'state|c'], lv.order[2]] }; await load(); go('docs');
+            ok('U285', '카드도 고칠 차례대로: 전체 공통이 급하지 않으면 앞 프로젝트 뒤에 옴', JSON.stringify([...document.querySelectorAll('#ly-list > .ly')].map((x) => x.dataset.p).slice(0, 3)) === JSON.stringify(['/h/w/web', '', '/h/w/two']), cards);
+            const fx = box().textContent, dn = at0('done'), t9 = tx('#ly-top'); lySent = { key: '/h/w/web', was: 'x', had: [] }; window.dispatchEvent(new Event('focus')); await tick(40); const m9 = tx('#dc-msg');
+            const ak = lyAsk(lv.projects[0], [hf, s1]);
+            ok('U281', '고쳐진 것: 카드에 모아 보이고, 남은 제안이 없어도 감추지 않음. 돌아오면 몇 가지가 고쳐졌는지 말함. 맡기는 글에는 확인한 원인과 볼 것을 적음', /고쳐진 것 1개/.test(fx) && /없는 파일/.test(fx) && dn && !dn.closest('details') && /고쳐진 것 1개/.test(dn.textContent) && /1가지가 고쳐진 것을 확인/.test(m9) && (ak.match(/앱이 확인한 원인/g) || []).length === 1 && (ak.match(/고친 뒤 볼 것/g) || []).length === 2, [fx, dn && dn.textContent, m9, ak]);
+            const tk = lyTask(); ok('U282', '홈에서 권하는 것은 차례의 맨 앞', /web/.test(tk.t) && /일부만 읽음/.test(tk.why), tk);
+            lySent = null; lv = { ...lv, groups: undefined, order: undefined, rules: { half: RL('일부만 읽음', '고치기', '권장'), state: RL('상태', '옮기기', '권장') }, projects: [PJ('web', [{ ...hf, cause: undefined, back: undefined }])] }; await load(); go('docs'); const old = row(0).textContent;
+            ok('U283', '지난 버전이 남긴 결과도 보임. 없는 칸은 지어내지 않음', /45개 가운데/.test(old) && !/undefined|NaN|원인|확신/.test(old) && !document.querySelector('#ly-top .ly-o'), old);
+            lv = keepV; await load(); go('docs');
+          }
+          { // 업데이트가 바빠서 못 한 것(0.26.0)
+            const got = []; over.doUpdate = async (i) => { got.push(i); return { ok: false, busy: true, error: '검사·진단이 끝난 뒤에 다시 눌러 주세요' }; };
+            document.querySelector('#upd-now').hidden = false; document.querySelector('#upd-now').onclick(); await tick(20); const um = tx('#upd-msg'), still = !document.querySelector('#upd-now').hidden && !document.querySelector('#upd-now').disabled;
+            over.doUpdate = async () => ({ ok: false, error: '인터넷' }); document.querySelector('#upd-now').onclick(); await tick(20); const um2 = tx('#upd-msg');
+            ok('U284', '바빠서 못 한 업데이트는 실패라고 하지 않고 단추를 그대로 둠. 진짜 실패면 다른 길을 알림', got[0] === true && /다시 눌러 주세요/.test(um) && !/못했습니다/.test(um) && still && /못했습니다/.test(um2) && document.querySelector('#upd-now').hidden, [got, um, still, um2]);
+          }
           lv = { ...lv, projects: [PJ('calm', [])] }; await load(); go('docs');
           ok('U231', '제안이 없으면 이대로 좋다고 말함', /이대로 좋습니다/.test(tx('#ly-top')) && lyTask() === null && !document.querySelector('#ly-list .ly [data-ly]'), tx('#ly-top'));
           delete over.layoutView; delete over.layout; delete over.feedbackMark; }

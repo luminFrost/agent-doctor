@@ -25,6 +25,7 @@ JS = re.compile(r'(?<![\w)\]/*])/((?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[*])(?:\
 NESTED = re.compile(r'[+*}]\)(?:[+*]|\{\d+,)')      # 겹친 되풀이는 끝나지 않을 수 있다
 FEW = 3                                 # 이만큼은 읽고 이만큼은 놓쳐야 말한다
 PART = .1
+TAILS = 30                              # 놓친 까닭을 볼 줄
 SHOW = 3                                # 놓친 줄의 예
 WAIT_S = .5                             # 식 하나에 쓰는 시간
 
@@ -63,6 +64,11 @@ def patterns(text, py):
         except (re.error, OverflowError):
             pass
     return out
+
+
+def tail(rs, t):
+    """이 식들 가운데 하나가 줄의 앞부분만이면 받을 때, 그 뒤에 더 붙은 글"""
+    return next((t[k:] for r in rs for k in range(len(t) - 1, 11, -1) if t[k:].strip() and r.search(t[:k])), None)
 
 
 def front(line):
@@ -107,9 +113,11 @@ def half_read(p, rule, git):
             kinds = {front(t) for n, t in docs[d] if n in seen}
             lost = [(n, t) for n, t in docs[d] if n not in seen and front(t) in kinds]
             if len(seen) >= FEW and len(lost) >= FEW and len(lost) >= PART * (len(lost) + len(seen)):
-                n = max(read)[1]
+                n, mine_rx = max(read)[1], [r for k, _, r in rx if best[k] == d]
+                more = [x for x in timed(lambda: [tail(mine_rx, t) for _, t in lost[:TAILS]]) or () if x]
+                why = '놓친 %d개 가운데 %s%d개는 코드의 식이 끝나는 자리 뒤에 글이 더 있음. 예: “%s”' % (len(lost), '앞의 %d개를 보니 ' % TAILS if len(lost) > TAILS else '', len(more), more[0].strip()) if 2 * len(more) >= min(len(lost), TAILS) else ''
                 out.append(dict(path=os.path.join(p['dir'], d), lines=[(os.path.join(p['dir'], d), k, t) for k, t in lost[:SHOW]] + [(at, n, lines[n - 1].strip())],
-                                note='날짜로 시작하는 기록 %d개 가운데 %d개만 읽고 %d개를 놓침' % (len(seen) + len(lost), len(seen), len(lost)), seed=[d, f]))
+                                note='날짜로 시작하는 기록 %d개 가운데 %d개만 읽고 %d개를 놓침' % (len(seen) + len(lost), len(seen), len(lost)), seed=[d, f], cause=why))
     return out
 
 
@@ -123,7 +131,7 @@ def hook_doc(p, rule, git):
         if not f.endswith(W.EXT) or not any(re.search(r'(?<![\w.-])%s(?![\w.-])' % re.escape(f), c) for c in cmds) or not os.path.isfile(at) or os.path.getsize(at) > W.MAX:
             continue
         text = M.read(at)
-        lines, gone, when = text.split('\n'), [], []
+        lines, gone, when, cut = text.split('\n'), [], [], []
         for d in sorted(set(MD.findall(text))):
             rel = d[2:] if d.startswith('./') else d
             if rel.startswith(('/', '..')) or any(os.path.exists(os.path.join(b, rel)) for b in (*p['every'], os.path.dirname(at))):
@@ -133,9 +141,10 @@ def hook_doc(p, rule, git):
                 continue
             day = (git(p['dir'], 'log', '-1', '--diff-filter=D', '--format=%cs', '--', rel) or '').strip()
             gone.append((at, n, lines[n - 1].strip()))
+            cut += ['문서를 %s에 지웠는데 훅은 그대로임' % day] if day else []
             when.append('%s: %s' % (rel, '%s에 지움' % day if day else '이 폴더에 없음'))
         if gone:
-            out.append(dict(path=at, lines=gone, note=', '.join(when)))
+            out.append(dict(path=at, lines=gone, note=', '.join(when), cause=', '.join(dict.fromkeys(cut))))
     return out
 
 
@@ -146,7 +155,7 @@ def lone_copy(p, rule, git):
     trees = [d for d in re.findall(r'(?m)^worktree (.+)$', git(p['dir'], 'worktree', 'list', '--porcelain') or '') if os.path.realpath(d) not in here] if p['dir'] else []
     out = []
     for x in rules(p) if trees else ():
-        got, where = [], []
+        got, where, want = [], [], []
         for n, t in enumerate(M.plain(M.read(x['path'])), 1):
             for m in re.finditer(A.PATH_RE, t):
                 f = m.group(1)[2:] if m.group(1).startswith('./') else m.group(1)
@@ -156,8 +165,9 @@ def lone_copy(p, rule, git):
                 if at and git(p['dir'], 'log', '-1', '--all', '--format=%h', '--', f) == '' and all(git(d, 'check-ignore', '--', f) for d in at):      # 무시하지 않는 것은 아직 커밋하지 않았을 뿐이다
                     got.append((x['path'], n, t.strip()))
                     where += ['%s/%s' % (d, f) for d in at]
+                    want.append(os.path.join(p['dir'], f))
         if got:
-            out.append(dict(path=x['path'], lines=list(dict.fromkeys(got)), note='git에 올리지 않는 문서인데 여기에만 있음: ' + ', '.join(dict.fromkeys(where))))
+            out.append(dict(path=x['path'], lines=list(dict.fromkeys(got)), note='git에 올리지 않는 문서인데 여기에만 있음: ' + ', '.join(dict.fromkeys(where)), cause='git이 무시하는 문서라 작업 폴더를 새로 만들어도 따라오지 않음', want=want))
     return out
 
 
@@ -204,7 +214,7 @@ def merged_pr(p, rule, git):
                     got.append((f, n, t.strip()))
                     nums.append('#' + m.group(1))
         if got:
-            out.append(dict(path=f, lines=list(dict.fromkeys(got)), note='이미 병합됨: ' + ', '.join(dict.fromkeys(nums))))
+            out.append(dict(path=f, lines=list(dict.fromkeys(got)), note='이미 병합됨: ' + ', '.join(dict.fromkeys(nums)), cause='병합한 뒤 이 줄을 고치지 않음'))
     return out
 
 

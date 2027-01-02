@@ -87,7 +87,7 @@ def runs(cmd, cwd, run, home):
 
 
 def works(pdir, days, end, run, home):
-    """사람이 시킨 일마다 dict(day, runs=[(폴더, 이름, 종류)], calls=[(기록이 든 폴더의 이름, 폴더, 이름, 시킨 글)]). 이어서 연 대화의 복사본은 한 번만"""
+    """사람이 시킨 일마다 dict(day, cwd, runs=[(폴더, 이름, 종류)], calls=[(기록이 든 폴더의 이름, 폴더, 이름, 시킨 글)]). 이어서 연 대화의 복사본은 한 번만"""
     out, start = {}, end - timedelta(days=days)
     for f in sorted(glob.glob(os.path.join(glob.escape(pdir), '*', '*.jsonl'))):
         cur = None
@@ -111,7 +111,7 @@ def works(pdir, days, end, run, home):
                 if e.get('type') == 'user':
                     said, at = R.human(e) and R.clean(m.get('content')), D.parse_ts(e.get('timestamp'))
                     if said:
-                        cur = dict(day=at.astimezone().date().isoformat(), runs=[], calls=[]) if at and start <= at <= end else None
+                        cur = dict(day=at.astimezone().date().isoformat(), cwd=str(e.get('cwd') or ''), runs=[], calls=[]) if at and start <= at <= end else None
                         if cur:
                             i = hashlib.sha1((e['timestamp'] + said).encode()).hexdigest()
                             out.setdefault(i, []).append(cur)
