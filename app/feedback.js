@@ -95,4 +95,14 @@ function wrong(d, key, why) {
   }
   return null;
 }
-module.exports = { WHY, mask, auto, wrong };
+// 다시 분석해 열쇠가 바뀐 제안: 틀림 의견도 새 열쇠로 옮겨야 되돌릴 때 함께 지워진다. 옮긴 것이 있나
+function move(marks, moved) {
+  let any = false;
+  for (const [from, to] of Object.entries(moved || {})) {
+    const a = `layout:${from}`;
+    if (Object.hasOwn(marks, a)) { marks[`layout:${to}`] = marks[a]; delete marks[a]; any = true; }
+  }
+  return any;
+}
+
+module.exports = { WHY, mask, auto, wrong, move };
