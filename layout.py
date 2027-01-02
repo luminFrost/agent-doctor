@@ -267,11 +267,42 @@ def one_folder(p, rule):
     return out
 
 
+def fed(talks, q):
+    """이 프로젝트의 마지막 대화를 시작할 때 훅이 넣은 글의 줄(지문). 옛 대화는 보지 않는다: 그사이 훅을 껐을 수 있다"""
+    mine, out = {q['dir'], *q['dirs']}, set()
+    f = max({f for f, c, said in talks if said and c in mine}, key=os.path.getmtime, default=None)
+    with open(f or os.devnull, encoding='utf8', errors='replace') as fh:
+        for line in fh:
+            if 'hook_additional_context' not in line and '"assistant"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(e, dict) or e.get('type') == 'assistant':
+                break
+            a = e.get('attachment')
+            if isinstance(a, dict) and a.get('type') == 'hook_additional_context' and a.get('hookEvent') == 'SessionStart':
+                c = a.get('content')
+                out |= {hashlib.sha1(R.norm(re.sub(r'^\s*(?:[-*+]|\d+[.)])\s+', '', t)).encode()).hexdigest()[:10] for x in (c if isinstance(c, list) else [c]) if isinstance(x, str) for t in x.split('\n')}
+    return out
+
+
 def same(p, rule):
     """전체 공통에서만 본다: 여러 저장소에 똑같은 규칙·skill·agent"""
     if p['dir']:
         return []
     out = [dict(item(rule, s['at'][0]['path'], [(None, s['text'])], s['more']), paths=[x['path'] for x in s['at']]) for s in p['same']]
+    got = {}
+    for x, s in zip(out, p['same']):      # 훅이 이미 넣는 글이면 모을 것이 아니라 사본을 지울 것이다
+        by = []
+        for q in p['others']:
+            if any(f.startswith(d + '/') for f in x['paths'] for d in {q['dir'], *q['dirs']}):
+                if q['key'] not in got:
+                    got[q['key']] = fed(p['talks'], q)
+                by += [q['name']] * (s['key'].split('|')[1] in got[q['key']])
+        if by:
+            x.update(to=rule['fed']['to'], why=rule['fed']['why'] % ', '.join(sorted(by)), gives=sorted(by))
     have = defaultdict(dict)
     for q in p['others']:
         for x in q['docs']:
@@ -509,7 +540,7 @@ def gather(config, skip, home):
     late = {f for _, _, fs in M.behind(docs) for f in fs}      # 새 커밋에서 바뀐 옛 문서는 받은 뒤에 본다
     docs = [x for x in docs if x['role'] != 'loose']
     seen = [x for x in docs if x['path'] not in late and x['path'] not in skip]
-    lines = N.pool(seen, lambda x: next((p['key'] for p in ps if x['dir'] and (x['dir'] == p['dir'] or x['dir'] in p['dirs'])), ''))
+    lines = N.pool([x for x in seen if not M.owned(M.read(x['path']))], lambda x: next((p['key'] for p in ps if x['dir'] and (x['dir'] == p['dir'] or x['dir'] in p['dirs'])), ''))
     return talks, ps, docs, seen, lines
 
 
@@ -539,7 +570,7 @@ def view(config, store, skip, rules, now, home, again=False):
         p['bad'], p['top'] = bad, os.path.realpath(os.path.join(config, 'CLAUDE.md'))
         mem = os.path.join(config, 'projects', re.sub(r'[^A-Za-z0-9]', '-', d), 'memory')
         p['memory'] = len([f for f in os.listdir(mem) if f.endswith('.md') and f != 'MEMORY.md']) if os.path.isdir(mem) else 0
-    top = dict(dir=None, docs=[x for x in seen if not x['dir']], bad=bad, same=twice, others=ps, at={}, rel=lambda f: f)
+    top = dict(dir=None, docs=[x for x in seen if not x['dir']], bad=bad, same=twice, others=ps, talks=talks, at={}, rel=lambda f: f)
     wide = [x for x in seen if not x['dir']]
     habit = [r for r in rules['rules'] if r['find'].startswith('habit_')]
     old = store.get('habits') if again else None
@@ -560,6 +591,7 @@ def view(config, store, skip, rules, now, home, again=False):
 
     def find(p):
         out = [x for r in rules['rules'] if r['find'] in FIND and r not in habit for x in FIND[r['find']](p, r)] + [dict(x) for x in old['found'].get(p.get('key'), ())]
+        out = [x for x in out if not os.path.isfile(x['path']) or not M.owned(M.read(x['path']))]      # 고쳐도 되돌아가는 문서
         for x in out:
             x['pick'] = picks.get(x['key'])
             if info[x['rule']]['low']:

@@ -126,6 +126,19 @@ def lines_of(x):
     return text_lines(read(x['path']))
 
 
+# 다른 프로그램이 쓰는 문서라고 스스로 적은 말. 고쳐도 되돌아가므로 그 안의 글은 옮기거나 지우라고 하지 않는다
+OWNED = [re.compile(x, re.I | re.M) for x in (
+    r'\b(?:writes|generates|overwrites|regenerates)\s+this\s+file\b',
+    r'\bthis\s+file\s+(?:is|was)\s+(?:auto[- ]?(?:matically\s+)?)?(?:generated|overwritten)\b',
+    r'^(?![ \t]*(?:[-*+]|\d+[.)])\s).*\bgenerated\b.*\bdo\s+not\s+edit\b',
+    r'이 (?:파일|문서)(?:은|는) [^.\n]{0,40}(?:자동으로 (?:만듭|만든다|만들어|생성)|자동 생성(?:됩|된 (?:파일|문서)))')]
+
+
+def owned(t):
+    t = re.sub(r'^[ \t]*```.*?(?:^[ \t]*```|\Z)', '', t, flags=re.S | re.M)
+    return any(x.search(t) for x in OWNED)
+
+
 def plain(t):
     """코드·주석·머리말을 지운 줄. 줄 번호는 그대로"""
     blank = lambda m: re.sub(r'[^\n]', '', m.group(0))
@@ -198,6 +211,7 @@ def sentences(lines, n):
 
 def judge(docs, skip=()):
     """(문서마다 역할에 맞지 않는 줄, 여러 프로젝트에 같은 규칙). hist 이력 · both 전역에도 있음 · down 한 프로젝트 이야기"""
+    skip = {*skip, *(x['path'] for x in docs if owned(read(x['path'])))}
     rows = [(x, n, t, R.norm(t)) for x in docs for n, t in lines_of(x)]
     top = {k for x, _, _, k in rows if x['role'] == 'global' and len(k) >= R.NEAR_MIN}
     repos, names = {}, {}

@@ -37,7 +37,7 @@ function lyRow(p, x) {
   const line = (l) => `<div class="muted small">${l.at ? `${esc(lyDoc(p, { path: l.at }))} ` : ''}${l.n ? `${nf(l.n)}번째 줄 · ` : ''}${esc(l.text)}</div>`;
   const rest = x.lines.slice(LY_FEW), rd = lyReads(x.paths || [x.path]);
   return `<tr data-k="${esc(x.key)}"><td class="w"><b>${esc(r.name)}</b><span class="tagk ${x.sure === '확실' ? 'good' : x.sure === '권장' ? 'use' : ''}">${esc(x.sure)}</span><div class="small">${esc([x.lines.some((l) => l.at) ? '' : lyDoc(p, x), x.note].filter(Boolean).join(' · '))}</div>${x.lines.slice(0, LY_FEW).map(line).join('')}${rest.length ? `<details><summary>나머지 ${nf(rest.length)}줄 보기</summary>${rest.map(line).join('')}</details>` : ''}${x.say ? `<div class="small"><b>합친 글</b> ${esc(x.say)}</div>` : ''}${rd.slice(0, LY_FEW).map((r) => `<div class="small"><b>주의</b> ${esc(`${lyBy(r)}에서 이 문서를 읽습니다${r.heads.length ? `. ${lyHeads(r)}은 그대로 두세요` : ''}`)}</div>`).join('')}${rd.length > LY_FEW ? `<div class="small">외 ${nf(rd.length - LY_FEW)}곳에서 읽습니다</div>` : ''}</td>`
-    + `<td>${esc(r.to)}<div class="muted small">${esc(r.why)}</div></td><td class="ly-pick">${Object.entries(LY_PICK).map(([k, t]) => `<button class="btn g" data-ly="${k}"${x.pick === k ? ' aria-pressed="true"' : ''}>${t}</button>`).join('')}</td></tr>`;
+    + `<td>${esc(x.to || r.to)}<div class="muted small">${esc(x.why || r.why)}</div></td><td class="ly-pick">${Object.entries(LY_PICK).map(([k, t]) => `<button class="btn g" data-ly="${k}"${x.pick === k ? ' aria-pressed="true"' : ''}>${t}</button>`).join('')}</td></tr>`;
 }
 function lyCard(p) {
   const has = p.items.filter((x) => x.rule in LY.rules), done = has.filter((x) => ['keep', 'wrong'].includes(x.pick));
@@ -70,7 +70,7 @@ function lyAsk(p, xs) {
   const list = xs.map((x) => {
     const r = LY.rules[x.rule], ns = x.lines.filter((l) => l.n).map((l) => l.n);
     const gone = x.rule === 'missing-ref' || x.sure === '확실' || x.rule.startsWith('repeat-') ? ` (${[...new Set(x.lines.map((l) => l.text))].join(', ')})` : '';
-    return `- ${r.name}: ${x.lines.some((l) => l.at) ? '' : (x.paths || [x.path]).join(', ')}${x.lines.some((l) => l.at) ? x.lines.map((l) => `\n  · ${l.at} ${l.n}번째 줄: ${l.text}`).join('') : `${ns.length ? ` ${ns.join(', ')}번째 줄` : ''}${gone}`}\n  제안: ${r.to}${x.go && x.go.p !== lyDoc(p, x) ? ` → ${x.go.p}` : ''}${x.say ? `\n  합친 글: ${x.say}` : ''}${x.note ? `\n  앱이 본 것: ${x.note}` : ''}`;
+    return `- ${r.name}: ${x.lines.some((l) => l.at) ? '' : (x.paths || [x.path]).join(', ')}${x.lines.some((l) => l.at) ? x.lines.map((l) => `\n  · ${l.at} ${l.n}번째 줄: ${l.text}`).join('') : `${ns.length ? ` ${ns.join(', ')}번째 줄` : ''}${gone}`}\n  제안: ${x.to || r.to}${x.to ? ` (${x.why})` : ''}${x.go && x.go.p !== lyDoc(p, x) ? ` → ${x.go.p}` : ''}${x.say ? `\n  합친 글: ${x.say}` : ''}${x.note ? `\n  앱이 본 것: ${x.note}` : ''}`;
   }).join('\n');
   return `${p.dir || '전역 설정(~/.claude)'}의 문서 구조를 정리하려고 해. 아래에서 고른 것만 해 줘.\n\n`
     + '1. 먼저 항목마다 원문을 읽고 제안이 맞는지 판정해서 표로 보여 줘(내용, 판정, 까닭, 갈 곳). 앱이 틀렸을 수 있어. 아직 고치지 마.\n'
@@ -84,6 +84,7 @@ function lyAsk(p, xs) {
     + (has('half-read') ? '\n프로그램이 일부만 읽는다고 한 것은 일부러 골라 읽는 것일 수도 있어. 그 코드가 무엇에 쓰는지 먼저 보고, 코드와 글 가운데 어느 쪽을 고칠지 나에게 물어봐. 고친 뒤 그 프로그램을 돌려 빠졌던 기록이 읽히는지 확인해 줘.\n' : '')
     + (has('hook-missing-doc') ? '\n훅이 읽던 문서가 왜 없어졌는지 git에서 먼저 보고, 대신할 문서가 있는지 찾아 줘. 없으면 문서를 지어내지 말고 훅을 고칠지 끌지 나에게 물어봐. 고친 뒤 훅을 한 번 돌려 내용이 나오는지 확인해 줘.\n' : '')
     + (has('lone-copy') ? '\n다른 작업 폴더의 문서는 복사해 오고 두 파일이 같은지 확인해 줘. 원본은 지우지 마.\n' : '')
+    + (xs.some((x) => x.gives) ? '\n훅이 이미 넣어 준다고 한 규칙은 어느 훅이 넣는지, 그 프로젝트에도 정말 들어오는지 먼저 확인해 줘. 확인한 곳에서만 사본을 지워. 저장소를 함께 쓰는 사람이나 하위 에이전트에게는 그 훅이 없을 수 있으니, 지우면 규칙이 사라지는 곳이 있는지도 알려 줘.\n' : '')
     + (has('no-guide') ? '\nCLAUDE.md를 새로 만들 때는 정본 문서, 확인 명령, 지킬 규칙, 자주 틀리는 것 네 가지만 짧게 적어. 코드를 보면 알 수 있는 것은 적지 마. 모르는 것은 지어내지 말고 나에게 물어봐.\n' : '')
     + `\n고른 것:\n${list}${lyReadAsk([...new Set(xs.flatMap((x) => x.paths || [x.path]))])}`;
 }
