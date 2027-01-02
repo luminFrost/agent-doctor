@@ -505,12 +505,16 @@ ipcMain.handle('docs', withLock(async (_e, op, arg) => {
 // ---------- 전체 구조: refresh(읽어서 견주기) · pick(제안을 담기·그대로 두기·틀림·되돌리기) · plan(규칙 뜻 분석에서 보낼 것 보기) · run(동의한 것만 Claude로 보내기). run만 밖으로 보낸다
 ipcMain.handle('layout-view', () => readJSON(LY_VIEW, null));
 ipcMain.handle('layout', withLock(async (_e, op, arg) => {
-  if (!['refresh', 'pick', 'plan', 'run'].includes(op)) return { ok: false, error: '모르는 요청' };
+  if (!['refresh', 'pick', 'sent', 'plan', 'run'].includes(op)) return { ok: false, error: '모르는 요청' };
   if (updating) return { ok: false, error: '업데이트 중에는 하지 않습니다' };
   diagCancelled = false;
   let more = [], pick = [];
   if (op === 'pick') more = ['--pick', ...(Array.isArray(arg) ? arg : []).slice(0, 2).map(String)];
-  else if (op === 'plan') {
+  else if (op === 'sent') {      // 담은 것을 Claude Code에 맡겼다: 거기서 정한 것을 대화 기록에서 찾을 때 쓴다
+    const keys = (Array.isArray(arg) ? arg : []).filter((x) => typeof x === 'string' && /^[a-z-]+\|[0-9a-f]{10}$/.test(x)).slice(0, 200);
+    if (!keys.length) return { ok: false, error: '맡긴 것이 없습니다' };
+    more = ['--sent', ...keys];
+  } else if (op === 'plan') {
     const { exclude } = arg || {};
     pick = (Array.isArray(exclude) ? exclude.filter((x) => typeof x === 'string') : []).map((x) => `--exclude=${x}`);
     more = ['--plan-json', ...pick];
@@ -2007,6 +2011,8 @@ async function selftest(outFile) {
     const pL = await js(`window.api.layout("pick", [${JSON.stringify(xL.key || '')}, "take"])`), oL = (((pL.view || {}).common || {}).items || []).find((x) => x.key === xL.key) || {};
     await js('load().then(() => go("docs"))');
     ok('E28', '전체 구조: claude를 부르지 않고 전역 규칙에 섞인 지금 상태를 찾아 화면에 보이고, 정한 것이 남으며, 모르는 것은 거절하고, 저장한 것은 나만 읽음', rL.ok && xL.path === mdE && oL.pick === 'take' && (await js('document.querySelector("#ly-list").textContent')).includes('지금 상태가 규칙 문서에 있음') && calls().length === cL && [LY_STORE, LY_VIEW].every((f) => (fs.statSync(f).mode & 0o777) === 0o600) && (await js('window.api.layout("rm")')).ok === false && (await js('window.api.layout("pick", ["x|1", "take"])')).ok === false, JSON.stringify([rL.error, xL, pL.error]).slice(0, 600));
+    const sL = await js(`(async () => { const r = await window.api.layout('sent', [${JSON.stringify(xL.key)}, 7, '--run']); const x = [r.view.common, ...r.view.projects].flatMap((p) => p.items).find((i) => i.key === ${JSON.stringify(xL.key)}); return [!!(x && x.sent), x && x.pick, (await window.api.layout('sent', ['--run'])).ok]; })()`);
+    ok('E28b', '담은 것을 맡기면 맡긴 때를 적음. 열쇠가 아닌 것은 넘기지 않음', sL[0] === true && sL[1] === 'take' && sL[2] === false, JSON.stringify(sL));
     // 규칙 뜻 분석: 동의 없이는 거절 → 계획 → 동의하면 한 번
     fs.writeFileSync(mdE, '- 고치기 전에는 언제나 먼저 묻는다\n- 묻지 않고 알아서 정하고 진행한다\n');
     await js('window.api.layout("refresh").then(load).then(() => go("docs"))');
